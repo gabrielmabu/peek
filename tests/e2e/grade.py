@@ -67,11 +67,15 @@ try:
         "import ctypes, tkinter; ctypes.windll.shcore.SetProcessDpiAwareness(2); r = tkinter.Tk(); r.title('Tampa');"
         f"r.attributes('-topmost', 1); r.overrideredirect(1); r.geometry('{lugar}'); r.mainloop()"
     )
-    tampa = subprocess.Popen([sys.executable, "-c", tapa])
-    limite = time.time() + 20
-    while ponto_livre(b.x + b.largura / 2, b.meio, f._real(j)):
-        assert time.time() < limite, "a janela que tapa o botão não abriu"
-        time.sleep(0.3)
+    for _ in range(3):  # de vez em quando, no servidor, a janela de apoio não abre
+        tampa, limite = subprocess.Popen([sys.executable, "-c", tapa]), time.time() + 20
+        while (livre := ponto_livre(b.x + b.largura / 2, b.meio, f._real(j))) and time.time() < limite:
+            time.sleep(0.3)
+        if not livre:
+            break
+        print("a janela que tapa o botão não abriu:", tampa.poll(), flush=True)
+        tampa.kill()
+    assert not livre, "a janela que tapa o botão não abriu"
     x, y = (b.x + b.largura / 2 - foto.x) * foto.escala, (b.meio - foto.y) * foto.escala
     pedido = {"janela": j, "x": x, "y": y, "descricao": "gravar", "tipo": "simples"}
     resposta, erro = f.usar("clicar_em", pedido)

@@ -36,6 +36,8 @@ GRAVAM = set(PERIGOSOS) | {
 COFRES = {"1password", "bitwarden", "keepass", "keepassxc", "lastpass", "dashlane", "credentialuibroker"}
 TERMINAIS = {"cmd", "powershell", "pwsh", "windowsterminal", "conhost", "wt", "bash", "regedit", "mmc", "ssh"}
 NAVEGADORES = {"chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "chromium", "google-chrome", "arc"}
+# Estes contam tudo à acessibilidade: ler também a imagem só gastaria tempo.
+CONTAM_TUDO = NAVEGADORES | {"excel", "winword", "powerpnt", "outlook", "olk", "onenote", "explorer"}
 BANCOS = (
     "internet banking", "bradesco", "itau", "santander", "banco do brasil", "caixa economica", "nubank",
     "sicoob", "sicredi", "banco inter", "mercado pago", "pagbank", "btg", "c6 bank",
@@ -410,7 +412,8 @@ class Mesa:
         else:
             j = self._janela(self._real(janela))
             b = j["bounds"]
-            if (b["x"], b["y"], b["width"], b["height"]) != (foto.x, foto.y, foto.largura, foto.altura):
+            antes = foto.moldura or (foto.x, foto.y, foto.largura, foto.altura)
+            if (b["x"], b["y"], b["width"], b["height"]) != antes:
                 raise NaoDeu("a janela mudou de lugar. Olhe de novo")
         return j, px, py
 
@@ -446,6 +449,7 @@ class Mesa:
     def _clicar_em(self, janela: str, x: float, y: float, descricao: str, tipo: str) -> dict:
         j, px, py = self._ponto(janela, x, y)
         nome, _ = self._embaixo(j, px, py)
+        nome = nome or self._desenhado_em(j, px, py)  # quem decide se precisa do cartão é o que está escrito ali
         self._preparar(j)
         self.quadro.pulso(px, py)
         if self._grava(nome) or self._grava(descricao):
@@ -506,8 +510,11 @@ class Mesa:
             if not achado:
                 passo, achado = ensinado or self._achar_ensinado(j, tela, alvo) or (None, None)
                 lugar = passo and passo.lugar
+            escrito = None if lugar or achado else self._onde_esta_escrito(j, tela, alvo)
             if lugar:
                 (px, py), raio = self._ponto_do_lugar(j, lugar), 30
+            elif escrito:
+                px, py, raio = escrito.x + escrito.largura / 2, escrito.meio, max(escrito.altura, 24)
             elif not achado or not achado.caixa:
                 raise NaoDeu(f"não achei “{alvo}” na tela. Tente olhar e usar x e y, ou pedir_para_mostrar")
             else:
@@ -568,6 +575,9 @@ class Mesa:
         sem_quebra = lambda t: " ".join(t.split())  # noqa: E731
         if ultimo and not any(sem_quebra(ultimo) in sem_quebra(v) for _, v in linhas):
             linhas.append(("Texto digitado", ultimo))
+        pergunta = sem_quebra(" ".join(tela.textos))
+        if not linhas and len(tela.botoes) <= 6 and len(pergunta) <= 300:
+            linhas = [("Está escrito", pergunta)] if pergunta else []  # “Confirma a gravação?”
         return linhas
 
     def _digitar(self, janela: str, texto: str, enter: bool) -> dict:

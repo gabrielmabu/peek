@@ -137,8 +137,11 @@ Numa empresa, combine antes com a TI e avise quem trabalha perto do microfone.
 
 A maior parte do trabalho não usa imagem. O Piko lê os botões e campos pela acessibilidade do Windows, a mesma usada
 por leitores de tela, com o [agent-desktop](https://github.com/vercel-labs/agent-desktop). A IA escolhe o que fazer
-entre 40 ferramentas, e o código confere data, número, CPF e CNPJ, escreve e relê cada campo. Quando a tela é só
-desenho, ele pede uma imagem dela.
+entre 40 ferramentas, e o código confere data, número, CPF e CNPJ, escreve e relê cada campo.
+
+Programa antigo costuma desenhar o nome dos campos em vez de contar à acessibilidade. Nele, o Piko fotografa a janela e
+lê as letras com o leitor de texto que já vem no Windows, sem mandar a foto para fora. Se nem assim der, ele pede para
+a IA olhar a imagem, e você autoriza.
 
 ```
 src/piko/                 leitura da tela, preenchimento, Excel, planilhas
@@ -170,9 +173,9 @@ piko-terminal planilha pedidos pedidos.xlsx
 
 A cada mudança, o GitHub roda o Piko num Windows de verdade: formulário e grade de Windows Forms, Bloco de Notas,
 pastas e arquivos, avisos, Chrome e Edge com uma página que imita ERP, conversa e planilha, janela de confirmação, tela
-em 150%, uma pessoa de mentira ensinando duas tarefas, o tour, a oferta de ajuda e o instalador. As respostas da IA e a
-transcrição do Gemini são simuladas nesses testes. Com o Gemini de verdade, a medição é à parte, só quando alguém manda
-(`tests/e2e/ia_real.py`), e gasta a chave.
+em 150%, um programa no estilo dos antigos, com menu do Windows e campos sem nome, uma pessoa de mentira ensinando três
+tarefas, o tour, a oferta de ajuda e o instalador. As respostas da IA e a transcrição do Gemini são simuladas nesses
+testes. Com o Gemini de verdade, a medição é à parte, só quando alguém manda (`tests/e2e/ia_real.py`), e gasta a chave.
 
 Ainda não foi testado com contas reais de WhatsApp, Instagram, Gmail e Outlook, com o Excel de verdade nem com ERPs do
 mercado. Quer ajudar? O [roteiro de teste](TESTAR.md) leva uns 40 minutos. Depois,
@@ -180,7 +183,7 @@ mercado. Quer ajudar? O [roteiro de teste](TESTAR.md) leva uns 40 minutos. Depoi
 
 ## Limites de hoje
 
-- Programa que desenha a própria tela ou roda por acesso remoto só funciona por imagem, que é mais lento.
+- Programa que desenha a própria tela ou roda por acesso remoto depende do que dá para ler na imagem, e fica mais lento.
 - Se o sistema roda como administrador, o Piko precisa rodar também.
 - A voz às vezes troca uma palavra. Confira nomes e números no cartão.
 - Só há versão para Windows. No Linux, ele serve para desenvolver.

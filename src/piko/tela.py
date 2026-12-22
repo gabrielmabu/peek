@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from collections.abc import Container, Iterable
 from dataclasses import dataclass, field, replace
 
 from .texto import contem, normalizar
@@ -60,7 +61,7 @@ class Campo:
     valor: str
     ref: str
     opcoes: tuple[str, ...] = ()
-    origem: str = ""  # de onde veio o rótulo: programa, vizinho, mapa ou "" (sem nome)
+    origem: str = ""  # de onde veio o rótulo: programa, vizinho, imagem, mapa ou "" (sem nome)
     travado: bool = False
     caixa: Caixa | None = None
     grupo: str = ""
@@ -73,6 +74,8 @@ class Botao:
     travado: bool = False
     caixa: Caixa | None = None
     papel: str = "button"
+    menu: str = ""  # o menu em que ele está
+    guardado: bool = False  # esse menu está fechado
 
 
 @dataclass(frozen=True)
@@ -94,6 +97,9 @@ class Tela:
     endereco: str = ""
     abas: tuple[Botao, ...] = ()
     foco_na_barra: bool = False
+    dentro: str = ""  # em programa com janelas dentro da janela, o título da que está na frente
+    atras: tuple[str, ...] = ()  # e o das outras, que não são lidas
+    desenhados: tuple[str, ...] = ()  # textos que só dá para ler pela imagem, fora os nomes de campo
 
     @property
     def assinatura(self) -> str:
@@ -206,10 +212,20 @@ def limpar_rotulo(nome: str) -> str:
     return " ".join((nome or "").replace("&&", "\0").replace("&", "").replace("\0", "&").split()).strip(" :*")
 
 
-def ler(dados: dict, rotulos: list[str] | None = None) -> Tela:
+def _com_foco(no: dict) -> bool:
+    return any("focused" in (d.get("states") or []) for d in (no, *_descendentes(no)))
+
+
+def _letras(texto: str) -> bool:
+    """É palavra, e não um número ou um risco que o leitor de imagem achou parecido com letra?"""
+    return sum(c.isalpha() for c in texto) >= 2
+
+
+def ler(dados: dict, rotulos: list[str] | None = None, escritos: Iterable[tuple[str, Caixa]] = ()) -> Tela:
     """Monta a Tela a partir da resposta do comando `snapshot`.
 
-    `rotulos` são os nomes salvos pelo comando `mapear`, em ordem de leitura.
+    `rotulos` são os nomes salvos pelo comando `mapear`, em ordem de leitura. `escritos` são os textos lidos da imagem
+    da janela, para o programa que desenha o nome dos campos.
     """
     brutos: list[_Bruto] = []
     botoes: list[Botao] = []
@@ -217,20 +233,23 @@ def ler(dados: dict, rotulos: list[str] | None = None) -> Tela:
     secretos = 0
     vistos = fora = 0
     foco: tuple[str, str] | None = None
+    no_foco: dict | None = None
     foco_secreto = False
     rolaveis: list[tuple[float, str]] = []
     celulas: list[str] = []
     tabelas: list[Caixa] = []
+    internas: list[str] = []
+    de_tras: list[str] = []
 
-    def visitar(no: dict, grupo: str) -> None:
-        nonlocal secretos, vistos, fora, foco, foco_secreto
+    def visitar(no: dict, grupo: str, menu: str = "") -> None:
+        nonlocal secretos, vistos, fora, foco, no_foco, foco_secreto
         papel = no.get("role", "")
         estados = set(no.get("states") or [])
         nome, valor = no.get("name") or "", no.get("value") or ""
         if "hidden" in estados:
             return
         if "focused" in estados:
-            foco = (papel, limpar_rotulo(nome))
+            foco, no_foco = (papel, limpar_rotulo(nome)), no
             foco_secreto = "secure" in estados or any(contem(s, nome) for s in SECRETOS)
         if papel == "scrollarea" and no.get("ref_id") and (area := _caixa(no)):
             rolaveis.append((area.largura * area.altura, no["ref_id"]))
@@ -269,12 +288,22 @@ def ler(dados: dict, rotulos: list[str] | None = None) -> Tela:
         if papel == "button" and _da_barra_de_titulo(no, nome, topo):
             return
         if papel in ("button", "menubutton", "menuitem", "tab", "link") and no.get("ref_id") and nome:
-            botoes.append(Botao(limpar_rotulo(nome), no["ref_id"], "disabled" in estados, _caixa(no), papel))
+            guardado = bool(menu) and papel == "menuitem" and not _caixa(no)  # item de menu fechado não tem lugar
+            travado = "disabled" in estados
+            botoes.append(Botao(limpar_rotulo(nome), no["ref_id"], travado, _caixa(no), papel, menu, guardado))
         elif papel in ("statictext", "heading", "text", "label") and (nome or valor):
             textos.append((nome or valor, _caixa(no)))
         dentro_de = limpar_rotulo(nome) if papel == "group" and nome else grupo
-        for filho in no.get("children") or []:
-            visitar(filho, dentro_de)
+        filhos = no.get("children") or []
+        telas = [f for f in filhos if f.get("role") == "window"]
+        if telas and not moldura.paginas:  # ERP que abre as telas dentro da janela principal: vale a da frente
+            ativa = next((f for f in telas if _com_foco(f)), telas[0])
+            internas.append(limpar_rotulo(ativa.get("name") or ""))
+            de_tras.extend(limpar_rotulo(f.get("name") or "") for f in telas if f is not ativa)
+            filhos = [f for f in filhos if f.get("role") != "window" or f is ativa]
+        no_menu = limpar_rotulo(nome) if papel == "menuitem" else menu
+        for filho in filhos:
+            visitar(filho, dentro_de, no_menu)
 
     arvore = dados.get("tree") or {}
     topo = (arvore.get("bounds") or {}).get("y", 0)
@@ -284,7 +313,16 @@ def ler(dados: dict, rotulos: list[str] | None = None) -> Tela:
     foco = moldura.foco or foco
 
     brutos = _ordem_de_leitura(brutos)
+    # Da imagem, só interessa o que a acessibilidade não contou: nem o valor dos campos, nem o nome dos botões.
+    contados = [c for c in (*(b.caixa for b in brutos + botoes), *tabelas, *(c for _, c in textos)) if c]
+    so_na_imagem = [
+        (t, c)
+        for t, c in escritos
+        if not any(d.x <= c.x + c.largura / 2 <= d.direita and d.y <= c.meio <= d.base for d in contados)
+    ]
     vizinhos = _rotulos_vizinhos(brutos, textos)
+    da_imagem = _rotulos_vizinhos(brutos, [(t.strip(" .,;|_-"), c) for t, c in so_na_imagem if _letras(t)], vizinhos)
+    vizinhos |= da_imagem
     # Um campo pode só revelar que é de senha pelo texto ao lado dele.
     escondidos = {i for i, nome in vizinhos.items() if any(contem(s, nome) for s in SECRETOS)}
     secretos += len(escondidos)
@@ -293,10 +331,14 @@ def ler(dados: dict, rotulos: list[str] | None = None) -> Tela:
     for i, b in enumerate(brutos):
         if i in escondidos:
             continue
-        nome, origem = (b.nome, "programa") if b.nome else (vizinhos.get(i, ""), "vizinho")
+        nome, origem = b.nome or vizinhos.get(i, ""), "programa"
+        if not b.nome:
+            origem = "imagem" if i in da_imagem else "vizinho"
         valor = b.valor
         if b.tipo in ("marcar", "opcao"):
             valor = "sim" if b.estados & {"checked", "selected"} else "não"
+        if b.no is no_foco and not moldura.foco:
+            foco = (foco[0], nome)
         campos.append(
             Campo(
                 id=f"c{len(campos) + 1}",
@@ -338,6 +380,9 @@ def ler(dados: dict, rotulos: list[str] | None = None) -> Tela:
         endereco=moldura.endereco,
         abas=tuple(moldura.abas),
         foco_na_barra=bool(moldura.foco),
+        dentro=next((nome for nome in internas if nome), ""),
+        atras=tuple(dict.fromkeys(nome for nome in de_tras if nome)),
+        desenhados=tuple(dict.fromkeys(t for t, _ in so_na_imagem if limpar_rotulo(t) not in da_imagem.values())),
     )
 
 
@@ -358,12 +403,14 @@ def _ordem_de_leitura(brutos: list[_Bruto]) -> list[_Bruto]:
     return ordenados + [b for b in brutos if not b.caixa]
 
 
-def _rotulos_vizinhos(brutos: list[_Bruto], textos: list[tuple[str, Caixa | None]]) -> dict[int, str]:
+def _rotulos_vizinhos(
+    brutos: list[_Bruto], textos: list[tuple[str, Caixa | None]], ja_tem: Container[int] = ()
+) -> dict[int, str]:
     """Dá nome aos campos mudos pelo texto que está à esquerda ou logo acima."""
     caixas = [b.caixa for b in brutos if b.caixa]
     pares: list[tuple[float, int, int]] = []
     for i, b in enumerate(brutos):
-        if b.nome or not b.caixa or b.tipo in ("marcar", "opcao"):
+        if b.nome or i in ja_tem or not b.caixa or b.tipo in ("marcar", "opcao"):
             continue
         c = b.caixa
         for j, (texto, t) in enumerate(textos):

@@ -70,6 +70,7 @@ jobs:
           Testar 'grade' @('tests/e2e/grade.py')
           Testar 'mascote' @('tests/e2e/mascote_windows.py')
           Testar 'ensinar' @('tests/e2e/ensinar_windows.py')
+          Testar 'antigo' @('tests/e2e/antigo_windows.py')
           Testar 'chrome' @('tests/e2e/navegador.py', 'C:\Program Files\Google\Chrome\Application\chrome.exe')
           Testar 'edge' @('tests/e2e/navegador.py', 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe')
           if ($falhou) { Write-Error "Falhou: $falhou"; exit 1 }

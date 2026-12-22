@@ -1,0 +1,121 @@
+"""Lê o texto desenhado numa janela com o leitor que já vem no Windows. Nada sai do computador.
+
+Programa antigo, como os feitos em Delphi, desenha o nome dos campos em vez de contar à acessibilidade, e eles chegam
+mudos. A foto da janela, lida aqui mesmo, devolve os nomes. Serve também para o botão que é só desenho.
+"""
+
+from __future__ import annotations
+
+import logging
+import sys
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+
+from .mao import ErroMao
+from .tela import Caixa, Tela
+from .texto import normalizar
+
+VEZES = 2  # letra miúda é lida bem melhor ampliada
+PRAZO = 6  # segundos. Na primeira vez, o Windows ainda carrega o leitor
+
+Escrito = tuple[str, Caixa]
+Palavras = list[tuple[str, Caixa]]
+
+# O leitor não trabalha na thread em que o Excel é usado. Uma só, para as leituras não se atropelarem.
+_fila = ThreadPoolExecutor(1, thread_name_prefix="letras")
+
+
+def _pelo_windows(imagem) -> list[Palavras] | None:
+    from PIL import Image
+    from winrt.windows.globalization import Language
+    from winrt.windows.graphics.imaging import BitmapPixelFormat, SoftwareBitmap
+    from winrt.windows.media.ocr import OcrEngine
+    from winrt.windows.storage.streams import DataWriter
+
+    linguas = sorted(
+        (x.language_tag for x in OcrEngine.available_recognizer_languages), key=lambda x: not x.lower().startswith("pt")
+    )
+    leitor = OcrEngine.try_create_from_language(Language(linguas[0])) if linguas else None
+    if not leitor:
+        return None
+    vezes = min(VEZES, OcrEngine.max_image_dimension / max(imagem.size))
+    medida = (round(imagem.width * vezes), round(imagem.height * vezes))
+    cinza = imagem.convert("L").resize(medida, Image.LANCZOS)
+    dados = DataWriter()
+    dados.write_bytes(cinza.tobytes())
+    foto = SoftwareBitmap.create_copy_from_buffer(dados.detach_buffer(), BitmapPixelFormat.GRAY8, *medida)
+    linhas = []
+    for linha in leitor.recognize_async(foto).get().lines:
+        caixas = [(p.text, p.bounding_rect) for p in linha.words]
+        linhas.append([(t, Caixa(r.x / vezes, r.y / vezes, r.width / vezes, r.height / vezes)) for t, r in caixas])
+    return linhas
+
+
+def reconhecer(imagem) -> list[Palavras] | None:
+    """As linhas da imagem, palavra por palavra, em pixels dela. None se este computador não tem o leitor."""
+    if sys.platform != "win32":
+        return None
+    try:
+        return _fila.submit(_pelo_windows, imagem).result(PRAZO)
+    except Exception as erro:  # sem o leitor, o Piko segue pela posição dos campos e pela imagem
+        logging.getLogger("piko").warning("não li o texto da imagem: %s: %s", type(erro).__name__, erro)
+        return None
+
+
+def juntar(palavras: Palavras) -> list[Escrito]:
+    """As palavras de uma linha, separadas onde há um vão: “Código” e “Cliente” podem estar na mesma altura."""
+    trechos: list[Escrito] = []
+    for texto, c in palavras:
+        antes, a = trechos[-1] if trechos else ("", None)
+        if a and c.x - a.direita <= max(a.altura, c.altura) * 0.9:
+            y, base = min(a.y, c.y), max(a.base, c.base)
+            trechos[-1] = (f"{antes} {texto}", Caixa(a.x, y, c.direita - a.x, base - y))
+        else:
+            trechos.append((texto, c))
+    return trechos
+
+
+def ler_imagem(imagem, ler: Callable = reconhecer) -> list[Escrito]:
+    return [trecho for linha in ler(imagem) or [] for trecho in juntar(linha)]
+
+
+def em(escritos: list[Escrito], x: float, y: float, folga: float = 6) -> str:
+    """O que está escrito nesse ponto. O clique num botão desenhado costuma cair no texto ou bem perto dele."""
+    perto = [
+        (max(c.x - x, x - c.direita, 0) + max(c.y - y, y - c.base, 0), t)
+        for t, c in escritos
+        if c.x - folga * 3 <= x <= c.direita + folga * 3 and c.y - folga <= y <= c.base + folga
+    ]
+    return min(perto)[1] if perto else ""
+
+
+class Letras:
+    """O que está desenhado em cada janela. Só lê de novo quando os campos mudam de lugar, ou quando pedem."""
+
+    def __init__(self, mao, ler: Callable = reconhecer):
+        self.mao, self.ler = mao, ler
+        self.lidas: dict[str, tuple[tuple, list[Escrito]]] = {}
+
+    def da_janela(self, janela: dict, tela: Tela, de_novo: bool = False) -> list[Escrito]:
+        from .visao import da_janela as fotografar
+
+        if not (b := janela.get("bounds")):
+            return []
+        lugares = ((c.tipo, c.caixa.x - b["x"], c.caixa.y - b["y"], c.caixa.largura) for c in tela.campos if c.caixa)
+        marca = (tela.titulo, tela.dentro, b["width"], b["height"], *lugares)
+        antes = self.lidas.get(janela["id"])
+        if de_novo or not antes or antes[0] != marca:
+            try:
+                imagem, onde = fotografar(self.mao, janela)
+            except (ErroMao, OSError):
+                return []
+            dx, dy = onde["x"] - b["x"], onde["y"] - b["y"]
+            escritos = [(t, Caixa(c.x + dx, c.y + dy, c.largura, c.altura)) for t, c in ler_imagem(imagem, self.ler)]
+            antes = self.lidas[janela["id"]] = (marca, escritos)
+        return [(t, Caixa(c.x + b["x"], c.y + b["y"], c.largura, c.altura)) for t, c in antes[1]]
+
+    def onde(self, janela: dict, tela: Tela, nome: str) -> Caixa | None:
+        """Onde está escrito exatamente isso, se for num lugar só."""
+        escritos = self.da_janela(janela, tela, de_novo=True)
+        achados = [c for t, c in escritos if normalizar(t) and normalizar(t) == normalizar(nome)]
+        return achados[0] if len(achados) == 1 else None

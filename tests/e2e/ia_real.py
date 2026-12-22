@@ -375,6 +375,26 @@ def arquivos(modelo):
     yield rodar(modelo, "Três recibos viram planilha", texto, planilha)
 
 
+def antigo(modelo):
+    """Um programa como os feitos em Delphi: menu do Windows, campos sem nome, F10 para gravar e “Confirma?”."""
+    saida = arquivo("antigo", modelo, ".jsonl")
+    programa = abrir("antigo_windows.ps1", "Sistema Comercial", saida)
+    amanha = dt.date.today() + dt.timedelta(days=1)
+
+    def gravou(_):
+        (linha,) = saida.read_text(encoding="utf-8").splitlines()
+        salvo = json.loads(linha)
+        print("GRAVADO:", salvo)
+        certo = {"evento": "pedido", "Código": "20", "Cliente": "Padaria Sol", "Quantidade": "50"}
+        return certo.items() <= salvo.items() and salvo["Entrega"].startswith(amanha.strftime("%d/%m"))
+
+    texto = "No Sistema Comercial, lança um pedido pro cliente código 20: 50 de Água 20L, entrega amanhã. No F10 grava."
+    try:
+        yield rodar(modelo, "Pedido num programa antigo", texto, gravou)
+    finally:
+        programa.kill()
+
+
 class Simulado:
     """Uma tela de vendas de mentira, para comparar modelos sem abrir programa nenhum."""
 
@@ -562,7 +582,7 @@ def main():
     else:
         lista = pedir("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000", CHAVE, google=True)
         print("MODELOS:", *(m["name"].removeprefix("models/") for m in lista["models"]))
-    casos = [arquivos, sala] if sys.platform != "win32" else [pedidos, licoes, cliques, grade, arquivos, sala]
+    casos = [arquivos, sala] if sys.platform != "win32" else [pedidos, licoes, cliques, grade, antigo, arquivos, sala]
     if quais := os.environ.get("CASOS", "").split():
         casos = [c for c in [prova, *casos] if c.__name__ in quais]  # menos pedidos, menos gasto
     if "decisao" in os.environ.get("CASOS", ""):

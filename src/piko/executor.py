@@ -11,7 +11,7 @@ from .cerebro import Item
 from .formatos import iguais
 from .mao import ErroMao, Mao
 from .perfil import Perfil, ler_mapa
-from .tela import Campo, Tela, TelaMudou, ler
+from .tela import Caixa, Campo, Tela, TelaMudou, ler
 from .texto import contem, normalizar
 
 
@@ -44,7 +44,13 @@ def achar_janela(mao: Mao, titulo: str) -> dict | None:
     return achadas[0] if achadas else None
 
 
-def ler_janela(mao: Mao, janela_id: str, perfil: Perfil | None = None) -> Tela:
+def ler_janela(
+    mao: Mao,
+    janela_id: str,
+    perfil: Perfil | None = None,
+    desenhados: Callable[[Tela], list[tuple[str, Caixa]]] = lambda tela: [],
+) -> Tela:
+    """`desenhados` lê pela imagem o que faltou, se faltou."""
     try:
         dados = mao.arvore(janela_id)
     except ErroMao as erro:
@@ -61,6 +67,8 @@ def ler_janela(mao: Mao, janela_id: str, perfil: Perfil | None = None) -> Tela:
         if mapa["assinatura"] != tela.assinatura:
             raise NaoDeu(f"a tela mudou desde o mapa. Refaça com: piko mapear {perfil.nome}")
         tela = ler(dados, mapa["rotulos"])
+    if escritos := desenhados(tela):
+        tela = ler(dados, mapa["rotulos"] if mapa else None, escritos)
     return tela
 
 
@@ -152,7 +160,9 @@ def _clicar_por_nome(mao: Mao, nome: str, perfil: Perfil, pid: int | None) -> No
 # --- preencher -----------------------------------------------------------------
 
 
-def preencher(mao: Mao, tela: Tela, itens: list[Item], perfil: Perfil) -> tuple[Tela, list[Resultado]]:
+def preencher(
+    mao: Mao, tela: Tela, itens: list[Item], perfil: Perfil, reler: Callable[[], Tela] | None = None
+) -> tuple[Tela, list[Resultado]]:
     """Preenche e relê a tela do zero para conferir. Para no primeiro campo que falhar."""
     falha: dict[str, str] = {}
     for posicao, item in enumerate(itens):
@@ -167,7 +177,7 @@ def preencher(mao: Mao, tela: Tela, itens: list[Item], perfil: Perfil) -> tuple[
                 continue  # pode ser só máscara: “12345678” virou “12.345.678”. A releitura decide
             falha.update({i.campo.id: "não cheguei nele" for i in itens[posicao + 1 :]})
             break
-    depois = ler_janela(mao, tela.janela, perfil)
+    depois = reler() if reler else ler_janela(mao, tela.janela, perfil)
     return depois, conferir(tela, depois, itens, falha)
 
 

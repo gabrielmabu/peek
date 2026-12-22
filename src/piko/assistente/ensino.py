@@ -209,6 +209,7 @@ class Ensino:
             self._programa,
             lambda j: figura.da_janela(self.mao, j),
             figura.recortar,
+            self._escrito_na_foto,
         )
         terminou = self.acompanhar(f"Faz pra eu ver: {nome}", olheiro)
         self.vez.terminei()
@@ -415,7 +416,7 @@ class Ensino:
         if not campo:
             return
         if valor is not None and campo.tipo == "texto":
-            self.mao.digitar(campo.ref, valor, id_, passo.depois or "tab")
+            self._teclar(j, campo, valor, passo.depois or "tab")
         else:
             self.mao.focar(campo.ref)
             self.mao.teclas(passo.depois or "tab", id_, trazer=False)

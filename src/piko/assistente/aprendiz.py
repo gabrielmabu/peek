@@ -29,7 +29,14 @@ DA_TABELA = {"enter", "esc", "f2"}  # confirmam ou desistem do que se escreve nu
 DE_TEXTO = {"colar", "copiar", "recortar", "selecionar tudo", "paste", "copy", "cut", "select all"}  # idem, no menu
 DOIS_CLIQUES = 0.6
 ASSENTA = 0.35  # segundos para a tela reagir a um clique
-PAUSA = 0.3  # de quanto em quanto tempo reler, enquanto a pessoa digita
+PAUSA = 0.3  # de quanto em quanto tempo reler, com a pessoa parada
+CORRENDO = 0.08  # idem, enquanto ela mexe
+PRAZO = 2.5  # segundos à espera de uma leitura
+AVISO = 0.6  # segundos que o aviso de que ela escreveu pode demorar
+
+# (começou, acabou, janela, tela, foto). Ler demora, e o que ela faz no meio pode estar ou não na leitura. Sem janela, é
+# porque a da frente não pode ser lida.
+Leitura = tuple[float, float, dict | None, Tela | None, object]
 
 
 def controle_em(tela: Tela, x: float, y: float) -> Botao | Campo | None:
@@ -61,10 +68,11 @@ class Olheiro:
         programa: Callable[[dict], str] = lambda j: "",
         foto: Callable[[dict], object] | None = None,
         recortar: Callable[[object, float, float], str] = lambda *_: "",
+        escrito: Callable[[object, float, float], str] = lambda *_: "",
         espiar: Callable[[threading.Event, Callable[[Gesto], None]], None] = espiar,
     ):
         self.mao, self.ler, self.pode, self.programa = mao, ler, pode, programa
-        self.foto, self.recortar, self.espiar = foto, recortar, espiar
+        self.foto, self.recortar, self.escrito, self.espiar = foto, recortar, escrito, espiar
         self.contar: Callable[[list[Passo]], None] = lambda passos: None
         self.passos: list[Passo] = []
         self.fila: queue.Queue[Gesto] = queue.Queue()
@@ -73,9 +81,14 @@ class Olheiro:
         self.vistas: dict[str, Tela] = {}  # a última leitura de cada janela, feita antes do próximo gesto
         self.base: dict[str, dict[str, str]] = {}  # os valores que já foram contados
         self.tocados: dict[str, set[str]] = {}  # campos em que a pessoa entrou
+        self.digitados: dict[str, set[str]] = {}  # e em que ela escreveu
+        self.na_chegada: dict[str, dict[str, str]] = {}  # o que havia no campo quando ela entrou nele
+        self.no_campo: dict[str, str] = {}  # onde está o cursor
         self.fotos: dict[str, object] = {}
-        # (começou, acabou, janela, tela, foto). Ler demora, e o que ela faz no meio pode estar ou não na leitura.
-        self.leituras: deque[tuple[float, float, dict, Tela, object]] = deque(maxlen=8)
+        self.leituras: deque[Leitura] = deque(maxlen=60)
+        self.chegou = threading.Condition()  # mais uma leitura
+        self.acabou = threading.Event()  # não precisa mais ler
+        self.hora = 0.0  # a do gesto que está sendo anotado
         self.comecou_em: dict[str, float] = {}
         self.lida_em: dict[str, float] = {}  # a hora do que está em `vistas`
         self.contada_em: dict[str, float] = {}  # a hora do que está em `base`
@@ -90,27 +103,101 @@ class Olheiro:
         self.fios: list[threading.Thread] = []
 
     def comecar(self) -> None:
-        if not self._reler():  # quem está na frente é a caixinha do Piko: começa pela janela de trás dela
+        if not self._usar(self._ler_agora()):  # quem está na frente é a caixinha do Piko: começa pela de trás dela
             with contextlib.suppress(Exception):
                 abertas = [j for j in self.mao.janelas() if j.get("title") and not j.get("minimized") and self.pode(j)]
                 if abertas:
                     self._conhecer(abertas[0]["id"])
                     self.frente = abertas[0]["id"] if abertas[0]["id"] in self.vistas else ""
-        for alvo, args in ((self.espiar, (self.parar, self.fila.put, True)), (self._olhar, ())):
+        for alvo, args in ((self.espiar, (self.parar, self.fila.put, True)), (self._olhar, ()), (self._ler_sempre, ())):
             fio = threading.Thread(target=alvo, args=args, daemon=True, name="olheiro")
             fio.start()
             self.fios.append(fio)
 
     def terminar(self) -> list[Passo]:
         self.parar.set()
-        for fio in self.fios:
+        for fio in self.fios[:2]:
             fio.join(8)
-        self._reler()
+        self.acabou.set()
+        self.fios[2].join(8)
+        self._usar(self._ler_agora())
         for id_ in list(self.vistas):
             self._juntar_campos(id_)
         self.fotos.clear()
         self.leituras.clear()
         return self.passos
+
+    # --- ler sem parar, numa thread só para isso ---
+
+    def _ler_sempre(self) -> None:
+        """Quem trabalha rápido chega ao terceiro campo antes de um gesto ser entendido. As leituras, com hora, esperam
+        por ele: assim nada do que ela escreveu some quando o programa grava e limpa a tela."""
+        while not self.acabou.is_set():
+            self._ler_agora()
+            correndo = not self.fila.empty() or time.monotonic() - self.hora < 2
+            self.acabou.wait(min(CORRENDO, PAUSA) if correndo else PAUSA)
+
+    def _ler_agora(self) -> Leitura:
+        """Lê a janela da frente e guarda."""
+        comecou, j, tela, foto = time.monotonic(), None, None, None
+        try:
+            j = next((j for j in self.mao.janelas() if j.get("is_focused")), None)
+            comecou = time.monotonic()
+            tela = self.ler(j["id"]) if j and self.pode(j) else None
+            if tela and self.foto and len(tela.botoes) < 3:  # janela que não diz o que tem: guarda a aparência
+                with contextlib.suppress(Exception):
+                    foto = self.foto(j)
+        except Exception:  # fechou, travou ou ainda está abrindo: a próxima leitura resolve
+            tela = None
+        leitura = (comecou, time.monotonic(), j if tela else None, tela, foto)
+        with self.chegou:
+            if foto is not None:  # foto pesa: só as últimas ficam
+                for i, x in enumerate(list(self.leituras)[:-8]):
+                    self.leituras[i] = (*x[:4], None)
+            self.leituras.append(leitura)
+            self.chegou.notify_all()
+        if tela:
+            LOG.debug("%.2f leu %s, com valor: %s", leitura[1], j["id"], [c.rotulo for c in tela.campos if c.valor])
+        return leitura
+
+    def _esperar_leitura(self, hora: float, id_: str = "") -> Leitura | None:
+        """A primeira que começou depois dessa hora."""
+        limite = time.monotonic() + PRAZO
+        while True:
+            with self.chegou:
+                achada = next(
+                    (x for x in self.leituras if x[0] >= hora and (not id_ or x[2] and x[2]["id"] == id_)), None
+                )
+                falta = limite - time.monotonic()
+                if achada or falta <= 0 or self.acabou.is_set():
+                    return achada
+                self.chegou.wait(min(falta, 0.5))
+
+    def _usar(self, leitura: Leitura | None, foco: bool = True) -> str:
+        """Passa a valer esta leitura. Devolve o id da janela, ou vazio se a da frente não pode ser lida."""
+        if not leitura or not leitura[2]:
+            return ""
+        comecou, acabou, j, tela, foto = leitura
+        id_ = self.frente = j["id"]
+        self.janelas[id_], self.vistas[id_] = j, tela
+        self.comecou_em[id_], self.lida_em[id_] = comecou, acabou
+        if foto is not None:
+            self.fotos[id_] = foto
+        if id_ not in self.base:
+            self.base[id_], self.contada_em[id_] = _valores(tela), acabou
+        nomes = {normalizar(c.rotulo) for c in tela.campos if c.rotulo}
+        if foco and tela.foco and normalizar(tela.foco[1]) in nomes:
+            self._tocou(id_, tela.foco[1])
+        return id_
+
+    def _voltar(self, hora: float) -> None:
+        """A leitura que acabou depois do gesto já pode mostrar o efeito dele: vale a anterior."""
+        ultima = None
+        for x in list(self.leituras):
+            if x[1] > hora:
+                break
+            ultima = x if self._usar(x, foco=False) else ultima
+        self._usar(ultima)
 
     # --- por dentro ---
 
@@ -119,57 +206,22 @@ class Olheiro:
             try:
                 gesto = self.fila.get(timeout=PAUSA)
             except queue.Empty:
-                self._reler()
+                self._voltar(time.monotonic())
                 continue
+            self.hora = gesto.hora
             try:
                 self._anotar(gesto)
             except Exception:  # uma janela que fechou no meio não pode acabar com a aula
                 LOG.exception("aula: %s", gesto.tipo)
-
-    def _reler(self) -> str:
-        """Lê a janela da frente. Devolve o id dela, ou vazio se não puder olhar."""
-        try:
-            j = next((j for j in self.mao.janelas() if j.get("is_focused")), None)
-            if not j or not self.pode(j):
-                return ""
-            comecou = time.monotonic()
-            tela = self.ler(j["id"])
-        except Exception:  # fechou, travou ou ainda está abrindo: a próxima leitura resolve
-            return ""
-        self.comecou_em[j["id"]], agora = comecou, time.monotonic()
-        self.lida_em[j["id"]] = agora
-        self.janelas[j["id"]], self.vistas[j["id"]], self.frente = j, tela, j["id"]
-        if j["id"] not in self.base:
-            self.base[j["id"]], self.contada_em[j["id"]] = _valores(tela), agora
-        if tela.foco and any(normalizar(c.rotulo) == normalizar(tela.foco[1]) for c in tela.campos if c.rotulo):
-            self._tocou(j["id"], tela.foco[1])
-        if self.foto and len(tela.botoes) < 3:  # janela que não diz o que tem: guarda a aparência de antes do clique
-            try:
-                self.fotos[j["id"]] = self.foto(j)
-            except Exception:
-                self.fotos.pop(j["id"], None)
-        self.leituras.append((comecou, agora, j, tela, self.fotos.get(j["id"])))
-        LOG.debug("%.2f leu %s, com valor: %s", agora, j["id"], [c.rotulo for c in tela.campos if c.valor])
-        return j["id"]
-
-    def _voltar(self, hora: float) -> None:
-        """A leitura que acabou depois do gesto já pode mostrar o efeito dele: vale a anterior."""
-        for comecou, acabou, j, tela, foto in list(self.leituras):
-            if acabou > hora:
-                break
-            id_ = self.frente = j["id"]
-            self.janelas[id_], self.vistas[id_] = j, tela
-            self.comecou_em[id_], self.lida_em[id_] = comecou, acabou
-            if foto is not None:
-                self.fotos[id_] = foto
 
     def _tocou(self, id_: str, chave: str) -> None:
         self.tocados.setdefault(id_, set()).add(normalizar(chave))
 
     def _anotar(self, g: Gesto) -> None:
         LOG.debug("%.2f %s em %s: %s %s%s", g.hora, g.tipo, g.janela, g.nome, g.papel, g.teclas)
-        if g.tipo == "digitou":  # ela parou um instante depois de escrever: é a hora boa de ler o campo
-            self._reler()
+        if g.tipo == "digitou":  # ela parou um instante depois de escrever
+            self._voltar(g.hora)
+            self.digitados.setdefault(g.janela, set()).add(self.no_campo.get(g.janela, ""))
             self.escreveu, self.escreveu_em = g.janela, g.hora
             if g.janela == self.na_tabela and self.passos and self.passos[-1].alvo == NA_TABELA:
                 self.passos[-1] = replace(self.passos[-1], alvo=ITENS)
@@ -182,8 +234,10 @@ class Olheiro:
         if g.tipo == "foco":
             if tela := self.vistas.get(g.janela):
                 alvo = controle_em(tela, g.x, g.y)
-                if isinstance(alvo, Campo):
-                    self._tocou(g.janela, _chave(alvo))
+                self.no_campo[g.janela] = chave = _chave(alvo) if isinstance(alvo, Campo) else ""
+                if chave:
+                    self._tocou(g.janela, chave)
+                    self.na_chegada.setdefault(g.janela, {})[chave] = self._na_chegada(g, chave)
             return
         do_menu = g.papel == "menuitem" and g.janela != self.frente
         if g.janela not in self.vistas and not do_menu:
@@ -263,6 +317,8 @@ class Olheiro:
         self.ultimo_clique = g.hora
         nome = alvo.rotulo if alvo else _sem_atalho(g.nome) if g.papel in CLICAVEIS else ""
         lugar = None if nome and tela.botao(nome) else self._lugar(j, g)
+        if not nome and self.fotos.get(j["id"]) is not None:  # botão que é só desenho: vale o que está escrito nele
+            nome = self.escrito(self.fotos[j["id"]], g.x - j["bounds"]["x"], g.y - j["bounds"]["y"])
         passo = Passo("clicar", nome, titulo, lugar=lugar)
         antes = self.passos[-1] if self.passos else None
         if duplo and antes and (antes.acao, antes.alvo, antes.janela) == ("clicar", nome, titulo):
@@ -294,12 +350,11 @@ class Olheiro:
         depois ainda serve: o que ela escreveu continua lá."""
         if self.escreveu != id_ or self.comecou_em[id_] >= self.escreveu_em:
             return {}
-        tela = next((x[3] for x in self.leituras if x[2]["id"] == id_ and x[0] >= self.escreveu_em), None)
-        if not tela:
-            try:
-                tela = self.ler(id_)
-            except Exception:  # fechou com o gesto
-                return {}
+        leitura = self._esperar_leitura(self.escreveu_em, id_) if not self.acabou.is_set() else None
+        try:
+            tela = leitura[3] if leitura else self.ler(id_)
+        except Exception:  # fechou com o gesto
+            return {}
         tocados = self.tocados.get(id_, set())
         return {k: v for k, v in _valores(tela).items() if v and normalizar(k) in tocados}
 
@@ -324,7 +379,7 @@ class Olheiro:
             if c.caixa and tela.numa_tabela(c.caixa.x + c.caixa.largura / 2, c.caixa.meio):
                 self._entrou_na_tabela(id_)  # a caixinha que abre em cima da célula não é um campo da tela
                 continue
-            if exige and normalizar(chave) not in tocados:
+            if exige and normalizar(chave) not in tocados or c.tipo == "texto" and self._ja_estava(id_, chave, valor):
                 sozinhos.append(c.rotulo)
                 continue
             j = self.janelas[id_]
@@ -360,20 +415,53 @@ class Olheiro:
 
     def _assentar(self, id_: str, clicado: str = "", saiu_do_campo: bool = False) -> None:
         """Espera a tela reagir e recomeça a conta: o que o programa mudou sozinho não é passo da pessoa."""
-        time.sleep(ASSENTA)
         antes, velha = self.base.get(id_, {}).get(clicado), self.vistas.get(id_)
-        agora = self._reler()
+        leitura = self._esperar_leitura(self.hora + ASSENTA)
+        agora = self._usar(leitura)
+        # Quem digita rápido já está no campo seguinte quando a leitura acontece: o que mudou nele é dela.
+        dela = self._adiantou(agora, leitura) if agora else set()
         if saiu_do_campo and velha and agora == id_:
             valores = {c.rotulo: c.valor.strip() for c in velha.campos}
-            campos = [c for c in self.vistas[id_].campos if c.tipo == "texto" and _chave(c) != clicado]
+            campos = [c for c in self.vistas[id_].campos if c.tipo == "texto" and _chave(c) not in {clicado, *dela}]
             self._calculou(id_, [c.rotulo for c in campos if c.valor.strip() not in ("", valores.get(c.rotulo, ""))])
         if agora:
-            self.base[agora], self.contada_em[agora] = _valores(self.vistas[agora]), self.lida_em[agora]
-            self.tocados[agora] = set()
+            contados = self.base.get(agora, {})
+            self.base[agora] = _valores(self.vistas[agora]) | {k: contados.get(k, "") for k in dela}
+            self.contada_em[agora], self.tocados[agora] = self.lida_em[agora], set()
+            self.digitados[agora] = set()
         if clicado and agora == id_:  # caixa de marcar e lista mudam com o próprio clique: isso é da pessoa
             self._tocou(id_, clicado)
             if antes is not None:
                 self.base[id_][clicado] = antes
+
+    def _na_chegada(self, g: Gesto, chave: str) -> str:
+        """O que havia no campo assim que ela entrou nele."""
+        leitura = self._esperar_leitura(g.hora, g.janela)
+        return _valores(leitura[3]).get(chave, "") if leitura else ""
+
+    def _ja_estava(self, id_: str, chave: str, valor: str) -> bool:
+        """Ela só passou pelo campo: quem preencheu foi o programa, como o cliente depois do código."""
+        digitados = self.digitados.get(id_, set())
+        percebe = any(self.digitados.values())  # há programa em que não dá para saber quando ela escreve
+        return percebe and chave not in digitados and self.na_chegada.get(id_, {}).get(chave) == valor
+
+    def _adiantou(self, id_: str, leitura: Leitura) -> set[str]:
+        """Os campos em que ela já escreveu quando esta leitura acabou, pelos gestos que ainda estão na fila."""
+        time.sleep(max(0.0, min(AVISO, leitura[1] + AVISO - time.monotonic())))
+        campo, dela, valores = None, set(), _valores(leitura[3])
+        for g in [g for g in list(self.fila.queue) if g.janela == id_]:
+            if g.tipo in ("foco", "clique"):
+                if g.hora > leitura[1]:
+                    break
+                alvo = controle_em(leitura[3], g.x, g.y)
+                campo = alvo if isinstance(alvo, Campo) else None
+                if campo and (
+                    campo.tipo != "texto" or self._na_chegada(g, _chave(campo)) != valores.get(_chave(campo))
+                ):
+                    dela.add(_chave(campo))
+            elif g.tipo == "digitou" and campo:
+                dela.add(_chave(campo))
+        return dela
 
     def _somar(self, id_: str, passo: Passo) -> None:
         """Voltar a um campo antes do próximo clique só corrige o valor."""

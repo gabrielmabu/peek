@@ -8,9 +8,6 @@ from __future__ import annotations
 
 import base64
 import io
-import os
-import tempfile
-from pathlib import Path
 
 import numpy as np
 
@@ -23,17 +20,16 @@ def da_janela(mao, janela: dict) -> np.ndarray:
     """A janela em tons de cinza, com um valor por pixel da tela. A foto não fica no disco."""
     from PIL import Image
 
-    punho, caminho = tempfile.mkstemp(suffix=".png", prefix="piko-")
-    os.close(punho)
-    arquivo = Path(caminho)
-    arquivo.unlink()  # o agent-desktop só grava em arquivo novo
-    try:
-        mao.foto(janela["id"], caminho)
-        with Image.open(caminho) as aberta:
-            cinza = aberta.convert("L")
-    finally:
-        arquivo.unlink(missing_ok=True)
-    medida = (round(janela["bounds"]["width"]), round(janela["bounds"]["height"]))
+    from .visao import da_janela as fotografar
+
+    imagem, onde = fotografar(mao, janela)
+    borda = janela["bounds"]
+    medida = (round(borda["width"]), round(borda["height"]))
+    if (onde["width"], onde["height"]) == imagem.size and imagem.size != medida:  # a foto vem sem a borda invisível
+        inteira = Image.new("RGB", medida, imagem.getpixel((imagem.width // 2, imagem.height - 1)))
+        inteira.paste(imagem, (round(onde["x"] - borda["x"]), round(onde["y"] - borda["y"])))
+        imagem = inteira
+    cinza = imagem.convert("L")
     return np.asarray(cinza if cinza.size == medida else cinza.resize(medida), dtype=np.float32)
 
 

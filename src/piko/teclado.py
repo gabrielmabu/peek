@@ -197,6 +197,22 @@ if NO_WINDOWS:
             _u.EnumChildWindows(int(janela.removeprefix("w-")), _VISITA(visitar), None)
         return achadas
 
+    def classes(janela: str) -> list[tuple[int, int, int, int, str]]:
+        """(esquerda, topo, direita, base, classe) dos controles. A classe diz com que o programa foi feito."""
+        achadas = []
+
+        def visitar(filho, _):
+            classe, r = ctypes.create_unicode_buffer(256), wintypes.RECT()
+            if _u.IsWindowVisible(ctypes.c_void_p(filho)):
+                _u.GetClassNameW(filho, classe, 256)
+                _u.GetWindowRect(filho, ctypes.byref(r))
+                achadas.append((r.left, r.top, r.right, r.bottom, classe.value))
+            return True
+
+        with _pixels_reais():
+            _u.EnumChildWindows(int(janela.removeprefix("w-")), _VISITA(visitar), None)
+        return achadas
+
     def esc_apertado() -> bool:
         return bool(_u.GetAsyncKeyState(0x1B) & 0x8000)
 
@@ -355,12 +371,15 @@ if NO_WINDOWS:
         lugar = mouse_em()
         for tecla in (1, 2, *COMANDOS):
             apertou(tecla)
+        frente = _u.GetForegroundWindow()
         with _pixels_reais():
             while not parar.wait(0.008):
                 if not pousar and _EM_AULA.is_set():  # dois perguntando ao mesmo tempo roubariam os toques um do outro
                     parar.wait(0.2)
                     continue
-                frente, hora, ponto = _u.GetForegroundWindow(), time.monotonic(), wintypes.POINT()
+                # A tecla foi para quem estava na frente antes dela: F10 pode abrir um “Confirma?” na mesma hora.
+                era, frente = frente, _u.GetForegroundWindow()
+                hora, ponto = time.monotonic(), wintypes.POINT()
                 _u.GetCursorPos(ctypes.byref(ponto))
                 onde, ultima = (ponto.x, ponto.y), _parado_ha()[0]
                 mexeu, entrada = ultima != entrada and onde == lugar, ultima  # sem o mouse andar: tecla, botão ou roda
@@ -387,9 +406,14 @@ if NO_WINDOWS:
                 achadas = [antes_da_tecla + nome for tecla, nome in COMANDOS.items() if apertou(tecla)]
                 if ctrl != alt:  # os dois juntos são o AltGr, que escreve / e °
                     achadas += [antes_da_tecla + n for tecla, n in LETRAS.items() if apertou(tecla, False)]
-                for teclas in achadas:
-                    ao_ver(Gesto("teclas", f"w-{frente}", teclas=teclas, hora=hora))
                 agora, novo = _campo_com_foco()
+                if (
+                    achadas or agora and agora != foco
+                ) and escreveu > avisado:  # foi no campo de antes que ela escreveu
+                    avisado = hora
+                    ao_ver(Gesto("digitou", f"w-{era or frente}", hora=escreveu))
+                for teclas in achadas:
+                    ao_ver(Gesto("teclas", f"w-{era or frente}", teclas=teclas, hora=hora))
                 if agora and agora != foco:
                     ao_ver(Gesto("foco", f"w-{frente}", agora[1], agora[2], hora=hora))
                 foco = agora
@@ -461,6 +485,9 @@ else:
         return False
 
     def opcoes_das_listas(janela: str) -> list[tuple[int, int, int, int, tuple[str, ...]]]:
+        return []
+
+    def classes(janela: str) -> list[tuple[int, int, int, int, str]]:
         return []
 
     def esc_apertado() -> bool:

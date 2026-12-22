@@ -39,11 +39,9 @@ class Erp:
         self.sair()
         self.foco = ref[3:]
 
-    def digitar(self, ref, valor, janela, sair="tab"):
-        self.focar(ref)
-        self.escrever(ref, valor)
+    def teclou(self, valor, pid):
+        self.escrever(f"@s:{self.foco}", valor)
         self.digitados.append(valor)
-        self.teclas(sair, janela)
 
     def sair(self):
         if self.foco == "Número" and self.antigo and (not self.exige_teclado or self.digitados):
@@ -160,6 +158,7 @@ def sala(tmp_path, monkeypatch):
     monkeypatch.setenv("PIKO_PASTA", str(tmp_path))
     monkeypatch.setattr(aprendiz, "ASSENTA", 0.02)
     monkeypatch.setattr(aprendiz, "PAUSA", 0.02)
+    monkeypatch.setattr(aprendiz, "AVISO", 0.02)
     monkeypatch.setattr(ensino, "ABRE", 0.3)
     erp, cartoes = Erp(), []
 
@@ -172,6 +171,7 @@ def sala(tmp_path, monkeypatch):
     f.vez.esperar = lambda *_: None
     f.licoes = Licoes(tmp_path / "licoes", prontas=None)
     monkeypatch.setattr("piko.assistente.ferramentas.NO_WINDOWS", False)
+    monkeypatch.setattr("piko.assistente.ferramentas.digitar", erp.teclou)
     monkeypatch.setattr("piko.assistente.mesa.ponto_livre", lambda *_: True)  # as janelas daqui não existem no Windows
     rapido = SimpleNamespace(sleep=lambda s: None, monotonic=time.monotonic)
     monkeypatch.setattr("piko.assistente.ferramentas.time", rapido)
