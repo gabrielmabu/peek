@@ -22,6 +22,7 @@ jobs:
           pytest -q; if ($LASTEXITCODE) { $falhou += 'pytest' }
           Get-Command iscc -ErrorAction SilentlyContinue | Format-List Source
           Get-ChildItem "C:\Program Files (x86)\Inno Setup 6" -ErrorAction SilentlyContinue | Select-Object Name | Format-Table
+          New-Item -Path HKLM:\SOFTWARE\Policies\Microsoft\Edge -Force | New-ItemProperty -Name HideFirstRunExperience -Value 1 -PropertyType DWORD | Out-Null
           Write-Output "=== GERAL"
           python tests/e2e/geral_windows.py; if ($LASTEXITCODE) { $falhou += 'geral' }
           Write-Output "=== GRADE"

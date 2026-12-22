@@ -20,7 +20,7 @@ from ..mao import ErroMao, Mao
 from ..perfil import Perfil, PerfilInvalido, carregar, confiado, confiar, pasta_de_dados
 from ..planilha import Planilha, PlanilhaInvalida, gravar_relatorio, lancar, ler_planilha
 from ..relatorio import OPERACOES, abrir_arquivo, coluna, criar, resumir
-from ..teclado import PessoaNoComando, digitar
+from ..teclado import NO_WINDOWS, PessoaNoComando, digitar
 from ..tela import Botao, Campo, Tela, TelaMudou
 from ..texto import normalizar
 from . import mesa, receitas
@@ -460,9 +460,9 @@ class Ferramentas(Mesa):
         ids = {k["id"] for k in self.mao.janelas()}
         aviso = {}
         centro = self._centro(j, alvo)
-        # Em programa instalado vai o mouse de verdade: um botão que abre “Tem certeza?” trava o clique
+        # Em programa instalado no Windows vai o mouse de verdade: um botão que abre “Tem certeza?” trava o clique
         # por acessibilidade até a pergunta fechar, e a tela inteira demora a responder.
-        if centro and not tela.pagina:
+        if NO_WINDOWS and centro and not tela.pagina:
             self._clique_no_botao(j, *centro)
         else:
             try:

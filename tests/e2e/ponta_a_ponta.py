@@ -70,6 +70,16 @@ voz = Voz(int(os.environ.get("VOZ", 0)), a.nivel_voz.emit, a.voz_acabou.emit, No
 a.config.falar = False
 a.ouvido = Ouvido(Transcritor(), a.parcial.emit, a.final.emit, a.nivel_mic.emit)
 a.ouvido.vivo = True
+original = a._ferramentas().usar
+
+
+def usar(nome, dados):
+    saida = original(nome, dados)
+    print(f"  {nome} {'ERRO ' if saida[1] else ''}{saida[0][:200]}", flush=True)
+    return saida
+
+
+a.ferramentas.usar = usar
 marcos, inicio = {}, time.perf_counter()
 marca = lambda n: marcos.setdefault(n, round(time.perf_counter() - inicio, 2))  # noqa: E731
 a.final.connect(lambda t: (print("OUVIU:", t, flush=True), marca("ouviu")))

@@ -94,6 +94,7 @@ COMECO = "import ctypes,time; u=ctypes.windll.user32\n"
 
 
 def pessoa(acao):
+    time.sleep(0.4)  # gente não reage em menos de um décimo de segundo
     subprocess.run([sys.executable, "-c", COMECO + acao], check=True)
 
 
