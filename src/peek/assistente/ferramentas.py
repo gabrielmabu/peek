@@ -6,6 +6,7 @@ ferramenta para se autorizar, e nada escrito numa tela muda essas regras.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import time
@@ -25,7 +26,7 @@ from ..teclado import NO_WINDOWS, PessoaNoComando, digitar
 from ..tela import Botao, Campo, Tela, TelaMudou
 from ..texto import normalizar
 from . import mesa, receitas
-from .mesa import TECLAS_COM_LICENCA, Mesa
+from .mesa import TECLAS_COM_LICENCA, Coberto, Mesa
 
 # Só navegação. O resto pede licença para a janela, e o que grava ou envia pede sempre.
 LIVRES = {
@@ -466,9 +467,12 @@ class Ferramentas(Mesa):
         centro = self._centro(j, alvo)
         # Em programa instalado no Windows vai o mouse de verdade: um botão que abre “Tem certeza?” trava o clique
         # por acessibilidade até a pergunta fechar, e a tela inteira demora a responder.
+        clicou = False
         if NO_WINDOWS and centro and not tela.pagina:
-            self._clique_no_botao(j, *centro)
-        else:
+            with contextlib.suppress(Coberto):  # se algo tapa o botão, vai por acessibilidade
+                self._clique_no_botao(j, *centro)
+                clicou = True
+        if not clicou:
             try:
                 self.mao.clicar(alvo.ref)
             except ErroMao as erro:

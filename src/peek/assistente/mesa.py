@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 from ..executor import NaoDeu
 from ..mao import ErroMao
 from ..perfil import PERIGOSOS
-from ..teclado import NO_WINDOWS, Vez, digitar, mouse_em, tecla
+from ..teclado import NO_WINDOWS, Vez, digitar, mouse_em, ponto_livre, tecla
 from ..tela import Tela
 from ..texto import contem, normalizar
 from ..visao import Foto, fotografar
@@ -181,6 +181,10 @@ def esquemas(objeto, texto) -> list[dict]:
             nota=texto("uma frase"),
         ),
     ]
+
+
+class Coberto(NaoDeu):
+    pass
 
 
 class SemQuadro:
@@ -373,6 +377,8 @@ class Mesa:
 
     def _clique(self, x: float, y: float, botao: str = "left", vezes: int = 1) -> None:
         with self.quadro.caminho_livre():
+            if not ponto_livre(x, y):
+                raise Coberto("há outra janela por cima desse ponto. Peça à pessoa para tirar da frente")
             self.mao.clicar_no_ponto(x, y, botao, vezes)
 
     def _arrastar(self, janela: str, x1: float, y1: float, x2: float, y2: float) -> dict:
@@ -652,4 +658,4 @@ class Mesa:
         return {"guardado": True}
 
 
-__all__ = ["GRAVAM", "Mesa", "NO_WINDOWS", "SemQuadro", "TECLAS_COM_LICENCA", "esquemas"]
+__all__ = ["GRAVAM", "Coberto", "Mesa", "NO_WINDOWS", "SemQuadro", "TECLAS_COM_LICENCA", "esquemas"]

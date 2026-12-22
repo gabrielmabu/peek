@@ -58,7 +58,21 @@ try:
     usar("olhar", janela=j)
     if os.environ.get("FOTOS"):
         Path(os.environ["FOTOS"], "grade2.jpg").write_bytes(base64.b64decode(f.imagem))
+    # Outra janela, sempre por cima, tapa o botão. Pela imagem ele recusa; pelo nome, clica mesmo assim.
+    b = f.telas[j].botao("Gravar itens").caixa
+    tapa = (
+        "import tkinter as t; r = t.Tk(); r.title('Tampa'); r.attributes('-topmost', True); r.overrideredirect(True);"
+        f"r.geometry('{round(b.largura) + 80}x{round(b.altura) + 40}+{round(b.x) - 40}+{round(b.y) - 20}'); r.mainloop()"
+    )
+    tampa = subprocess.Popen([sys.executable, "-c", tapa])
+    time.sleep(2)
+    x, y = (b.x + b.largura / 2 - foto.x) * foto.escala, (b.meio - foto.y) * foto.escala
+    pedido = {"janela": j, "x": x, "y": y, "descricao": "gravar", "tipo": "simples"}
+    resposta, erro = f.usar("clicar_em", pedido)
+    print("clicar_em coberto:", resposta[:200])
+    assert erro and "outra janela por cima" in resposta
     usar("clicar", janela=j, botao="Gravar itens")
+    tampa.kill()
     time.sleep(1)
     gravado = json.loads(saida.read_text(encoding="utf-8"))["itens"]
     print("GRAVADO:", gravado)

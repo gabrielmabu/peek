@@ -82,6 +82,17 @@ if NO_WINDOWS:
         _u.GetPhysicalCursorPos(ctypes.byref(ponto))
         return ponto.x, ponto.y
 
+    _u.WindowFromPoint.argtypes = [wintypes.POINT]
+    _u.WindowFromPoint.restype = _u.GetForegroundWindow.restype = _u.GetAncestor.restype = ctypes.c_void_p
+    _u.GetAncestor.argtypes = [ctypes.c_void_p, wintypes.UINT]
+    _u.GetWindowThreadProcessId.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+
+    def ponto_livre(x: float, y: float) -> bool:
+        """O clique nesse ponto cairia na janela em uso, ou num menu dela?"""
+        dona = lambda janela: _u.GetAncestor(janela, 3)  # noqa: E731 - GA_ROOTOWNER
+        embaixo = _u.WindowFromPoint(wintypes.POINT(round(x), round(y)))
+        return bool(embaixo) and dona(embaixo) == dona(_u.GetForegroundWindow())
+
     def esc_apertado() -> bool:
         return bool(_u.GetAsyncKeyState(0x1B) & 0x8000)
 
@@ -128,6 +139,9 @@ else:
     def mouse_em() -> tuple[int, int]:
         achado = re.findall(r"-?\d+", _x("getmouselocation"))
         return (int(achado[0]), int(achado[1])) if len(achado) > 1 else (-1, -1)
+
+    def ponto_livre(x: float, y: float) -> bool:
+        return True
 
     def esc_apertado() -> bool:
         return False
