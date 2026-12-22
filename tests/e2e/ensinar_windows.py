@@ -16,7 +16,7 @@ AQUI = Path(__file__).parent
 sys.path[:0] = [str(AQUI.parent.parent / "src")]
 
 from PySide6.QtCore import QPoint, QTimer  # noqa: E402
-from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from piko import teclado  # noqa: E402
 from piko.assistente.app import Assistente  # noqa: E402
@@ -89,7 +89,7 @@ def esperar(teste, prazo=20):
 
 def no_balao(nome):
     """Clique de mouse de verdade num botão do balão."""
-    botao = next(b for b in a.balao.findChildren(QPushButton) if b.objectName() == nome)
+    botao = getattr(a.balao, nome)  # sim ou nao
     p = botao.mapToGlobal(QPoint(botao.width() // 2, botao.height() // 2)) * app.primaryScreen().devicePixelRatio()
     mao.clicar_no_ponto(p.x(), p.y())
 

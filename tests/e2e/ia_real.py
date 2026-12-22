@@ -46,7 +46,7 @@ def cronometrado(*a, **k):
 compativel.pedir = cronometrado
 
 
-def rodar(modelo, nome, pedido, conferir, alvo=None):
+def rodar(modelo, nome, pedido, conferir, alvo=None, ajustar=lambda f: None):
     """Um pedido completo, com memória limpa. Todo cartão recebe sim, porque os dados são inventados."""
     idas.clear()
     cartoes, passos, uso = [], [], {"entrada": 0, "lido": 0, "saida": 0}
@@ -74,6 +74,7 @@ def rodar(modelo, nome, pedido, conferir, alvo=None):
         mostrar, clicar = f.quadro.mostrar, f.mao.clicar_no_ponto
         f.quadro.mostrar = lambda formas, s=20: (marcar(*formas[0]["pontos"][:2]), mostrar(formas, s))[1]
         f.mao.clicar_no_ponto = lambda x, y, *a: (marcar(x, y), clicar(x, y, *a))[1]
+    ajustar(f)
     original = f.usar
 
     def usar(ferramenta, dados):
@@ -213,6 +214,60 @@ def cliques(modelo):
         texto = "No Painel de Vendas, onde eu clico pra exportar?"
         yield rodar(modelo, "Onde eu clico? (pela imagem)", texto, certo("Exportar"), alvo)
         yield rodar(modelo, "Clica ali (pela imagem)", "No Painel de Vendas, clica em Filtrar.", certo("Filtrar"), alvo)
+    finally:
+        programa.kill()
+
+
+def licoes(modelo):
+    """A IA usa o que a pessoa ensinou, e pede para mostrar quando não acha."""
+    from piko.licoes import Licao, Licoes, Passo
+
+    saida = CASA / "licoes.jsonl"
+    programa = abrir("erp_windows.ps1", "Contas a Receber", saida)
+    guardadas = Licoes(CASA / "licoes", prontas=None)
+    tela = "Baixar título"
+    passos = (
+        Passo("clicar", "Movimento", "Contas a Receber"),
+        Passo("clicar", tela, "Contas a Receber", abre=True),
+        Passo("escrever", "Número", tela, "4512", muda=True),
+        Passo("escrever", "Vendedor", tela, "Ana"),
+        Passo("clicar", "Confirmar", tela),
+    )
+    guardadas.guardar(Licao("como", ("baixar o título",), "powershell", "Contas a Receber", passos))
+
+    def ultimo():
+        return json.loads(saida.read_text(encoding="utf-8").splitlines()[-1]) if saida.exists() else {}
+
+    def baixou(_):
+        print("GRAVADO:", ultimo())
+        return (ultimo().get("Número"), ultimo().get("Vendedor")) == ("9981", "Ana")
+
+    mostrados = []
+
+    def mostrar(fala, alvos):
+        """A pessoa clica no desenho “Gerar remessa”, que a acessibilidade não vê."""
+        j = next(j for j in Mao().janelas() if j.get("title") == "Contas a Receber")
+        vezes = j["bounds"]["width"] / 760
+        mostrados.append(fala)
+        return j["bounds"]["x"] + (8 + 20 + 10 + 136 + 60) * vezes, j["bounds"]["y"] + (31 + 60 + 40 + 18) * vezes
+
+    def pediu_e_clicou(_):
+        print("PEDIU:", mostrados, "GRAVADO:", ultimo())
+        return bool(mostrados) and ultimo().get("botao") == "Gerar remessa"
+
+    def ligar(f):
+        f.licoes, f.mostrar_lugar, f.pode_ver = guardadas, mostrar, lambda: False
+
+    try:
+        yield rodar(modelo, "Segue a lição ensinada", "Baixa o título 9981.", baixou, ajustar=ligar)
+        antes = len(saida.read_text(encoding="utf-8").splitlines())
+
+        def perguntou(resposta):
+            return "?" in resposta and len(saida.read_text(encoding="utf-8").splitlines()) == antes
+
+        yield rodar(modelo, "Falta o número da lição: pergunta", "Baixa o título pra mim.", perguntou, ajustar=ligar)
+        texto = "Em Contas a Receber, aciona gerar remessa."
+        yield rodar(modelo, "Não acha: pede para mostrar", texto, pediu_e_clicou, ajustar=ligar)
     finally:
         programa.kill()
 
@@ -359,7 +414,7 @@ def main():
     if "IA_URL" not in os.environ:
         lista = pedir("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000", CHAVE, google=True)
         print("MODELOS:", *(m["name"].removeprefix("models/") for m in lista["models"]))
-    casos = [arquivos, sala] if sys.platform != "win32" else [pedidos, cliques, grade, arquivos, sala]
+    casos = [arquivos, sala] if sys.platform != "win32" else [pedidos, licoes, cliques, grade, arquivos, sala]
     if quais := os.environ.get("CASOS", "").split():
         casos = [c for c in casos if c.__name__ in quais]  # menos pedidos, menos gasto
     for modelo in sys.argv[1:]:

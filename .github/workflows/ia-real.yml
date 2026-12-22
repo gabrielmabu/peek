@@ -7,7 +7,7 @@ on:
         description: Modelos do Gemini, separados por espaço
         default: Gemini
       casos:
-        description: "Só estes: pedidos cliques grade arquivos sala. Vazio mede tudo"
+        description: "Só estes: pedidos licoes cliques grade arquivos sala. Vazio mede tudo"
         default: ""
 permissions:
   contents: read

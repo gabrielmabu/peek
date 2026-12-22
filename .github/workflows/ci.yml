@@ -37,7 +37,7 @@ jobs:
       matrix:
         escala: [100, 150]
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -69,6 +69,7 @@ jobs:
           Testar 'arquivos' @('tests/e2e/arquivos_windows.py')
           Testar 'grade' @('tests/e2e/grade.py')
           Testar 'mascote' @('tests/e2e/mascote_windows.py')
+          Testar 'ensinar' @('tests/e2e/ensinar_windows.py')
           Testar 'chrome' @('tests/e2e/navegador.py', 'C:\Program Files\Google\Chrome\Application\chrome.exe')
           Testar 'edge' @('tests/e2e/navegador.py', 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe')
           if ($falhou) { Write-Error "Falhou: $falhou"; exit 1 }
