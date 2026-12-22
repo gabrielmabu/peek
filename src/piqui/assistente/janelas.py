@@ -21,12 +21,12 @@ QDialog {{ background: {ESCURO}; }}
 QLabel {{ color: white; font-size: 14px; }}
 QLabel#grande {{ font-size: 22px; font-weight: 700; }}
 QLabel#fraco {{ color: #C6C0E3; }}
-QPushButton {{ background: #2E2750; color: white; border: 0; border-radius: 12px; padding: 10px 18px;
+QPushButton {{ background: #2E2750; color: white; border: 2px solid transparent; border-radius: 12px; padding: 8px 16px;
   font-size: 14px; font-weight: 600; }}
 QPushButton:hover {{ background: #40366E; }}
-QPushButton:focus {{ border: 2px solid {COR}; }}
+QPushButton:focus {{ border-color: {COR}; }}
 QPushButton#sim {{ background: {COR}; color: {ESCURO}; }}
-QPushButton#opcao {{ text-align: left; padding: 12px 16px; font-weight: 400; }}
+QPushButton#opcao {{ text-align: left; padding: 10px 14px; font-weight: 400; }}
 QPlainTextEdit, QListWidget, QLineEdit {{ background: #2E2750; color: white; border: 0; border-radius: 12px;
   padding: 8px; font-size: 14px; }}
 """
@@ -53,6 +53,13 @@ class Janela(QDialog):
         self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint)
         self.setWindowTitle(titulo)
         self.setStyleSheet(ESTILO)
+
+    def showEvent(self, evento) -> None:
+        """Só aqui o tamanho da letra é conhecido. Sem este ajuste, texto comprido sai cortado."""
+        super().showEvent(evento)
+        precisa = self.layout().totalHeightForWidth(self.width())
+        if precisa > self.height():
+            self.resize(self.width(), precisa)
 
     def fila(self, sim: str, nao: str = "") -> QHBoxLayout:
         fila = QHBoxLayout()

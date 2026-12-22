@@ -10,7 +10,7 @@ import sys
 import tempfile
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 AQUI = Path(__file__).parent
@@ -43,7 +43,8 @@ def autorizar(titulo, detalhes, sempre=""):
     return True
 
 
-servidor = HTTPServer(("127.0.0.1", 0), H)
+# Um fio por conexão: o Chrome abre conexões de reserva, que prenderiam um servidor de um fio só.
+servidor = ThreadingHTTPServer(("127.0.0.1", 0), H)
 threading.Thread(target=servidor.serve_forever, daemon=True).start()
 perfil = tempfile.mkdtemp()
 opcoes = [f"--user-data-dir={perfil}", "--no-first-run", "--no-default-browser-check", "--disable-sync"]
@@ -104,12 +105,6 @@ def achar_janela():
         time.sleep(1)
 
 
-# A janela do teste começa com "Piqui", que as Ferramentas escondem por ser do próprio programa.
-Ferramentas_listar = f.mao.janelas
-f.mao.janelas = lambda: [
-    {**j, "title": j["title"].replace("Piqui Teste", "Site: Piqui Teste")} if j.get("title") else j
-    for j in Ferramentas_listar()
-]
 try:
     j = achar_janela()
     assert j, "o navegador não abriu"
