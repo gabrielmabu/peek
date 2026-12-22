@@ -117,8 +117,9 @@ def pedir_texto(texto: str, inicial: str = "", segredo: bool = False) -> str:
     campo = QLineEdit(inicial)
     if segredo:
         campo.setEchoMode(QLineEdit.EchoMode.Password)
-    aceitou = _Conversa(texto, "Guardar" if segredo else "Continuar", "Cancelar", campo).exec()
-    return campo.text().strip() if aceitou else ""
+    # Com nome, a janela dura até a leitura. Usada e largada na mesma linha, ela some e leva o campo junto.
+    janela = _Conversa(texto, "Guardar" if segredo else "Continuar", "Cancelar", campo)
+    return campo.text().strip() if janela.exec() else ""
 
 
 class _Escolha(Janela):

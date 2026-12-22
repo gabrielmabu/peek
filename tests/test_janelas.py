@@ -6,7 +6,8 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 try:
-    from PySide6.QtWidgets import QApplication, QLabel, QLineEdit
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QPushButton
 
     from piko.assistente import janelas
 except ImportError as erro:  # sem as bibliotecas de vídeo do Linux
@@ -39,3 +40,19 @@ def test_janela_de_escolha(app, qual):
             assert rotulo.height() >= rotulo.heightForWidth(rotulo.width()), rotulo.text()
     janela.botoes[1].click()
     assert janela.escolha == "gemini" and janela.result() == 1
+
+
+@pytest.mark.parametrize(
+    ("segredo", "botao", "devolve"),
+    [(True, "Guardar", "abc-123"), (False, "Continuar", "abc-123"), (True, "Cancelar", "")],
+)
+def test_devolve_o_que_a_pessoa_escreveu(app, segredo, botao, devolve):
+    """Aconteceu num computador de verdade: a janela se desfazia antes da leitura, e a chave se perdia sem aviso."""
+
+    def responder():
+        janela = app.activeModalWidget()
+        janela.findChild(QLineEdit).setText(" abc-123 ")
+        next(b for b in janela.findChildren(QPushButton) if b.text() == botao).click()
+
+    QTimer.singleShot(50, responder)
+    assert janelas.pedir_texto("Cole sua chave.", segredo=segredo) == devolve
