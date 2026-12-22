@@ -396,6 +396,36 @@ def antigo(modelo):
         programa.kill()
 
 
+def itens_antigos(modelo):
+    """A lição já existe: código, itens e F10. A grade é como a do Delphi, e só dá para conferir pela imagem."""
+    from piko.licoes import ITENS, Licao, Licoes, Passo
+
+    guardadas = Licoes(CASA / "licoes-itens", prontas=None)
+    passos = (
+        Passo("escrever", "Código", "Pedido com Itens", "10", muda=True, depois="enter", calcula=("Cliente",)),
+        Passo("completar", ITENS, "Pedido com Itens"),
+        Passo("teclas", "f10", "Pedido com Itens"),
+    )
+    guardadas.guardar(Licao("como", ("lançar pedido com itens",), "powershell", "Pedido com Itens", passos))
+    saida = arquivo("itens", modelo, ".jsonl")
+    programa = abrir("grade_antiga_windows.ps1", "Pedido com Itens", saida)
+
+    def gravou(_):
+        (linha,) = saida.read_text(encoding="utf-8").splitlines()
+        print("GRAVADO:", linha)
+        itens = [["Água 20L", "40", "11,90"], ["Copo", "3", "8,00"]]
+        return json.loads(linha) == {"codigo": "20", "cliente": "Padaria Sol", "itens": itens}
+
+    def ligar(f):
+        f.licoes = guardadas
+
+    texto = "Lança um pedido com itens pro cliente 20: 40 de Água 20L a 11,90 e 3 de Copo a 8,00."
+    try:
+        yield rodar(modelo, "Itens numa grade antiga", texto, gravou, ajustar=ligar)
+    finally:
+        programa.kill()
+
+
 class Simulado:
     """Uma tela de vendas de mentira, para comparar modelos sem abrir programa nenhum."""
 
@@ -583,7 +613,9 @@ def main():
     else:
         lista = pedir("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000", CHAVE, google=True)
         print("MODELOS:", *(m["name"].removeprefix("models/") for m in lista["models"]))
-    casos = [arquivos, sala] if sys.platform != "win32" else [pedidos, licoes, cliques, grade, antigo, arquivos, sala]
+    casos = [arquivos, sala]
+    if sys.platform == "win32":
+        casos = [pedidos, licoes, cliques, grade, antigo, itens_antigos, *casos]
     if quais := os.environ.get("CASOS", "").split():
         casos = [c for c in [prova, *casos] if c.__name__ in quais]  # menos pedidos, menos gasto
     if "decisao" in os.environ.get("CASOS", ""):

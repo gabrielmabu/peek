@@ -173,9 +173,10 @@ piko-terminal planilha pedidos pedidos.xlsx
 
 A cada mudança, o GitHub roda o Piko num Windows de verdade: formulário e grade de Windows Forms, Bloco de Notas,
 pastas e arquivos, avisos, Chrome e Edge com uma página que imita ERP, conversa e planilha, janela de confirmação, tela
-em 150%, um programa no estilo dos antigos, com menu do Windows e campos sem nome, uma pessoa de mentira ensinando três
-tarefas, o tour, a oferta de ajuda e o instalador. As respostas da IA e a transcrição do Gemini são simuladas nesses
-testes. Com o Gemini de verdade, a medição é à parte, só quando alguém manda (`tests/e2e/ia_real.py`), e gasta a chave.
+em 150%, programas no estilo dos antigos, com menu do Windows, campos sem nome, grade de itens e número gerado pelo
+sistema, uma pessoa de mentira ensinando tarefas, também num computador lento, o tour, a oferta de ajuda e o instalador.
+As respostas da IA e a transcrição do Gemini são simuladas nesses testes. Com o Gemini de verdade, a medição é à parte,
+só quando alguém manda (`tests/e2e/ia_real.py`), e gasta a chave.
 
 Ainda não foi testado com contas reais de WhatsApp, Instagram, Gmail e Outlook, com o Excel de verdade nem com ERPs do
 mercado. Quer ajudar? O [roteiro de teste](TESTAR.md) leva uns 40 minutos. Depois,
