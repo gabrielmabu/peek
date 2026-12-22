@@ -35,6 +35,8 @@ MODELOS = {
     "Claude Opus 5.6, mais caro": ("claude-opus-5-6", ""),
 }
 
+GEMINI = ("gemini-3.8-flash", "https://generativelanguage.googleapis.com/v1beta/openai")
+
 PASSOS = {
     "listar_janelas": "Vendo o que está aberto…",
     "abrir_programa": "Abrindo o programa…",
@@ -43,6 +45,9 @@ PASSOS = {
     "clicar": "Procurando o botão…",
     "apertar_teclas": "Usando o teclado…",
     "lancar_planilha": "Preparando a planilha…",
+    "ver_planilha": "Escolha a planilha…",
+    "resumir_planilha": "Fazendo as contas…",
+    "criar_planilha": "Criando a planilha…",
 }
 
 
@@ -409,9 +414,13 @@ class Assistente(QObject):
             item.setCheckable(True)
             item.setChecked(self.config.modelo == modelo and not self.config.url)
             item.triggered.connect(lambda _=False, m=modelo, u=url: self.trocar_modelo(m, u))
-        outro = modelos_.addAction("Outro: Ollama, Gemini…")
+        gemini = modelos_.addAction("Gemini, com a sua chave")
+        gemini.setCheckable(True)
+        gemini.setChecked(self.config.url == GEMINI[1])
+        gemini.triggered.connect(lambda _=False: self.usar_gemini())
+        outro = modelos_.addAction("Outro: Ollama…")
         outro.setCheckable(True)
-        outro.setChecked(bool(self.config.url))
+        outro.setChecked(bool(self.config.url) and self.config.url != GEMINI[1])
         outro.triggered.connect(lambda _=False: self.pedir_outro_modelo())
         rodape = menu.addAction("Peek, Powered by Claude")
         rodape.setEnabled(False)
@@ -428,6 +437,19 @@ class Assistente(QObject):
         self.config.salvar()
         self.agente = None
         self.balao.mostrar("", f"Agora uso {modelo}.", 5)
+
+    def usar_gemini(self) -> None:
+        chave, ok = QInputDialog.getText(
+            None,
+            "Peek",
+            "Cole sua chave da API do Gemini (aistudio.google.com).\n\n"
+            "No plano gratuito, o Google pode usar e ler o que for enviado.\n"
+            "Com dados da empresa, use uma chave com cobrança ativada.",
+            QLineEdit.EchoMode.Password,
+        )
+        if ok and chave.strip():
+            guardar_chave(chave, "outro")
+            self.trocar_modelo(*GEMINI)
 
     def pedir_outro_modelo(self) -> None:
         url, ok = QInputDialog.getText(

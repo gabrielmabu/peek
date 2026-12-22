@@ -59,6 +59,7 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           pip install -q mcp
           $env:PEEK_CONECTOR = "$PWD\dist\Peek\peek-terminal.exe conector".Replace('\', '/')
+          $env:PEEK_RELATORIOS = "$env:RUNNER_TEMP\relatorios"
           python tests/e2e/conector.py
           if ($LASTEXITCODE) { exit 1 }
           $app = Start-Process dist\Peek\Peek.exe -PassThru

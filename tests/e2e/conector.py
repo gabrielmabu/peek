@@ -18,6 +18,10 @@ async def principal():
         r = await s.call_tool("listar_janelas", {})
         assert not r.is_error and "janelas" in json.loads(r.content[0].text)
         assert (await s.call_tool("ler_tela", {"janela": "j99"})).is_error
+        pedido = {"titulo": "Teste", "colunas": ["Produto", "Valor"], "linhas": [["Água", "12,50"]]}
+        r = await s.call_tool("criar_planilha", pedido)
+        assert not r.is_error, r.content[0].text
+        assert os.path.getsize(json.loads(r.content[0].text)["arquivo"]) > 1000
         print("CONECTOR OK")
 
 

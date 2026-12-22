@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "peek-assistente"
-version = "0.1.0"
+version = "0.2.0"
 description = "Preenche telas de qualquer programa do Windows a partir de um pedido em português ou de uma planilha."
 readme = "README.md"
 license = { text = "MIT" }

@@ -17,7 +17,8 @@ from ..executor import NaoDeu, abrir, ler_janela, preencher, pronta
 from ..formatos import ValorInvalido
 from ..mao import ErroMao, Mao
 from ..perfil import Perfil, PerfilInvalido, carregar, confiado, confiar, pasta_de_dados
-from ..planilha import PlanilhaInvalida, gravar_relatorio, lancar, ler_planilha
+from ..planilha import Planilha, PlanilhaInvalida, gravar_relatorio, lancar, ler_planilha
+from ..relatorio import OPERACOES, abrir_arquivo, coluna, criar, resumir
 from ..tela import Tela, TelaMudou
 from ..texto import normalizar
 
@@ -96,6 +97,47 @@ ESQUEMAS = [
         "input_schema": _objeto(perfil=_texto("nome do perfil")),
     },
 ]
+ESQUEMAS += [
+    {
+        "name": "ver_planilha",
+        "description": "A pessoa escolhe um arquivo .xlsx ou .csv. Devolve id, colunas, número de linhas e exemplos.",
+        "input_schema": _objeto(),
+    },
+    {
+        "name": "resumir_planilha",
+        "description": (
+            "Cria um relatório novo no Excel a partir de uma planilha vista: agrupa e calcula todas as linhas. "
+            "Use sempre que houver conta; não calcule de cabeça."
+        ),
+        "input_schema": _objeto(
+            planilha=_texto("id devolvido por ver_planilha, como p1"),
+            titulo=_texto("nome do relatório"),
+            agrupar_por={
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "colunas; vazio = tudo junto",
+            },
+            calculos={
+                "type": "array",
+                "items": _objeto(
+                    coluna=_texto("nome da coluna"), operacao={"type": "string", "enum": list(OPERACOES)}
+                ),
+            },
+        ),
+    },
+    {
+        "name": "criar_planilha",
+        "description": (
+            "Cria uma planilha nova no Excel com os valores informados pela pessoa ou lidos numa tela. "
+            "Nunca invente dados para completar. Números com vírgula decimal."
+        ),
+        "input_schema": _objeto(
+            titulo=_texto("nome do arquivo"),
+            colunas={"type": "array", "items": {"type": "string"}},
+            linhas={"type": "array", "items": {"type": "array", "items": {"type": "string"}}},
+        ),
+    },
+]
 for _e in ESQUEMAS:
     _e["strict"] = True
 
@@ -112,7 +154,7 @@ class Ferramentas:
         self.escolher_arquivo, self.avisar = escolher_arquivo, avisar
         self.apelidos: dict[str, str] = {}  # j1 -> id do sistema
         self.telas: dict[str, Tela] = {}
-        self.preenchidos: dict[str, dict[str, str]] = {}
+        self.planilhas: dict[str, Planilha] = {}
 
     def usar(self, nome: str, dados: dict) -> tuple[str, bool]:
         """Devolve (resposta em JSON, deu erro?)."""
@@ -242,7 +284,6 @@ class Ferramentas:
         self.avisar("Preenchendo " + ", ".join(i.campo.rotulo or i.campo.id for i in itens))
         depois, resultados = preencher(self.mao, tela, itens, perfil)
         self.telas[janela] = depois
-        self.preenchidos.setdefault(janela, {}).update({r.rotulo: r.lido for r in resultados if r.ok})
         return {
             "campos": [
                 {"nome": r.rotulo, "conferido": r.ok, "ficou": r.lido, "motivo": r.motivo} for r in resultados
@@ -313,6 +354,46 @@ class Ferramentas:
             "janelas_novas": novas,
             "tela": self._descrever(tela),
         }
+
+    def _ver_planilha(self) -> dict:
+        arquivo = self.escolher_arquivo()
+        if not arquivo:
+            raise NaoDeu("nenhum arquivo foi escolhido")
+        planilha = ler_planilha(arquivo)
+        id_ = f"p{len(self.planilhas) + 1}"
+        self.planilhas[id_] = planilha
+        exemplos = [
+            {k: str(v)[:80] for k, v in linha.items() if v is not None} for linha in planilha.linhas[:3]
+        ]
+        return {
+            "planilha": id_,
+            "arquivo": Path(arquivo).name,
+            "linhas": len(planilha.linhas),
+            "conteudo_da_tela": {"colunas": planilha.colunas, "exemplos": exemplos},
+        }
+
+    def _resumir_planilha(self, planilha: str, titulo: str, agrupar_por: list, calculos: list) -> dict:
+        if planilha not in self.planilhas:
+            raise NaoDeu("use ver_planilha antes")
+        dados = self.planilhas[planilha]
+        for nome in agrupar_por:
+            coluna(dados, nome)
+        titulos, linhas, avisos = resumir(dados, agrupar_por, calculos)
+        saida = self._entregar(criar(titulo, titulos, linhas, total=len(linhas) > 1))
+        return {
+            **saida,
+            "linhas_lidas": len(dados.linhas),
+            "colunas": titulos,
+            "primeiras": [[str(v) for v in linha] for linha in linhas[:10]],
+            "avisos": avisos,
+        }
+
+    def _criar_planilha(self, titulo: str, colunas: list, linhas: list) -> dict:
+        return self._entregar(criar(titulo, colunas, linhas, converter=True))
+
+    def _entregar(self, arquivo: Path) -> dict:
+        self.avisar(f"Salvei {arquivo.name} em {arquivo.parent.name}")
+        return {"arquivo": str(arquivo), "aberto_no_excel": abrir_arquivo(arquivo)}
 
     def _perguntar(self, texto: str) -> str:
         return (

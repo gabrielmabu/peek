@@ -21,6 +21,7 @@ campos, confere e só salva depois do seu "sim". Powered by Claude.
 | --- | --- | --- |
 | API do Claude, com voz e mascote | por uso; Haiku 5.5 é o mais barato | menu **Chave do Claude** e **Modelo** |
 | Aplicativo do Claude, no seu plano | usa os limites do plano | menu **Usar no aplicativo do Claude**; o pedido é feito lá |
+| Gemini, com a sua chave | tem opção gratuita, mas o Google pode usar os dados | menu **Modelo > Gemini** |
 | Modelo no próprio computador (Ollama) | grátis, mas pede um computador bom | menu **Modelo > Outro** |
 
 O Peek não usa o login do Claude por conta própria: a Anthropic não permite isso em programas de terceiros.
@@ -34,7 +35,7 @@ Diga **"Peek, lança 50 galões pro Mercado Bom Preço, entrega amanhã"**. Tamb
 
 - **Ouvir:** a fala vira texto no próprio computador. Ele só responde a quem o chama pelo nome.
 - **Ler:** os campos vêm da acessibilidade do Windows, como texto. Não há vídeo nem foto da tela.
-- **Decidir:** o Claude Sonnet 5.6 escolhe o que fazer com sete ferramentas.
+- **Decidir:** o Claude Sonnet 5.6 escolhe o que fazer com dez ferramentas.
 - **Fazer:** o código confere data, número, CPF e CNPJ, inclusive o alfanumérico, escreve e relê o campo.
 - **Autorizar:** botão que não seja de navegação abre um cartão com o que está na tela. O Claude não tem como
   aprovar. Excluir, enviar, pagar e parecidos só aceitam clique, não voz.
@@ -43,6 +44,11 @@ Diga **"Peek, lança 50 galões pro Mercado Bom Preço, entrega amanhã"**. Tamb
 
 O texto dos pedidos e o conteúdo das janelas que ele lê vão para o modelo escolhido, por padrão a API da Anthropic. O áudio não sai nem é gravado.
 Campos de senha nunca são lidos. Numa empresa, combine antes com a TI e avise quem trabalha perto do microfone.
+
+## Pedir um relatório
+
+**"Peek, faz um relatório de vendas por cliente"**. Você escolhe a planilha, o código agrupa e calcula todas as linhas,
+e o arquivo novo do Excel fica em **Documentos > Peek**. A planilha original não é alterada.
 
 ## Lançar uma planilha
 
@@ -73,6 +79,7 @@ peek
 
 ## Limites de hoje
 
+- Relatórios saem como tabela, sem gráfico, e ele não edita um arquivo do Excel que já existe.
 - Não preenche grade de itens: a tabela dentro do pedido em que cada linha é um produto. Campos soltos funcionam.
 - Programa que desenha a própria tela, ou aberto por acesso remoto, pode não mostrar os campos.
 - Se o ERP roda como administrador, o Peek precisa rodar também.
