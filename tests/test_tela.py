@@ -1,0 +1,125 @@
+import pytest
+from arvores import arvore, campo, no, texto
+
+from peek.tela import TelaMudou, ler, limpar_rotulo
+
+
+def nomes(dados, **opcoes):
+    return [c.rotulo for c in ler(dados, **opcoes).campos]
+
+
+def test_usa_o_nome_que_o_programa_da():
+    tela = ler(arvore(campo("&Cliente: *", 100, 10, "@s:e1", "Mercado X")))
+    assert (tela.campos[0].rotulo, tela.campos[0].valor, tela.campos[0].origem) == (
+        "Cliente",
+        "Mercado X",
+        "programa",
+    )
+
+
+def test_campo_mudo_pega_o_texto_da_esquerda_ou_de_cima():
+    dados = arvore(
+        texto("Cliente", 10, 10),
+        campo("", 100, 10, "@s:e1"),
+        texto("Observação", 10, 60),
+        campo("", 10, 86, "@s:e2"),
+    )
+    assert nomes(dados) == ["Cliente", "Observação"]
+
+
+def test_dois_campos_na_mesma_linha_nao_trocam_de_nome():
+    dados = arvore(
+        texto("Código", 10, 10, 50),
+        campo("", 70, 10, "@s:e1", largura=60),
+        texto("Nome", 150, 10, 40),
+        campo("", 200, 10, "@s:e2", largura=200),
+    )
+    assert nomes(dados) == ["Código", "Nome"]
+
+
+def test_texto_do_vizinho_nao_vaza_para_campo_sem_rotulo():
+    """O segundo campo da linha não tem rótulo. Melhor ficar sem nome do que com o nome errado."""
+    dados = arvore(
+        texto("Cidade", 10, 10, 50),
+        campo("", 70, 10, "@s:e1", largura=100),
+        campo("", 180, 10, "@s:e2", largura=40),
+    )
+    assert nomes(dados) == ["Cidade", ""]
+
+
+def test_ordem_de_leitura_mesmo_com_arvore_embaralhada():
+    dados = arvore(
+        campo("C", 10, 90, "@s:e3"),
+        campo("B", 300, 12, "@s:e2"),
+        campo("A", 10, 10, "@s:e1"),
+    )
+    assert nomes(dados) == ["A", "B", "C"]
+
+
+def test_senha_nunca_aparece():
+    dados = arvore(
+        campo("Usuário", 100, 10, "@s:e1"),
+        campo("Chave", 100, 40, "@s:e2", "abc", states=["secure"]),
+        campo("Senha", 100, 70, "@s:e3", "abc"),
+        texto("Token", 10, 100),
+        campo("", 100, 100, "@s:e4", "abc"),
+    )
+    tela = ler(dados)
+    assert [c.rotulo for c in tela.campos] == ["Usuário"]
+    assert tela.secretos == 3
+
+
+def test_lista_traz_as_opcoes_e_nao_confunde_valor_com_nome():
+    itens = [no("menuitem", n) for n in ("Água 20L", "Água 500ml")]
+    lista = campo("Água 20L", 100, 10, "@s:e1", "Água 20L", papel="combobox", children=itens)
+    tela = ler(arvore(texto("Produto", 10, 10), lista))
+    assert tela.campos[0].rotulo == "Produto"
+    assert tela.campos[0].opcoes == ("Água 20L", "Água 500ml")
+
+
+def test_marcar_e_opcao_viram_sim_ou_nao():
+    dados = arvore(
+        campo("Urgente", 10, 10, "@s:e1", papel="checkbox", states=["checked"]),
+        campo("CIF", 10, 40, "@s:e2", papel="radiobutton"),
+    )
+    assert [(c.tipo, c.valor) for c in ler(dados).campos] == [("marcar", "sim"), ("opcao", "não")]
+
+
+def test_nomes_repetidos_ganham_o_grupo_ou_um_numero():
+    dados = arvore(
+        no("group", "Cliente", 0, 0, 400, 50, children=[campo("Nome", 10, 10, "@s:e1")]),
+        no("group", "Entrega", 0, 60, 400, 50, children=[campo("Nome", 10, 70, "@s:e2")]),
+        campo("Fone", 10, 130, "@s:e3"),
+        campo("Fone", 10, 160, "@s:e4"),
+    )
+    assert nomes(dados) == ["Cliente › Nome", "Entrega › Nome", "Fone (1)", "Fone (2)"]
+
+
+def test_mapa_da_nome_e_recusa_tela_diferente():
+    dados = arvore(campo("", 10, 10, "@s:e1"), campo("", 10, 200, "@s:e2"))
+    assert nomes(dados, rotulos=["Cliente", "Total"]) == ["Cliente", "Total"]
+    with pytest.raises(TelaMudou):
+        ler(dados, ["Cliente"])
+
+
+def test_botao_so_vale_se_for_unico():
+    botoes = [
+        no("button", "&Salvar", ref_id="@s:e1"),
+        no("button", "OK", ref_id="@s:e2"),
+        no("button", "ok", ref_id="@s:e3"),
+    ]
+    tela = ler(arvore(*botoes))
+    assert tela.botao("salvar").ref == "@s:e1"
+    assert tela.botao("ok") is None
+
+
+def test_janela_minimizada():
+    assert ler(arvore(campo("A", 10, 10, "@s:e1", states=["offscreen"]))).escondida
+
+
+@pytest.mark.parametrize(
+    ("bruto", "limpo"),
+    [("&Cliente:", "Cliente"), ("P&&D", "P&D"), ("  Data  de  entrega * ", "Data de entrega")],
+)
+def test_limpar_rotulo(bruto, limpo):
+    assert limpar_rotulo(bruto) == limpo

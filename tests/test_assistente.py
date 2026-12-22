@@ -1,0 +1,184 @@
+import json
+
+import pytest
+from arvores import arvore, campo, no, texto
+
+from peek.assistente.agente import separar_frases
+from peek.assistente.atencao import Atencao, resposta
+from peek.assistente.ferramentas import ESQUEMAS, Ferramentas
+
+
+class MaoFalsa:
+    """Programa de mentira: guarda valores e registra cliques."""
+
+    def __init__(self, titulo="Pedido"):
+        self.valores = {"Cliente": "", "Quantidade": ""}
+        self.titulo, self.cliques, self.escritas, self.avisos = titulo, [], [], []
+
+    def janelas(self):
+        return [{"id": "w-1", "title": self.titulo, "pid": 1, "app_name": "erp.exe", "is_focused": True}]
+
+    def arvore(self, janela, prazo_ms=0):
+        campos = [campo(n, 100, 10 + 40 * i, f"@s:{n}", v) for i, (n, v) in enumerate(self.valores.items())]
+        botoes = [no("button", n, 10, 200, ref_id=f"@s:{n}") for n in ("Salvar", "Novo", "Faturar")]
+        avisos = [texto(t, 10, 300) for t in self.avisos]
+        return arvore(*campos, *botoes, *avisos, titulo=self.titulo)
+
+    def escrever(self, ref, valor):
+        self.escritas.append(ref)
+        self.valores[ref[3:]] = valor
+
+    def clicar(self, ref):
+        self.cliques.append(ref[3:])
+
+
+@pytest.fixture(autouse=True)
+def pasta(tmp_path, monkeypatch):
+    monkeypatch.setenv("PEEK_PASTA", str(tmp_path))
+
+
+def preparar(resposta_da_pessoa=False):
+    pedidos = []
+
+    def autorizar(titulo, detalhes):
+        pedidos.append((titulo, detalhes))
+        return resposta_da_pessoa
+
+    mao = MaoFalsa()
+    f = Ferramentas(mao, autorizar)
+    f.usar("listar_janelas", {})
+    f.usar("ler_tela", {"janela": "j1"})
+    return mao, f, pedidos
+
+
+def test_preenche_confere_e_nao_salva():
+    mao, f, pedidos = preparar()
+    saida, erro = f.usar("preencher", {"janela": "j1", "campos": [{"campo": "c2", "valor": "50"}]})
+    assert not erro and json.loads(saida)["campos"][0]["conferido"]
+    assert mao.valores["Quantidade"] == "50"
+    assert mao.cliques == [] and pedidos == []
+
+
+def test_um_valor_ruim_impede_todos():
+    mao, f, _ = preparar()
+    campos = [{"campo": "c1", "valor": "Mercado X"}, {"campo": "c2", "valor": "cinquenta"}]
+    saida, erro = f.usar("preencher", {"janela": "j1", "campos": campos})
+    assert erro and "não escrevi nada" in saida
+    assert mao.escritas == []
+
+
+@pytest.mark.parametrize("botao", ["Salvar", "Faturar"])
+def test_botao_que_grava_so_com_autorizacao(botao):
+    mao, f, pedidos = preparar(resposta_da_pessoa=False)
+    mao.valores["Cliente"] = "Mercado X"
+    _, erro = f.usar("clicar", {"janela": "j1", "botao": botao})
+    assert erro and mao.cliques == []
+    # O cartão mostra o que está na tela.
+    assert pedidos[0][1] == [("Cliente", "Mercado X")]
+    mao, f, _ = preparar(resposta_da_pessoa=True)
+    f.usar("clicar", {"janela": "j1", "botao": botao})
+    assert mao.cliques == [botao]
+
+
+def test_campo_trocado_durante_a_autorizacao_cancela_o_clique():
+    mao = MaoFalsa()
+
+    def autorizar(*_):
+        mao.valores["Quantidade"] = "5000"
+        return True
+
+    f = Ferramentas(mao, autorizar)
+    f.usar("listar_janelas", {})
+    _, erro = f.usar("clicar", {"janela": "j1", "botao": "Salvar"})
+    assert erro and mao.cliques == []
+
+
+def test_navegacao_nao_pergunta():
+    mao, f, pedidos = preparar()
+    f.usar("clicar", {"janela": "j1", "botao": "Novo"})
+    assert mao.cliques == ["Novo"] and pedidos == []
+
+
+def test_ferramenta_e_janela_inventadas():
+    _, f, _ = preparar()
+    assert f.usar("autorizar", {"titulo": "x", "detalhes": []})[1]
+    assert f.usar("ler_tela", {"janela": "w-1"})[1]
+    assert not any("autoriz" in e["name"] for e in ESQUEMAS)
+
+
+def test_so_atende_pelo_nome_e_depois_fica_atento():
+    agora = [100.0]
+    a = Atencao(relogio=lambda: agora[0])
+    assert a.filtrar("O cliente está a pique de desistir") is None
+    assert a.filtrar("Piki, abre a tela de pedidos.") == "abre a tela de pedidos."
+    assert a.filtrar("Entrega amanhã") == "Entrega amanhã"
+    agora[0] += 13
+    assert a.filtrar("Vamos almoçar") is None
+    assert a.filtrar("Hey Picky!") == ""
+
+
+def test_so_sim_exato_autoriza():
+    assert resposta("Pode salvar.") is True
+    assert resposta("Não.") is False
+    for frase in ("Pode ser que sim, deixa eu ver", "Sim, mas troca a quantidade", "Code salvar"):
+        assert resposta(frase) is None
+
+
+def test_frases():
+    assert separar_frases("Pronto. Posso salvar? E ma") == (["Pronto.", "Posso salvar?"], "E ma")
+    assert separar_frases("São 12.50 reais") == ([], "São 12.50 reais")
+
+
+def test_conversa_com_outro_modelo_usa_as_mesmas_regras():
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    from peek.assistente.compativel import AgenteCompativel
+
+    mao, f, pedidos = preparar(resposta_da_pessoa=False)
+    chamada = {
+        "id": "a1",
+        "type": "function",
+        "function": {"name": "clicar", "arguments": '{"janela": "j1", "botao": "Salvar"}'},
+    }
+    roteiro = [
+        {"role": "assistant", "content": None, "tool_calls": [chamada]},
+        {"role": "assistant", "content": "<think>hum</think>Tudo bem, não salvei."},
+    ]
+    recebidos = []
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_POST(self):
+            recebidos.append(json.loads(self.rfile.read(int(self.headers["content-length"]))))
+            corpo = json.dumps({"choices": [{"message": roteiro[len(recebidos) - 1]}]}).encode()
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(corpo)
+
+    servidor = HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=servidor.serve_forever, daemon=True).start()
+    ditas = []
+    url = f"http://127.0.0.1:{servidor.server_port}/v1"
+    a = AgenteCompativel(url, "", f, ditas.append, lambda _: None, lambda _: None, "modelo")
+    assert a.conversar("salva") == "Tudo bem, não salvei."
+    assert mao.cliques == [] and len(pedidos) == 1
+    assert "não autorizou" in recebidos[1]["messages"][-1]["content"]
+    with pytest.raises(RuntimeError):
+        AgenteCompativel("http://exemplo.com/v1", "", f, None, None, None, "m")
+
+
+def test_ligar_ao_claude_preserva_o_que_ja_existe(tmp_path):
+    from peek.assistente.config import ligar_ao_claude
+
+    arquivo = tmp_path / "claude_desktop_config.json"
+    arquivo.write_text('{"tema": 1, "mcpServers": {"outro": {"command": "x"}}}', encoding="utf-8")
+    ligar_ao_claude(arquivo)
+    dados = json.loads(arquivo.read_text(encoding="utf-8"))
+    assert dados["tema"] == 1 and set(dados["mcpServers"]) == {"outro", "peek"}
+    arquivo.write_text("{quebrado", encoding="utf-8")
+    with pytest.raises(ValueError):
+        ligar_ao_claude(arquivo)
+    assert arquivo.read_text(encoding="utf-8") == "{quebrado"

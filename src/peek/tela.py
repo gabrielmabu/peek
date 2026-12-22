@@ -1,0 +1,307 @@
+"""O olho: transforma a árvore de acessibilidade em campos com nome.
+
+Entra a árvore que o agent-desktop devolve. Sai uma lista curta: "Cliente,
+texto, vazio", "Produto, lista, 3 opções". É só isso que a IA recebe.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from dataclasses import dataclass, field, replace
+
+from .texto import contem, normalizar
+
+TIPOS = {
+    "textfield": "texto",
+    "incrementor": "texto",
+    "datefield": "texto",
+    "timefield": "texto",
+    "combobox": "lista",
+    "checkbox": "marcar",
+    "switch": "marcar",
+    "radiobutton": "opcao",
+}
+ITENS_DE_LISTA = {"menuitem", "option", "listitem", "treeitem"}
+
+# Campo com um destes nomes nunca é lido, mostrado à IA ou preenchido,
+# mesmo que o programa não avise que ele é secreto.
+SECRETOS = (
+    "senha", "password", "pin", "token", "cvv", "codigo de seguranca",
+    "numero do cartao", "assinatura eletronica",
+)  # fmt: skip
+
+
+@dataclass(frozen=True)
+class Caixa:
+    x: float
+    y: float
+    largura: float
+    altura: float
+
+    @property
+    def direita(self) -> float:
+        return self.x + self.largura
+
+    @property
+    def base(self) -> float:
+        return self.y + self.altura
+
+    @property
+    def meio(self) -> float:
+        return self.y + self.altura / 2
+
+
+@dataclass(frozen=True)
+class Campo:
+    id: str
+    rotulo: str
+    tipo: str  # texto, lista, marcar ou opcao
+    valor: str
+    ref: str
+    opcoes: tuple[str, ...] = ()
+    origem: str = ""  # de onde veio o rótulo: programa, vizinho, mapa ou "" (sem nome)
+    travado: bool = False
+    caixa: Caixa | None = None
+    grupo: str = ""
+
+
+@dataclass(frozen=True)
+class Botao:
+    rotulo: str
+    ref: str
+    travado: bool = False
+
+
+@dataclass(frozen=True)
+class Tela:
+    janela: str
+    titulo: str
+    completa: bool
+    campos: tuple[Campo, ...] = ()
+    botoes: tuple[Botao, ...] = ()
+    textos: tuple[str, ...] = ()
+    secretos: int = 0
+    escondida: bool = False
+
+    @property
+    def assinatura(self) -> str:
+        """Muda quando a tela ganha, perde ou troca campos de lugar."""
+        return "-".join(c.tipo[0] for c in self.campos)
+
+    @property
+    def sem_nome(self) -> list[Campo]:
+        return [c for c in self.campos if not c.rotulo]
+
+    def botao(self, nome: str) -> Botao | None:
+        """O botão com esse nome, só se houver exatamente um."""
+        achados = [b for b in self.botoes if normalizar(b.rotulo) == normalizar(nome)]
+        return achados[0] if len(achados) == 1 else None
+
+
+@dataclass
+class _Bruto:
+    no: dict
+    tipo: str
+    nome: str
+    valor: str
+    ref: str
+    opcoes: tuple[str, ...]
+    caixa: Caixa | None
+    grupo: str
+    estados: set[str] = field(default_factory=set)
+
+
+def _caixa(no: dict) -> Caixa | None:
+    b = no.get("bounds")
+    if not b or b["width"] < 1 or b["height"] < 1:
+        return None
+    return Caixa(b["x"], b["y"], b["width"], b["height"])
+
+
+def _descendentes(no: dict):
+    for filho in no.get("children") or []:
+        yield filho
+        yield from _descendentes(filho)
+
+
+def limpar_rotulo(nome: str) -> str:
+    """'&Cliente: *' vira 'Cliente'. O & é a tecla de atalho dos programas antigos."""
+    return " ".join((nome or "").replace("&&", "\0").replace("&", "").replace("\0", "&").split()).strip(" :*")
+
+
+def ler(dados: dict, rotulos: list[str] | None = None) -> Tela:
+    """Monta a Tela a partir da resposta do comando `snapshot`.
+
+    `rotulos` são os nomes salvos pelo comando `mapear`, em ordem de leitura.
+    """
+    brutos: list[_Bruto] = []
+    botoes: list[Botao] = []
+    textos: list[tuple[str, Caixa | None]] = []
+    secretos = 0
+    vistos = fora = 0
+
+    def visitar(no: dict, grupo: str) -> None:
+        nonlocal secretos, vistos, fora
+        papel = no.get("role", "")
+        estados = set(no.get("states") or [])
+        nome, valor = no.get("name") or "", no.get("value") or ""
+        if "hidden" in estados:
+            return
+        tipo = TIPOS.get(papel)
+        if tipo:
+            vistos += 1
+            fora += "offscreen" in estados
+            ref = no.get("ref_id") or ""
+            opcoes: tuple[str, ...] = ()
+            if tipo == "lista":
+                opcoes = tuple(
+                    dict.fromkeys(
+                        d["name"]
+                        for d in _descendentes(no)
+                        if d.get("role") in ITENS_DE_LISTA and d.get("name")
+                    )
+                )
+            elif papel == "incrementor":
+                # O campo numérico com setinhas costuma guardar a caixa de texto dentro dele.
+                dentro = next(
+                    (d for d in _descendentes(no) if d.get("role") == "textfield" and d.get("ref_id")), None
+                )
+                if dentro:
+                    ref, valor = dentro["ref_id"], dentro.get("value") or valor
+            if "secure" in estados or any(contem(s, nome) for s in SECRETOS):
+                secretos += 1
+                return
+            if ref:
+                # Sem nome próprio, a lista mostra o item escolhido no lugar do nome.
+                proprio = "" if tipo == "lista" and nome and nome == valor else nome
+                brutos.append(
+                    _Bruto(no, tipo, limpar_rotulo(proprio), valor, ref, opcoes, _caixa(no), grupo, estados)
+                )
+            return
+        if papel in ("button", "menubutton", "menuitem", "tab", "link") and no.get("ref_id") and nome:
+            botoes.append(Botao(limpar_rotulo(nome), no["ref_id"], "disabled" in estados))
+        elif papel in ("statictext", "heading", "text", "label") and (nome or valor):
+            textos.append((nome or valor, _caixa(no)))
+        dentro_de = limpar_rotulo(nome) if papel == "group" and nome else grupo
+        for filho in no.get("children") or []:
+            visitar(filho, dentro_de)
+
+    visitar(dados.get("tree") or {}, "")
+
+    brutos = _ordem_de_leitura(brutos)
+    vizinhos = _rotulos_vizinhos(brutos, textos)
+    # Um campo pode só revelar que é de senha pelo texto ao lado dele.
+    escondidos = {i for i, nome in vizinhos.items() if any(contem(s, nome) for s in SECRETOS)}
+    secretos += len(escondidos)
+
+    campos: list[Campo] = []
+    for i, b in enumerate(brutos):
+        if i in escondidos:
+            continue
+        nome, origem = (b.nome, "programa") if b.nome else (vizinhos.get(i, ""), "vizinho")
+        valor = b.valor
+        if b.tipo in ("marcar", "opcao"):
+            valor = "sim" if b.estados & {"checked", "selected"} else "não"
+        campos.append(
+            Campo(
+                id=f"c{len(campos) + 1}",
+                rotulo=nome,
+                tipo=b.tipo,
+                valor=valor,
+                ref=b.ref,
+                opcoes=b.opcoes,
+                origem=origem if nome else "",
+                travado=bool(b.estados & {"disabled", "readonly"}),
+                caixa=b.caixa,
+                grupo=b.grupo,
+            )
+        )
+    if rotulos:
+        if len(rotulos) != len(campos):
+            raise TelaMudou(f"o mapa salvo tem {len(rotulos)} campos e a tela tem {len(campos)}")
+        campos = [
+            replace(c, rotulo=nome, origem="mapa") if nome else c
+            for c, nome in zip(campos, rotulos, strict=True)
+        ]
+
+    janela = dados.get("window") or {}
+    return Tela(
+        janela=janela.get("id", ""),
+        titulo=janela.get("title", ""),
+        completa=bool(dados.get("complete")),
+        campos=tuple(_sem_repetidos(campos)),
+        botoes=tuple(botoes),
+        textos=tuple(t for t, _ in textos),
+        secretos=secretos,
+        escondida=vistos > 0 and fora == vistos,
+    )
+
+
+class TelaMudou(Exception):
+    """A tela não é mais a que foi mapeada ou lida."""
+
+
+def _ordem_de_leitura(brutos: list[_Bruto]) -> list[_Bruto]:
+    """De cima para baixo e da esquerda para a direita, juntando o que está na mesma linha."""
+    com = sorted((b for b in brutos if b.caixa), key=lambda b: (b.caixa.meio, b.caixa.x))
+    linhas: list[list[_Bruto]] = []
+    for b in com:
+        if linhas and b.caixa.meio - linhas[-1][0].caixa.meio <= linhas[-1][0].caixa.altura / 2:
+            linhas[-1].append(b)
+        else:
+            linhas.append([b])
+    ordenados = [b for linha in linhas for b in sorted(linha, key=lambda b: b.caixa.x)]
+    return ordenados + [b for b in brutos if not b.caixa]
+
+
+def _rotulos_vizinhos(brutos: list[_Bruto], textos: list[tuple[str, Caixa | None]]) -> dict[int, str]:
+    """Dá nome aos campos mudos pelo texto que está à esquerda ou logo acima."""
+    caixas = [b.caixa for b in brutos if b.caixa]
+    pares: list[tuple[float, int, int]] = []
+    for i, b in enumerate(brutos):
+        if b.nome or not b.caixa or b.tipo in ("marcar", "opcao"):
+            continue
+        c = b.caixa
+        for j, (texto, t) in enumerate(textos):
+            if not t or not limpar_rotulo(texto) or len(texto) > 60:
+                continue
+            comum = min(c.base, t.base) - max(c.y, t.y)
+            a_esquerda = c.x - t.direita
+            acima = c.y - t.base
+            if comum >= min(c.altura, t.altura) / 2 and -4 <= a_esquerda <= 300:
+                # Entre o texto e o campo não pode haver outro campo: o texto seria dele.
+                entre = any(
+                    o is not c and o.x >= t.direita - 4 and o.direita <= c.x + 4 and o.y < c.meio < o.base
+                    for o in caixas
+                )
+                if not entre:
+                    pares.append((max(a_esquerda, 0), i, j))
+            elif -4 <= acima <= 30 and t.x < c.direita and t.direita > c.x and abs(t.x - c.x) <= 60:
+                # Texto acima perde para texto ao lado na mesma distância.
+                pares.append((max(acima, 0) * 3 + 10, i, j))
+    nomes: dict[int, str] = {}
+    usados: set[int] = set()
+    for _, i, j in sorted(pares):
+        if i not in nomes and j not in usados:
+            nomes[i] = limpar_rotulo(textos[j][0])
+            usados.add(j)
+    return nomes
+
+
+def _sem_repetidos(campos: list[Campo]) -> list[Campo]:
+    """Dois campos 'Nome' viram 'Cliente › Nome' e 'Entrega › Nome'."""
+    vezes = Counter(normalizar(c.rotulo) for c in campos if c.rotulo)
+    campos = [
+        replace(c, rotulo=f"{c.grupo} › {c.rotulo}") if c.grupo and vezes[normalizar(c.rotulo)] > 1 else c
+        for c in campos
+    ]
+    vezes = Counter(normalizar(c.rotulo) for c in campos if c.rotulo)
+    contagem: Counter[str] = Counter()
+    saida = []
+    for c in campos:
+        chave = normalizar(c.rotulo)
+        if c.rotulo and vezes[chave] > 1:
+            contagem[chave] += 1
+            c = replace(c, rotulo=f"{c.rotulo} ({contagem[chave]})")
+        saida.append(c)
+    return saida

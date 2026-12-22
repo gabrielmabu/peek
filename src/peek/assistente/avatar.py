@@ -1,0 +1,385 @@
+"""A janela flutuante: o mascote e o balão de fala.
+
+Desenho do mascote: canvas "Mascote do assistente virtual", do Burgo. As
+formas, cores e poses abaixo são as de lá. O corpo é um balão de fala e as
+orelhas dizem o estado.
+"""
+
+from __future__ import annotations
+
+import ctypes
+import math
+import sys
+import time
+
+from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QCursor, QGuiApplication, QPainter, QPainterPath, QPen
+from PySide6.QtWidgets import (
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+COR, DETALHE, ESCURO = "#C9F24D", "#6A4DFF", "#17132B"
+ESTADOS = ("repouso", "ouvindo", "pensando", "falando", "dormindo")
+LADO = 132
+
+
+def _curvas(inicio, *pontos, fechar=True) -> QPainterPath:
+    p = QPainterPath(QPointF(*inicio))
+    for i in range(0, len(pontos), 3):
+        p.cubicTo(*(QPointF(*c) for c in pontos[i : i + 3]))
+    if fechar:
+        p.closeSubpath()
+    return p
+
+
+ORELHA = _curvas((-18, 14), (-36, -20), (-27, -55), (0, -70), (27, -55), (36, -20), (18, 14))
+MIOLO = _curvas((-8, 4), (-18, -18), (-14, -40), (0, -51), (14, -40), (18, -18), (8, 4))
+CORPO = _curvas(
+    (120, 62), (166, 62), (198, 92), (198, 132), (198, 172), (166, 200), (122, 200),
+    (108, 200), (96, 197), (86, 192), (76, 202), (62, 208), (46, 208),
+    (56, 198), (58, 186), (54, 172), (46, 160), (42, 147), (42, 132), (42, 92), (74, 62), (120, 62),
+)  # fmt: skip
+
+
+def _arco(a, c, b) -> QPainterPath:
+    p = QPainterPath(QPointF(*a))
+    p.quadTo(QPointF(*c), QPointF(*b))
+    return p
+
+
+def desenhar(p: QPainter, estado: str, t: float, nivel: float, olhar=(0.0, 0.0)) -> None:
+    """Desenha o mascote num quadro de 240 x 240."""
+    balanco = math.sin(t * 1.8) * 3
+    esquerda, direita, tamanho = {
+        "repouso": (-36 + balanco, 36 - balanco, 1),
+        "ouvindo": (-15 - nivel * 5, 15 + nivel * 5, 1 + nivel * 0.18),
+        "pensando": (-14 + balanco, 66 + balanco * 2, 1),
+        "falando": (-30 - nivel * 12, 30 + nivel * 12, 1),
+        "dormindo": (-84, 84, 0.92),
+    }[estado]
+    piscando = t > 0 and (t % 3.7) < 0.13
+    if estado == "pensando":
+        olhar = (9, -11)
+    respiro = {"dormindo": math.sin(t * 1.3) * 0.025, "falando": nivel * 0.03}.get(
+        estado, math.sin(t * 2) * 0.012
+    )
+    inclina = {"pensando": 5, "ouvindo": math.sin(t * 1.5) * 3}.get(estado, 0)
+
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.save()
+    p.translate(120, 190)
+    p.rotate(inclina)
+    p.translate(-120, -190)
+    p.translate(120, 200)
+    p.scale(1 - respiro * 0.6, 1 + respiro)
+    p.translate(-120, -200)
+    p.setPen(Qt.PenStyle.NoPen)
+    for x, giro in ((82, esquerda), (158, direita)):
+        p.save()
+        p.translate(x, 84)
+        p.rotate(giro)
+        p.scale(tamanho, tamanho)
+        p.fillPath(ORELHA, QColor(COR))
+        p.fillPath(MIOLO, QColor(DETALHE))
+        p.restore()
+    p.fillPath(CORPO, QColor(COR))
+
+    traco = QPen(QColor(ESCURO), 6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
+    if estado == "dormindo":
+        p.setPen(traco)
+        p.drawPath(_arco((81, 129), (93, 139), (105, 129)))
+        p.drawPath(_arco((135, 129), (147, 139), (159, 129)))
+        p.drawPath(_arco((114, 160), (120, 164), (126, 160)))
+    else:
+        p.save()
+        p.translate(*olhar)
+        altura = 2 if piscando else 17 if estado == "ouvindo" else 14
+        for x in (93, 147):
+            p.setBrush(QColor(ESCURO))
+            p.drawEllipse(QPointF(x, 128), 11, altura)
+            if not piscando:
+                p.setBrush(QColor("white"))
+                p.drawEllipse(QPointF(x + 4, 122), 3.6, 3.6)
+        p.restore()
+        if estado == "falando":
+            p.setBrush(QColor(ESCURO))
+            p.drawEllipse(QPointF(120, 162), 13, 3 + nivel * 13)
+        else:
+            p.setPen(traco)
+            pensa = estado == "pensando"
+            p.drawPath(
+                _arco((112, 161), (121, 159.5), (130, 158))
+                if pensa
+                else _arco((107, 156), (120, 169), (133, 156))
+            )
+    p.restore()
+
+
+def nao_roubar_foco(janela: QWidget) -> None:
+    """No Windows, garante que clicar no Peek não tire o cursor do programa em uso."""
+    if sys.platform != "win32":
+        return
+    u = ctypes.windll.user32
+    u.GetWindowLongPtrW.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    u.GetWindowLongPtrW.restype = ctypes.c_ssize_t
+    u.SetWindowLongPtrW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_ssize_t]
+    u.SetWindowLongPtrW.restype = ctypes.c_ssize_t
+    alca = int(janela.winId())
+    # WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST
+    u.SetWindowLongPtrW(alca, -20, u.GetWindowLongPtrW(alca, -20) | 0x08000000 | 0x80 | 0x8)
+
+
+def _flutuar(janela: QWidget, com_foco: bool = False) -> None:
+    f = Qt.WindowType
+    marcas = f.Tool | f.FramelessWindowHint | f.WindowStaysOnTopHint | f.NoDropShadowWindowHint
+    if not com_foco:
+        marcas |= f.WindowDoesNotAcceptFocus
+    janela.setWindowFlags(marcas)
+    janela.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+    janela.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+
+
+class Avatar(QWidget):
+    tocado = Signal()
+    menu = Signal(QPoint)
+    mudou_de_lugar = Signal()
+
+    def __init__(self):
+        super().__init__()
+        _flutuar(self)
+        self.setWindowTitle("Peek")
+        self.setFixedSize(LADO, LADO + 16)
+        self.setCursor(Qt.CursorShape.OpenHandCursor)
+        self.setToolTip("Toque para ligar ou desligar o microfone. Botão direito abre o menu.")
+        self.estado, self.nivel, self.alvo = "dormindo", 0.0, 0.0
+        self.inicio = time.monotonic()
+        self.pego: QPoint | None = None
+        self.arrastou = False
+        self.relogio = QTimer(self)
+        self.relogio.timeout.connect(self._animar)
+        self.relogio.start(33)
+
+    def showEvent(self, evento):
+        super().showEvent(evento)
+        nao_roubar_foco(self)
+
+    def mudar(self, estado: str) -> None:
+        self.estado = estado
+        self.relogio.setInterval(66 if estado in ("dormindo", "repouso") else 33)
+
+    def ouvir_nivel(self, nivel: float) -> None:
+        self.alvo = nivel
+
+    def _animar(self) -> None:
+        self.nivel += (self.alvo - self.nivel) * 0.4
+        self.update()
+
+    def paintEvent(self, _):
+        t = time.monotonic() - self.inicio
+        bob = 0 if self.estado == "dormindo" else math.sin(t * 2) * 4
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(13, 10, 27, 70))
+        largura = 62 * (1 + bob / 30)
+        p.drawEllipse(QRectF((LADO - largura) / 2, LADO + 2, largura, 8))
+        p.translate(0, 4 + bob)
+        p.scale(LADO / 240, LADO / 240)
+        cursor = QCursor.pos() - self.mapToGlobal(QPoint(LADO // 2, LADO // 2))
+        olhar = (max(-9, min(9, cursor.x() / 40)), max(-8, min(8, cursor.y() / 40)))
+        desenhar(p, self.estado, t, self.nivel, olhar)
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton:
+            self.pego = e.globalPosition().toPoint() - self.pos()
+            self.arrastou = False
+        elif e.button() == Qt.MouseButton.RightButton:
+            self.menu.emit(e.globalPosition().toPoint())
+
+    def mouseMoveEvent(self, e):
+        if self.pego is None:
+            return
+        destino = e.globalPosition().toPoint() - self.pego
+        if (destino - self.pos()).manhattanLength() > 6:
+            self.arrastou = True
+        if self.arrastou:
+            self.move(destino)
+            self.mudou_de_lugar.emit()
+
+    def mouseReleaseEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton and self.pego is not None:
+            self.pego = None
+            if not self.arrastou:
+                self.tocado.emit()
+
+
+ESTILO = f"""
+#cartao {{ background: {ESCURO}; border-radius: 18px; }}
+QLabel {{ color: white; font-size: 14px; }}
+#fraco {{ color: #C6C0E3; font-size: 13px; }}
+#titulo {{ font-size: 15px; font-weight: 600; }}
+QPushButton {{ border: 0; border-radius: 16px; min-height: 32px; padding: 0 18px; font-size: 14px;
+  font-weight: 600; background: #2E2750; color: white; }}
+QPushButton#sim {{ background: {COR}; color: {ESCURO}; }}
+QPushButton:hover {{ background: #40366E; }}
+QPushButton#sim:hover {{ background: #DDFB7E; }}
+QLineEdit {{ background: #2E2750; color: white; border: 0; border-radius: 12px; padding: 8px 12px;
+  font-size: 14px; }}
+"""
+
+
+class Balao(QWidget):
+    """Mostra o que ele ouviu, a resposta e o cartão de autorização."""
+
+    respondido = Signal(bool)
+
+    def __init__(self):
+        super().__init__()
+        _flutuar(self)
+        self.setWindowTitle("Peek: balão")
+        self.setFixedWidth(340)
+        self.setStyleSheet(ESTILO)
+        fora = QVBoxLayout(self)
+        fora.setContentsMargins(0, 0, 0, 0)
+        cartao = QFrame(objectName="cartao")
+        fora.addWidget(cartao)
+        self.dentro = QVBoxLayout(cartao)
+        self.dentro.setContentsMargins(18, 14, 18, 14)
+        self.dentro.setSpacing(8)
+        self.ouvido = QLabel(objectName="fraco", wordWrap=True, textFormat=Qt.TextFormat.PlainText)
+        self.texto = QLabel(wordWrap=True, textFormat=Qt.TextFormat.PlainText)
+        self.dentro.addWidget(self.ouvido)
+        self.dentro.addWidget(self.texto)
+        self.grade = QWidget()
+        self.linhas = QGridLayout(self.grade)
+        self.linhas.setContentsMargins(0, 0, 0, 0)
+        self.linhas.setColumnStretch(1, 1)
+        self.dentro.addWidget(self.grade)
+        self.botoes = QWidget()
+        fila = QHBoxLayout(self.botoes)
+        fila.setContentsMargins(0, 4, 0, 0)
+        nao, sim = QPushButton("Não"), QPushButton("Sim, pode", objectName="sim")
+        nao.clicked.connect(lambda: self.respondido.emit(False))
+        sim.clicked.connect(lambda: self.respondido.emit(True))
+        for b in (nao, sim):
+            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            fila.addWidget(b)
+        self.dentro.addWidget(self.botoes)
+        self.perguntando = False
+        self.some = QTimer(self, singleShot=True)
+        self.some.timeout.connect(self.hide)
+        self._cartao(False)
+
+    def showEvent(self, evento):
+        super().showEvent(evento)
+        nao_roubar_foco(self)
+
+    def _cartao(self, mostrar: bool) -> None:
+        self.perguntando = mostrar
+        self.grade.setVisible(mostrar)
+        self.botoes.setVisible(mostrar)
+
+    def mostrar(self, ouvido: str | None = None, texto: str | None = None, segundos: float = 0) -> None:
+        if self.perguntando:
+            return  # o cartão não some por baixo de outra mensagem
+        if ouvido is not None:
+            self.ouvido.setText(ouvido)
+        if texto is not None:
+            self.texto.setText(texto)
+        self.ouvido.setVisible(bool(self.ouvido.text()))
+        self.texto.setVisible(bool(self.texto.text()))
+        self._abrir()
+        self.some.stop()
+        if segundos:
+            self.some.start(int(segundos * 1000))
+
+    def perguntar(self, titulo: str, detalhes: list[tuple[str, str]]) -> None:
+        self.some.stop()
+        while self.linhas.count():
+            item = self.linhas.takeAt(0).widget()
+            item.hide()
+            item.deleteLater()
+        for i, (nome, valor) in enumerate(detalhes):
+            a = QLabel(nome, objectName="fraco", textFormat=Qt.TextFormat.PlainText)
+            b = QLabel(str(valor)[:120], wordWrap=True, textFormat=Qt.TextFormat.PlainText)
+            self.linhas.addWidget(a, i, 0, Qt.AlignmentFlag.AlignTop)
+            self.linhas.addWidget(b, i, 1)
+        self.ouvido.hide()
+        self.texto.setText(titulo)
+        self.texto.show()
+        self._cartao(True)
+        self.grade.setVisible(bool(detalhes))
+        self._abrir()
+
+    def fechar_pergunta(self) -> None:
+        self._cartao(False)
+        self.hide()
+
+    def _abrir(self) -> None:
+        altura = self.layout().totalHeightForWidth(self.width())
+        self.setFixedHeight(max(44, altura if altura > 0 else self.sizeHint().height()))
+        self.show()
+        self.acompanhar()
+
+    def acompanhar(self, avatar: QWidget | None = None) -> None:
+        """Fica acima do mascote, sem sair da tela."""
+        self.avatar = avatar or getattr(self, "avatar", None)
+        if not self.avatar:
+            return
+        a = self.avatar.frameGeometry()
+        tela = (QGuiApplication.screenAt(a.center()) or QGuiApplication.primaryScreen()).availableGeometry()
+        x = max(tela.left() + 8, min(a.center().x() - self.width() // 2, tela.right() - self.width() - 8))
+        y = a.top() - self.height() - 6
+        if y < tela.top() + 8:
+            y = min(a.bottom() + 6, tela.bottom() - self.height())
+        self.move(x, y)
+
+
+class Escrever(QWidget):
+    """Caixinha para digitar o pedido em vez de falar. Esta aceita foco."""
+
+    enviado = Signal(str)
+
+    def __init__(self):
+        super().__init__()
+        _flutuar(self, com_foco=True)
+        self.setWindowTitle("Peek: escrever")
+        self.setStyleSheet(ESTILO)
+        self.setFixedSize(340, 60)
+        fora = QVBoxLayout(self)
+        fora.setContentsMargins(0, 0, 0, 0)
+        cartao = QFrame(objectName="cartao")
+        fora.addWidget(cartao)
+        dentro = QVBoxLayout(cartao)
+        dentro.setContentsMargins(10, 10, 10, 10)
+        self.linha = QLineEdit(placeholderText="Escreva o pedido e aperte Enter")
+        self.linha.returnPressed.connect(self._enviar)
+        dentro.addWidget(self.linha)
+
+    def abrir(self, avatar: QWidget) -> None:
+        a = avatar.frameGeometry()
+        tela = (QGuiApplication.screenAt(a.center()) or QGuiApplication.primaryScreen()).availableGeometry()
+        x = max(tela.left() + 8, min(a.center().x() - 170, tela.right() - 348))
+        self.move(x, max(tela.top() + 8, a.top() - 66))
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, False)
+        self.show()
+        self.activateWindow()
+        self.linha.setFocus()
+
+    def _enviar(self) -> None:
+        texto = self.linha.text().strip()
+        self.linha.clear()
+        self.hide()
+        if texto:
+            self.enviado.emit(texto)
+
+    def keyPressEvent(self, e):
+        if e.key() == Qt.Key.Key_Escape:
+            self.hide()

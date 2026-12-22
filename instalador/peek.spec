@@ -1,0 +1,23 @@
+# Uso: pyinstaller instalador/peek.spec --noconfirm
+# AGENT_DESKTOP aponta para a pasta bin do pacote npm agent-desktop.
+import os
+import platform
+import sys
+
+from PyInstaller.utils.hooks import collect_all, collect_submodules
+
+arm = platform.machine().lower() in ("arm64", "aarch64")
+arquitetura = "arm64" if arm else "x64"
+nome = f"agent-desktop-win32-{arquitetura}.exe" if sys.platform == "win32" else f"agent-desktop-linux-{arquitetura}"
+binarios, dados, ocultos = [(os.path.join(os.environ["AGENT_DESKTOP"], nome), ".")], [], []
+for pacote in ("sherpa_onnx", "livekit", "sounddevice"):
+    d, b, o = collect_all(pacote)
+    dados, binarios, ocultos = dados + d, binarios + b, ocultos + o
+ocultos += collect_submodules("keyring.backends") + collect_submodules("peek")
+
+a = Analysis(["iniciar.py"], pathex=["../src"], binaries=binarios, datas=dados, hiddenimports=ocultos)
+# Com janela preta: o aplicativo do Claude conversa com este pela entrada e saída padrão.
+pyz = PYZ(a.pure)
+conector = EXE(pyz, a.scripts, exclude_binaries=True, name="peek-terminal", console=True)
+exe = EXE(pyz, a.scripts, exclude_binaries=True, name="Peek", console=False, icon=os.environ.get("ICONE") or None)
+COLLECT(exe, conector, a.binaries, a.datas, name="Peek")

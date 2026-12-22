@@ -1,0 +1,24 @@
+"""Conversa com o Peek como o aplicativo do Claude faz: MCP pela entrada e saída padrão."""
+
+import json
+import os
+import sys
+
+import anyio
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+
+
+async def principal():
+    comando = os.environ.get("PEEK_CONECTOR", "").split() or [sys.executable, "-m", "peek", "conector"]
+    p = StdioServerParameters(command=comando[0], args=comando[1:], env=dict(os.environ))
+    async with stdio_client(p) as (r, w), ClientSession(r, w) as s:
+        await s.initialize()
+        print([t.name for t in (await s.list_tools()).tools])
+        r = await s.call_tool("listar_janelas", {})
+        assert not r.is_error and "janelas" in json.loads(r.content[0].text)
+        assert (await s.call_tool("ler_tela", {"janela": "j99"})).is_error
+        print("CONECTOR OK")
+
+
+anyio.run(principal)

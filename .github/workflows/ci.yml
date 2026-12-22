@@ -1,0 +1,65 @@
+name: Testes e instalador
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  testes:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - run: pip install -e ".[planilha,mapa,claude,dev]"
+      - run: ruff check src tests
+      - run: pytest
+  formulario-windows:
+    runs-on: windows-latest
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - run: pip install -e .
+      - run: npm install -g agent-desktop@1.4.1
+      - name: Lança uma planilha numa janela de verdade
+        shell: pwsh
+        run: |
+          foreach ($modo in 'direto', 'teclado') {
+            $env:PEEK_PASTA = "$env:RUNNER_TEMP\$modo"; mkdir $env:PEEK_PASTA | Out-Null
+            $env:SAIDA = "$env:PEEK_PASTA\saida.jsonl"
+            python tests/e2e/lote.py $modo
+            if ($LASTEXITCODE) { exit 1 }
+          }
+  instalador:
+    needs: testes
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - run: pip install -e ".[assistente]" pyinstaller
+      - run: npm install agent-desktop@1.4.1 --prefix ferramenta
+      - name: Monta o programa
+        shell: pwsh
+        run: |
+          $env:AGENT_DESKTOP = "$PWD\ferramenta\node_modules\agent-desktop\bin"
+          pyinstaller instalador/peek.spec --noconfirm
+          Copy-Item LICENSE, LICENCAS.md dist\Peek
+          Compress-Archive dist\Peek Peek-windows.zip
+          Get-FileHash Peek-windows.zip | Format-List
+      - uses: actions/upload-artifact@v4
+        with: { name: Peek-windows, path: Peek-windows.zip }
+      - if: startsWith(github.ref, 'refs/tags/v')
+        run: gh release create "$env:GITHUB_REF_NAME" Peek-windows.zip --generate-notes
+        env: { GH_TOKEN: "${{ github.token }}" }

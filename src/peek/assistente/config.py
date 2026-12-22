@@ -1,0 +1,78 @@
+"""Preferências em JSON. A chave de API fica no cofre do sistema, nunca no arquivo."""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import sys
+from dataclasses import asdict, dataclass, fields
+from pathlib import Path
+
+from ..perfil import pasta_de_dados
+
+SERVICO = "peek"
+
+
+@dataclass
+class Config:
+    modelo: str = "claude-sonnet-5-6"
+    esforco: str = "low"
+    url: str = ""  # servidor compatível com a API da OpenAI (Ollama, Gemini). Vazio: Claude
+    microfone_ligado: bool = False  # só liga depois que a pessoa autoriza
+    chamar_pelo_nome: bool = True
+    falar: bool = True
+    voz: int = 0
+    x: int | None = None  # vazio: canto de baixo, à direita
+    y: int | None = None
+
+    @classmethod
+    def ler(cls) -> Config:
+        try:
+            dados = json.loads((pasta_de_dados() / "assistente.json").read_text(encoding="utf-8"))
+            return cls(**{f.name: dados[f.name] for f in fields(cls) if f.name in dados})
+        except (OSError, json.JSONDecodeError, TypeError):
+            return cls()
+
+    def salvar(self) -> None:
+        texto = json.dumps(asdict(self), indent=2)
+        (pasta_de_dados() / "assistente.json").write_text(texto, encoding="utf-8")
+
+
+def ler_chave(conta: str = "anthropic") -> str:
+    if conta == "anthropic" and (chave := os.environ.get("ANTHROPIC_API_KEY")):
+        return chave
+    with contextlib.suppress(Exception):  # sem cofre disponível é o mesmo que sem chave
+        import keyring
+
+        return keyring.get_password(SERVICO, conta) or ""
+    return ""
+
+
+def guardar_chave(chave: str, conta: str = "anthropic") -> None:
+    import keyring
+
+    keyring.set_password(SERVICO, conta, chave.strip())
+
+
+def ligar_ao_claude(arquivo: Path | None = None) -> Path:
+    """Acrescenta o Peek à configuração do Claude Desktop, sem tocar no resto e com cópia de segurança."""
+    base = Path(os.environ.get("APPDATA") or Path.home() / ".config") / "Claude"
+    arquivo = arquivo or base / "claude_desktop_config.json"
+    dados = {}
+    if arquivo.exists():
+        texto = arquivo.read_text(encoding="utf-8-sig")
+        dados = json.loads(texto) if texto.strip() else {}
+        if not isinstance(dados, dict) or not isinstance(dados.get("mcpServers", {}), dict):
+            raise ValueError("a configuração do Claude está num formato que não conheço")
+        arquivo.with_suffix(".antes-do-peek.json").write_text(texto, encoding="utf-8")
+    elif not arquivo.parent.exists():
+        raise FileNotFoundError("não achei o aplicativo do Claude neste computador")
+    if getattr(sys, "frozen", False):
+        nome = "peek-terminal.exe" if sys.platform == "win32" else "peek-terminal"
+        comando = {"command": str(Path(sys.executable).with_name(nome)), "args": ["conector"]}
+    else:
+        comando = {"command": sys.executable, "args": ["-m", "peek", "conector"]}
+    dados.setdefault("mcpServers", {})["peek"] = comando
+    arquivo.write_text(json.dumps(dados, ensure_ascii=False, indent=2), encoding="utf-8")
+    return arquivo
