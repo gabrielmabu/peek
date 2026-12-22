@@ -133,9 +133,11 @@ class Olheiro:
         """Quem trabalha rápido chega ao terceiro campo antes de um gesto ser entendido. As leituras, com hora, esperam
         por ele: assim nada do que ela escreveu some quando o programa grava e limpa a tela."""
         while not self.acabou.is_set():
-            self._ler_agora()
+            comecou, acabou, *_ = self._ler_agora()
             correndo = not self.fila.empty() or time.monotonic() - self.hora < 2
-            self.acabou.wait(min(CORRENDO, PAUSA) if correndo else PAUSA)
+            # Quem responde à leitura é o próprio programa dela: tela pesada ganha mais folga, para não ficar lenta.
+            folga = max(min(CORRENDO, PAUSA), (acabou - comecou) / 2)
+            self.acabou.wait(folga if correndo else max(folga, PAUSA))
 
     def _ler_agora(self) -> Leitura:
         """Lê a janela da frente e guarda."""
@@ -250,6 +252,11 @@ class Olheiro:
             self._clique(g)
 
     def _conhecer(self, id_: str) -> None:
+        """Janela que ainda não tinha sido lida antes do gesto. Num computador lento, a pessoa já escreveu nela quando
+        ele chega aqui: a primeira leitura guardada conta como era, e ler agora mostraria tudo já preenchido."""
+        if primeira := next((x for x in list(self.leituras) if x[2] and x[2]["id"] == id_), None):
+            self._usar(primeira, foco=False)
+            return
         j = next((j for j in self.mao.janelas() if j["id"] == id_), None)
         if not j or not self.pode(j):
             return
@@ -258,10 +265,7 @@ class Olheiro:
             tela = self.ler(id_)
         except Exception:  # fechou com o próprio clique. O nome que o Windows deu na hora ainda vale
             return
-        self.janelas[id_], self.vistas[id_], self.lida_em[id_] = j, tela, time.monotonic()
-        self.comecou_em[id_] = comecou
-        if id_ not in self.base:
-            self.base[id_], self.contada_em[id_] = _valores(tela), self.lida_em[id_]
+        self._usar((comecou, time.monotonic(), j, tela, None), foco=False)
 
     def _clique_solto(self, g: Gesto) -> None:
         """Menu e lista aberta são janelas soltas, que somem com o clique. O passo é da janela de onde saíram."""

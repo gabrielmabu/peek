@@ -795,6 +795,32 @@ def test_o_que_a_pessoa_falou_nao_fica_de_fora_calado(sala):
     assert ("Você falou, e ficou de fora", "Com juros") in cartoes[-1][1]
 
 
+def test_tela_nova_num_computador_lento():
+    """Aconteceu no Windows de verdade: cada leitura levava mais de um segundo, e a pessoa clicou no campo, digitou o
+    código e apertou Enter antes de a primeira leitura da tela nova chegar até ele."""
+    from piko.assistente.aprendiz import Olheiro
+    from piko.tela import ler
+
+    def tela(codigo="", cliente=""):
+        campos = campo("Código", 100, 100, "@s:1", codigo), campo("Cliente", 100, 140, "@s:2", cliente)
+        return ler(arvore(*campos, titulo="Pedido"))
+
+    j = {"id": "w-2", "title": "Pedido", "bounds": {"x": 0, "y": 0, "width": 800, "height": 600}, "is_focused": True}
+    cheia = tela("10", "Bar do Porto")
+    o = Olheiro(SimpleNamespace(janelas=lambda: [j]), lambda id_: cheia, lambda j: True)
+    o.leituras.extend([(9.9, 10.5, j, tela(), None), (11.4, 12.4, j, cheia, None)])
+    o.acabou.set()
+    for gesto in (
+        Gesto("clique", "w-2", 150, 112, "Código", "textfield", hora=10.0),
+        Gesto("digitou", "w-2", hora=10.8),
+        Gesto("teclas", "w-2", teclas="enter", hora=11.0),
+    ):
+        o.hora = gesto.hora
+        o._anotar(gesto)
+    assert [(p.acao, p.alvo, p.valor) for p in o.passos] == [("escrever", "Código", "10"), ("teclas", "enter", "")]
+    assert o.passos[0].calcula == ("Cliente",)
+
+
 def test_menu_que_some_com_o_clique_nao_se_perde(sala):
     """Aconteceu no Windows de verdade: a janelinha do menu fechou antes de dar para ler."""
     erp, f, cartoes, ensinar, _ = sala
