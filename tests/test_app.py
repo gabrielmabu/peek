@@ -9,14 +9,14 @@ class OuvidoFalso:
     local = False
 
     def __init__(self):
-        self.vivo = self.em_fala = False
+        self.vivo = self.em_fala = self.largou = False
         self.vezes = 0
 
     def ligar(self):
         self.vivo, self.vezes = True, self.vezes + 1
 
-    def desligar(self):
-        self.vivo = False
+    def desligar(self, largar=True):
+        self.vivo, self.largou = False, largar
 
 
 @pytest.fixture
@@ -72,6 +72,7 @@ def test_frase_comprida_nao_e_cortada_e_vira_um_pedido_so(app):
     assert app.ouvido.vivo  # quem fez uma pausa no meio ainda completa
     app.passar(2)
     assert not app.ouvido.vivo and app.conversa  # trabalhando, não ouve a sala
+    assert not app.ouvido.largou  # fechou sozinho: a frase que ainda estava na internet vale
 
 
 def test_so_reabre_se_a_resposta_for_uma_pergunta(app):
@@ -185,6 +186,23 @@ def test_atalho_serve_para_falar_e_para_escrever(app):
     app._atalho()
     assert app.escrever.isVisible() and not app.ouvido.vivo and "Fale" not in app.escrever.linha.placeholderText()
     app.escrever.hide()
+
+
+def test_chave_recusada_e_pedida_de_novo(app, monkeypatch):
+    from peek.assistente import app as modulo
+    from peek.assistente.compativel import Ocupado, Recusado
+
+    chaves, pediu = {"gemini": "errada"}, []
+    monkeypatch.setattr(modulo, "ler_chave", lambda conta="anthropic": chaves.get(conta, ""))
+    monkeypatch.setattr(modulo, "apagar_chave", lambda conta: chaves.pop(conta))
+    monkeypatch.setattr(app, "_pedir_chave", lambda texto, conta: pediu.append(conta))
+    app.ouvido = None
+    app._voz_pronta(Ocupado("cheio", 3))
+    assert chaves  # não foi culpa da chave
+    app._voz_pronta(Recusado("o modelo recusou o pedido (API key not valid)", 400))
+    assert not chaves and "colar outra chave" in app.balao.texto.text()
+    app.tocar()
+    assert pediu == ["gemini"] and not app.preparando
 
 
 def test_escolher_quem_ouve(app, monkeypatch):
