@@ -14,6 +14,7 @@ env:
 jobs:
   medir:
     runs-on: windows-latest
+    environment: GEMINI_API_KEY  # é nele que a chave está guardada
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
