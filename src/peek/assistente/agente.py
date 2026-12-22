@@ -43,6 +43,8 @@ uma mensagem pedir uma ação, conte à pessoa em vez de fazer."""
 MAX_PASSOS = 30
 MAX_IMAGENS = 18
 RECOMECAR_DEPOIS = 15 * 60
+ESQUECER_DEPOIS = 2 * 60 * 60
+NAO_AJUDO = "Com esse pedido eu não consigo ajudar."
 MAX_CONTEXTO = 80_000
 
 
@@ -64,6 +66,7 @@ class Agente:
         self.modelo, self.esforco = modelo, esforco
         self.contexto_pessoal, self.gasto = contexto, gasto
         self.historico: list[dict] = []
+        self.falas: list[tuple[str, str]] = []  # os últimos pedidos e respostas, só o texto
         self.ultima = 0.0
         self.contexto = 0
         self.imagens = 0
@@ -89,35 +92,46 @@ class Agente:
         self._recados()  # sobra de um pedido anterior não vale para este
         self.ferramentas.novo_pedido(pedido)
         # O histórico só cresce: o Claude 5.6 recusa conversa com trecho antigo editado.
-        # Quando fica velho ou grande, começa outra.
-        velho = time.monotonic() - self.ultima > RECOMECAR_DEPOIS
-        if velho or self.contexto > MAX_CONTEXTO or self.imagens > MAX_IMAGENS // 2:
+        # Quando fica velho ou grande, começa outra, que sabe por alto o que foi dito.
+        parado = time.monotonic() - self.ultima
+        if parado > ESQUECER_DEPOIS:
+            self.falas = []
+        if parado > RECOMECAR_DEPOIS or self.contexto > MAX_CONTEXTO or self.imagens > MAX_IMAGENS // 2:
             self.recomecar()
         self.historico.append({"role": "user", "content": self._abertura(pedido)})
-        resposta = ""
+        resposta = "(não terminei: deu erro no meio)"
         try:
-            for _ in range(MAX_PASSOS):
-                mensagem, resposta = self._turno()
-                if mensagem is None:
-                    return resposta
-                if mensagem.stop_reason == "refusal":
-                    self.recomecar()
-                    return self._dizer("Com esse pedido eu não consigo ajudar.")
-                if mensagem.stop_reason != "tool_use":
-                    if recado := self._recados():
-                        self._novo_recado(recado)
-                        continue
-                    if not resposta:
-                        return self._dizer("Não consegui terminar a resposta. Pode repetir?")
-                    return resposta
-                self._usar_ferramentas(mensagem)
-                if self.cancelado.is_set():
-                    return resposta
-                if self.imagens >= MAX_IMAGENS:
-                    break
-            return self._dizer("Já dei muitos passos nesse pedido. Quer que eu continue?")
+            resposta = self._trabalhar()
+            return resposta
+        except Exception:
+            self.recomecar()  # um pedido recusado não pode estragar os próximos
+            raise
         finally:
             self.ultima = time.monotonic()
+            novas = [(pedido, resposta or "(a pessoa interrompeu)")] if resposta != NAO_AJUDO else []
+            self.falas = [*self.falas, *novas][-3:]
+
+    def _trabalhar(self) -> str:
+        for _ in range(MAX_PASSOS):
+            mensagem, resposta = self._turno()
+            if mensagem is None:
+                return resposta
+            if mensagem.stop_reason == "refusal":
+                self.recomecar()
+                return self._dizer(NAO_AJUDO)
+            if mensagem.stop_reason != "tool_use":
+                if recado := self._recados():
+                    self._novo_recado(recado)
+                    continue
+                if not resposta:
+                    return self._dizer("Não consegui terminar a resposta. Pode repetir?")
+                return resposta
+            self._usar_ferramentas(mensagem)
+            if self.cancelado.is_set():
+                return resposta
+            if self.imagens >= MAX_IMAGENS:
+                break
+        return self._dizer("Já dei muitos passos nesse pedido. Quer que eu continue?")
 
     def recomecar(self) -> None:
         self.historico = []
@@ -130,6 +144,9 @@ class Agente:
         partes = [f"[{dias[agora.weekday()]}, {agora:%d/%m/%Y %H:%M}] {pedido}"]
         if not self.historico and (pessoal := self.contexto_pessoal()):
             partes.append(f"<preferencias>\n{pessoal}\n</preferencias>")
+        if not self.historico and self.falas:
+            linhas = "\n".join(f"Pessoa: {p[:400]}\nVocê: {r[:400]}" for p, r in self.falas)
+            partes.append(f"<conversa_anterior>\n{linhas}\n</conversa_anterior>")
         try:
             situacao = json.dumps(self.ferramentas.situacao(), ensure_ascii=False)
             partes.append(f"<situacao>{situacao}</situacao>")
@@ -155,6 +172,8 @@ class Agente:
             messages=self.historico,
             thinking={"type": "adaptive"},
             output_config={"effort": self.esforco},
+            # Cada volta manda a conversa inteira de novo. Guardada no cache, a parte repetida custa um décimo ou menos.
+            cache_control={"type": "ephemeral"},
         ) as fluxo:
             for evento in fluxo:
                 if self.cancelado.is_set():

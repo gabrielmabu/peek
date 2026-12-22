@@ -337,6 +337,16 @@ class Mesa:
             time.sleep(0.15)
         return j
 
+    def _com_o_cursor(self, janela: str) -> tuple[dict, Tela]:
+        """Lê com a janela na frente. Só assim dá para saber em que campo o texto vai cair."""
+        j = self._janela(self._real(janela))
+        if not j.get("is_focused"):
+            self.vez.esperar()
+            self.mao.trazer_para_frente(j["id"])
+            self.vez.terminei()
+            time.sleep(0.15)
+        return j, self._ler(j["id"])
+
     # --- olhar e apontar ---
 
     def _olhar(self, janela: str) -> dict:
@@ -524,8 +534,7 @@ class Mesa:
         return linhas
 
     def _digitar(self, janela: str, texto: str, enter: bool) -> dict:
-        j = self._janela(self._real(janela))
-        tela = self._ler(j["id"])
+        j, tela = self._com_o_cursor(janela)
         if tela.foco_secreto:
             raise NaoDeu("o cursor está num campo de senha. Isso é com a pessoa")
         programa = self._programa(j)
@@ -536,11 +545,7 @@ class Mesa:
             # Num botão ou menu, cada letra pode ser um atalho, e espaço é um clique.
             raise NaoDeu("o cursor está num botão ou menu, não num campo. Clique no campo antes")
         self._conferir_destino(j, tela, texto)
-        if programa in TERMINAIS:
-            detalhes = [("Janela", j["title"]), ("Texto", texto)]
-            if not self.autorizar("Digitar este comando no terminal?", detalhes):
-                raise NaoDeu("a pessoa não autorizou")
-            self.licencas[j["id"]] = time.monotonic()
+        self._conferir_terminal(j, texto)
         self._preparar(j)
         if texto:
             digitar(texto, j["pid"], "enter" if programa in ENTER_LIVRE else "shift+enter")
@@ -562,9 +567,9 @@ class Mesa:
 
     def _digitar_tabela(self, janela: str, linhas: list, fim_da_linha: str) -> dict:
         self._conferir_tabela(linhas)
-        j = self._preparar(self._janela(self._real(janela)))
-        tela = self._ler(j["id"])
+        j, tela = self._com_o_cursor(janela)
         self._conferir_lugar_da_tabela(j, tela, linhas)
+        self._preparar(j)
         total = len(linhas)
         for n, linha in enumerate(linhas, 1):
             self.avisar(f"Linha {n} de {total}")
@@ -584,9 +589,9 @@ class Mesa:
 
     def _colar_tabela(self, janela: str, linhas: list) -> dict:
         self._conferir_tabela(linhas)
-        j = self._preparar(self._janela(self._real(janela)))
-        tela = self._ler(j["id"])
+        j, tela = self._com_o_cursor(janela)
         self._conferir_lugar_da_tabela(j, tela, linhas)
+        self._preparar(j)
         limpo = [[" ".join(str(v).split()) for v in linha] for linha in linhas]
         self.mao.copiar_texto("\r\n".join("\t".join(linha) for linha in limpo))
         self.mao.trazer_para_frente(j["id"])
@@ -595,9 +600,19 @@ class Mesa:
         return self._depois(janela, set(tela.textos), {k["id"] for k in self.mao.janelas()}, tela)
 
     def _conferir_lugar_da_tabela(self, j: dict, tela: Tela, linhas: list) -> None:
-        if self._programa(j) in TERMINAIS or tela.foco_secreto or tela.foco_na_barra or self._num_botao(tela):
+        if tela.foco_secreto or tela.foco_na_barra or self._num_botao(tela):
             raise NaoDeu("o cursor não está numa tabela. Clique na primeira célula antes")
-        self._conferir_destino(j, tela, _em_texto(linhas))
+        texto = _em_texto(linhas)
+        self._conferir_destino(j, tela, texto)
+        self._conferir_terminal(j, texto)
+
+    def _conferir_terminal(self, j: dict, texto: str) -> None:
+        """Num terminal, texto é comando: a pessoa lê antes, sempre."""
+        if self._programa(j) not in TERMINAIS:
+            return
+        if not self.autorizar("Digitar isto no terminal?", [("Janela", j["title"]), ("Texto", texto)]):
+            raise NaoDeu("a pessoa não autorizou")
+        self.licencas[j["id"]] = time.monotonic()
 
     @staticmethod
     def _conferir_tabela(linhas: list) -> None:

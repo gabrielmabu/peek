@@ -10,6 +10,8 @@ import urllib.request
 from .agente import INSTRUCAO, Agente, separar_frases
 from .ferramentas import ESQUEMAS
 
+ESPERA_MAXIMA = 45  # segundos
+
 
 def _simples(esquema):
     """Sem as chaves que alguns servidores recusam."""
@@ -27,12 +29,42 @@ FERRAMENTAS = [
 ]
 
 
+def _para_o_gemini(ferramentas: list[dict]) -> list[dict]:
+    """O Gemini recusa o pedido inteiro se uma função sem parâmetros vier com a lista deles vazia."""
+    prontas = []
+    for f in ferramentas:
+        funcao = dict(f["function"])
+        if not funcao["parameters"]["properties"]:
+            del funcao["parameters"]
+        prontas.append({**f, "function": funcao})
+    return prontas
+
+
+class Ocupado(RuntimeError):
+    """O modelo pediu para esperar um pouco: limite por minuto do plano grátis ou servidor cheio."""
+
+    def __init__(self, texto: str, espera: float):
+        super().__init__(texto)
+        self.espera = espera
+
+
 class Pronta:
     """O mínimo que o Agente precisa saber de uma resposta."""
 
     def __init__(self, chamadas: list):
         self.stop_reason = "tool_use" if chamadas else "end_turn"
         self.chamadas = chamadas
+
+
+def _espera(erro: urllib.error.HTTPError, detalhe: str) -> float:
+    """Quantos segundos o servidor pediu. Sem essa informação, um palpite curto."""
+    pedido = erro.headers.get("retry-after", "") if erro.headers else ""
+    achado = re.search(r'retry in ([\d.]+)s|"retryDelay"\s*:\s*"([\d.]+)s', detalhe)
+    numero = pedido if pedido.replace(".", "", 1).isdigit() else (achado and (achado[1] or achado[2])) or ""
+    try:
+        return float(numero) + 0.5
+    except ValueError:
+        return 10 if erro.code == 429 else 3
 
 
 def pedir(url: str, chave: str, corpo: dict | None = None, prazo: float = 180) -> dict:
@@ -54,13 +86,15 @@ def pedir(url: str, chave: str, corpo: dict | None = None, prazo: float = 180) -
             403: "a chave não tem acesso a esse modelo",
             404: "não achei esse modelo",
             429: "o limite de uso do modelo acabou por agora",
+            503: "o modelo está sobrecarregado agora",
         }
-        detalhe = erro.read(600).decode("utf-8", "replace")
+        detalhe = erro.read(6000).decode("utf-8", "replace")
         achado = re.search(r'"message"\s*:\s*"((?:[^"\\]|\\.){1,200})', detalhe)
         complemento = f" ({achado[1]})" if achado else ""
-        raise RuntimeError(
-            f"{motivos.get(erro.code, f'o modelo respondeu com erro {erro.code}')}{complemento}"
-        ) from None
+        texto = f"{motivos.get(erro.code, f'o modelo respondeu com erro {erro.code}')}{complemento}"
+        if erro.code in (429, 500, 502, 503, 504):
+            raise Ocupado(texto, _espera(erro, detalhe)) from None
+        raise RuntimeError(texto) from None
     except (OSError, json.JSONDecodeError):
         raise RuntimeError("não consegui falar com o modelo. Confira a internet ou se ele está ligado") from None
 
@@ -71,22 +105,38 @@ class AgenteCompativel(Agente):
         if not re.match(r"https://|http://(localhost|127\.0\.0\.1)[:/]", url + "/"):
             raise RuntimeError("O endereço do modelo precisa ser https, ou http só neste computador.")
         self.url, self.chave = url.rstrip("/") + "/chat/completions", chave
+        gemini = "generativelanguage.googleapis.com" in url
+        self.funcoes = _para_o_gemini(FERRAMENTAS) if gemini else FERRAMENTAS
         # O Gemini pensa bastante por padrão. Aqui a pessoa está esperando na frente da tela.
-        self.extras = {"reasoning_effort": "low"} if "generativelanguage.googleapis.com" in url else {}
+        self.extras = {"reasoning_effort": "low"} if gemini else {}
+
+    def _pedir(self, corpo: dict) -> dict | None:
+        """None quando a pessoa cancelou durante a espera."""
+        for tentativa in range(3):
+            try:
+                return pedir(self.url, self.chave, {**corpo, **self.extras})
+            except Ocupado as erro:
+                # Parar no meio de um preenchimento é pior do que esperar alguns segundos.
+                if tentativa == 2 or erro.espera > ESPERA_MAXIMA:
+                    raise
+                self.ferramentas.avisar(f"O modelo pediu para esperar {round(erro.espera)} segundos")
+                if self.cancelado.wait(erro.espera):
+                    return None
+            except RuntimeError as erro:
+                if not (self.extras and "recusou" in str(erro)):
+                    raise
+                self.extras = {}  # esse modelo não aceita o ajuste: segue sem ele
+        raise RuntimeError("o modelo recusou o pedido")
 
     def _turno(self):
         corpo = {
             "model": self.modelo,
             "messages": [{"role": "system", "content": INSTRUCAO}, *self.historico],
-            "tools": FERRAMENTAS,
+            "tools": self.funcoes,
         }
-        try:
-            resposta = pedir(self.url, self.chave, {**corpo, **self.extras})
-        except RuntimeError as erro:
-            if not (self.extras and "recusou" in str(erro)):
-                raise
-            self.extras = {}  # esse modelo não aceita o ajuste: segue sem ele
-            resposta = pedir(self.url, self.chave, corpo)
+        resposta = self._pedir(corpo)
+        if resposta is None:
+            return None, ""
         try:
             mensagem = resposta["choices"][0]["message"]
         except (KeyError, IndexError, TypeError):
@@ -96,8 +146,12 @@ class AgenteCompativel(Agente):
         uso = resposta.get("usage") or {}
         self.contexto = uso.get("total_tokens") or 0
         self.gasto(self.modelo, {"entrada": uso.get("prompt_tokens") or 0, "saida": uso.get("completion_tokens") or 0})
+        for n, chamada in enumerate(mensagem.get("tool_calls") or []):
+            if not chamada.get("id"):  # o Gemini às vezes manda vazio e depois não aceita a resposta sem ele
+                chamada["id"] = f"chamada_{len(self.historico)}_{n}"
         # A mensagem volta como veio: o Gemini guarda nela uma assinatura que precisa ser devolvida.
-        self.historico.append({k: v for k, v in mensagem.items() if v is not None})
+        if mensagem.get("content") or mensagem.get("tool_calls"):
+            self.historico.append({k: v for k, v in mensagem.items() if v is not None})
         # Alguns modelos abertos escrevem o raciocínio junto da resposta.
         texto = re.sub(r"<think>.*?</think>", "", mensagem.get("content") or "", flags=re.S).strip()
         if texto:
@@ -123,7 +177,7 @@ class AgenteCompativel(Agente):
             falhou = falhou or erro
             if imagem:
                 imagens.append(imagem)
-            self.historico.append({"role": "tool", "tool_call_id": chamada.get("id", nome), "content": saida})
+            self.historico.append({"role": "tool", "tool_call_id": chamada["id"], "name": nome, "content": saida})
         # Nesse formato, imagem só cabe em mensagem da pessoa.
         partes = [{"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{i}"}} for i in imagens]
         if imagens:
