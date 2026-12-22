@@ -16,10 +16,7 @@ from PySide6.QtGui import QAction, QGuiApplication, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
-    QInputDialog,
-    QLineEdit,
     QMenu,
-    QMessageBox,
     QSystemTrayIcon,
 )
 
@@ -30,12 +27,12 @@ from ..texto import normalizar
 from . import modelos, registro
 from .agente import Agente
 from .atalho import DoisEsc, escutar_atalho
-from .atencao import Atencao, resposta
+from .atencao import PARAR, Atencao, resposta
 from .avatar import Avatar, Balao, Escrever, atravessar, desenhar
 from .compativel import AgenteCompativel, pedir
 from .config import Config, abrir_com_o_windows, guardar_chave, ler_chave, ligar_ao_claude
 from .ferramentas import Ferramentas
-from .janelas import Ajustes, BoasVindas
+from .janelas import Ajustes, BoasVindas, aviso, pedir_texto, sim_ou_nao
 from .quadro import Quadro
 from .rapido import interpretar
 
@@ -126,6 +123,7 @@ class Assistente(QObject):
         self.preparando = False
         self.atalho = ""
         self.ultimo_uso = 0.0
+        self.interrompido_em = -60.0
         self._sim: bool | str = False
         self._decidiu = threading.Event()
         self._so_clique = False
@@ -207,17 +205,18 @@ class Assistente(QObject):
             "app": self.ligar_ao_claude,
             "local": self.pedir_outro_modelo,
         }[janela.escolha]()
-        if escolhido:
-            self.config.apresentado = True
-            self.config.salvar()
-            if janela.escolha != "app":
-                QTimer.singleShot(2500, self.ligar_microfone)
+        if escolhido and janela.escolha == "app":
+            self._apresentado()
+
+    def _apresentado(self) -> None:
+        self.config.apresentado = True
+        self.config.salvar()
 
     # --- chaves e modelos ---
 
     def _pedir_chave(self, texto: str, conta: str) -> bool:
-        chave, ok = QInputDialog.getText(None, "Peek", texto, QLineEdit.EchoMode.Password)
-        if not ok or not chave.strip():
+        chave = pedir_texto(texto, segredo=True)
+        if not chave:
             return False
         try:
             guardar_chave(chave, conta)
@@ -250,18 +249,14 @@ class Assistente(QObject):
         return True
 
     def pedir_outro_modelo(self) -> bool:
-        url, ok = QInputDialog.getText(
-            None,
-            "Peek",
-            "Endereço da API. Para o Ollama neste computador, deixe como está.",
-            text=self.config.url if self.config.url and self.config.url != GEMINI[1] else OLLAMA,
-        )
-        modelo, ok2 = QInputDialog.getText(None, "Peek", "Nome do modelo:") if ok else ("", False)
-        if not ok2 or not modelo.strip():
+        atual = self.config.url if self.config.url and self.config.url != GEMINI[1] else OLLAMA
+        url = pedir_texto("Endereço da API. Para o Ollama neste computador, deixe como está.", atual)
+        modelo = pedir_texto("Nome do modelo:") if url else ""
+        if not modelo:
             return False
         if url.startswith("https") and not self._pedir_chave("Chave dessa API:", "outro"):
             return False
-        self.trocar_modelo(modelo.strip(), url.strip())
+        self.trocar_modelo(modelo, url)
         self._testar_chave()
         return True
 
@@ -296,8 +291,14 @@ class Assistente(QObject):
         threading.Thread(target=fio, daemon=True).start()
 
     def _chave_testada(self, erro: str) -> None:
+        primeira = not self.config.apresentado
+        if not erro:
+            self._apresentado()
         if erro:
             self.balao.mostrar("", erro, 15)
+        elif primeira and not self.ouvido:
+            self.balao.mostrar("", "Tudo certo com a chave!", 6)
+            QTimer.singleShot(900, self, self.ligar_microfone)
         elif self.ouvido and self.ouvido.vivo:
             self.balao.mostrar("", "Tudo certo. Pode falar comigo.", 6)
         else:
@@ -305,7 +306,7 @@ class Assistente(QObject):
 
     def ligar_ao_claude(self) -> bool:
         texto = "Acrescentar o Peek ao aplicativo do Claude?\n\nDepois, feche o Claude por completo e abra."
-        if QMessageBox.question(None, "Peek", texto) != QMessageBox.StandardButton.Yes:
+        if not sim_ou_nao(texto, "Acrescentar"):
             return False
         try:
             ligar_ao_claude()
@@ -353,6 +354,8 @@ class Assistente(QObject):
 
     def usar_ferramenta(self, nome: str, dados: dict) -> tuple[str, bool, str]:
         """Caminho do aplicativo do Claude. As autorizações são as mesmas."""
+        if time.monotonic() - self.interrompido_em < 10:
+            return "a pessoa mandou parar. Não continue sem ela pedir", True, ""
         self._parar.clear()
         try:
             f = self._ferramentas()
@@ -414,7 +417,7 @@ class Assistente(QObject):
             )
             if modelos.faltam():
                 texto += "\n\nNa primeira vez, vou baixar cerca de 620 MB."
-            if QMessageBox.question(None, "Peek", texto) != QMessageBox.StandardButton.Yes:
+            if not sim_ou_nao(texto, "Ligar o microfone"):
                 self.balao.mostrar("", "Tudo bem. Para escrever, botão direito em mim > Escrever um pedido.", 8)
                 return
             self.config.microfone_ligado = True
@@ -487,6 +490,9 @@ class Assistente(QObject):
             # Ação perigosa só com clique: a voz pode ser de outra pessoa.
             if decisao is False or (decisao and not self._so_clique):
                 self.decidir("sim" if decisao else "nao")
+            return
+        if self.ocupado and normalizar(texto) in PARAR:
+            self.interromper()  # “para!” vale sem o nome
             return
         pedido = self.atencao.filtrar(texto, chamou)
         if pedido is None:
@@ -608,6 +614,9 @@ class Assistente(QObject):
             self._falar(random.choice(ENQUANTO_ISSO))
 
     def _passo(self, nome: str) -> None:
+        if self.conector:
+            self.avatar.mudar("pensando")
+            self.vigia.start(50)
         if not self.resposta:
             self.balao.mostrar(texto=PASSOS.get(nome, "Trabalhando…"))
 
@@ -658,6 +667,7 @@ class Assistente(QObject):
     def interromper(self) -> None:
         """Para de falar e abandona o que ainda não fez."""
         self._parar.set()
+        self.interrompido_em = time.monotonic()
         if self.agente:
             self.agente.cancelar()
         self.calar()
@@ -704,7 +714,7 @@ class Assistente(QObject):
 
     def _escolher(self) -> None:
         filtro = "Planilhas (*.xlsx *.xlsm *.csv)"
-        self._arquivo, _ = QFileDialog.getOpenFileName(None, "Escolha a planilha", "", filtro)
+        self._arquivo, _ = QFileDialog.getOpenFileName(self.avatar, "Escolha a planilha", "", filtro)
         self._decidiu.set()
 
     # --- demonstração, sem IA e sem mexer em nada ---
@@ -881,9 +891,7 @@ def rodar() -> int:
     app.setWindowIcon(icone())
     trava = QLockFile(str(pasta_de_dados() / "aberto.lock"))
     if not trava.tryLock(200):
-        QMessageBox.information(
-            None, "Peek", "O Peek já está aberto. Procure o mascote na tela ou o ícone perto do relógio."
-        )
+        aviso("O Peek já está aberto. Procure o mascote na tela ou o ícone perto do relógio.")
         return 0
     assistente = Assistente()
     assistente.mostrar()

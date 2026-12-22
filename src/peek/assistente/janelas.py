@@ -7,11 +7,11 @@ from PySide6.QtWidgets import (
     QDialog,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QListWidget,
     QPlainTextEdit,
     QPushButton,
     QVBoxLayout,
-    QWidget,
 )
 
 from .avatar import COR, ESCURO, Retrato
@@ -27,8 +27,8 @@ QPushButton:hover {{ background: #40366E; }}
 QPushButton:focus {{ border: 2px solid {COR}; }}
 QPushButton#sim {{ background: {COR}; color: {ESCURO}; }}
 QPushButton#opcao {{ text-align: left; padding: 12px 16px; font-weight: 400; }}
-QPlainTextEdit, QListWidget {{ background: #2E2750; color: white; border: 0; border-radius: 12px; padding: 8px;
-  font-size: 14px; }}
+QPlainTextEdit, QListWidget, QLineEdit {{ background: #2E2750; color: white; border: 0; border-radius: 12px;
+  padding: 8px; font-size: 14px; }}
 """
 
 OPCOES = (
@@ -45,13 +45,67 @@ def _linha(texto: str, nome: str = "") -> QLabel:
     return rotulo
 
 
-class BoasVindas(QDialog):
+class Janela(QDialog):
+    """Fica por cima: o mascote não tem foco, e uma janela comum poderia abrir atrás das outras."""
+
+    def __init__(self, titulo: str = "Peek"):
+        super().__init__()
+        self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint)
+        self.setWindowTitle(titulo)
+        self.setStyleSheet(ESTILO)
+
+    def fila(self, sim: str, nao: str = "") -> QHBoxLayout:
+        fila = QHBoxLayout()
+        fila.addStretch()
+        if nao:
+            recusar = QPushButton(nao)
+            recusar.setAutoDefault(False)
+            recusar.clicked.connect(self.reject)
+            fila.addWidget(recusar)
+        aceitar = QPushButton(sim)
+        aceitar.setObjectName("sim")
+        aceitar.setDefault(True)
+        aceitar.clicked.connect(self.accept)
+        fila.addWidget(aceitar)
+        return fila
+
+
+class _Conversa(Janela):
+    def __init__(self, texto: str, sim: str, nao: str = "", campo: QLineEdit | None = None):
+        super().__init__()
+        self.setFixedWidth(460)
+        fora = QVBoxLayout(self)
+        fora.setContentsMargins(26, 22, 26, 22)
+        fora.setSpacing(16)
+        fora.addWidget(_linha(texto))
+        if campo:
+            fora.addWidget(campo)
+        fora.addLayout(self.fila(sim, nao))
+        if campo:
+            campo.setFocus()
+
+
+def sim_ou_nao(texto: str, sim: str) -> bool:
+    return bool(_Conversa(texto, sim, "Agora não").exec())
+
+
+def aviso(texto: str) -> None:
+    _Conversa(texto, "Entendi").exec()
+
+
+def pedir_texto(texto: str, inicial: str = "", segredo: bool = False) -> str:
+    campo = QLineEdit(inicial)
+    if segredo:
+        campo.setEchoMode(QLineEdit.EchoMode.Password)
+    aceitou = _Conversa(texto, "Guardar" if segredo else "Continuar", "Cancelar", campo).exec()
+    return campo.text().strip() if aceitou else ""
+
+
+class BoasVindas(Janela):
     """Primeira abertura: escolher como o Peek vai pensar."""
 
-    def __init__(self, pai: QWidget | None = None):
-        super().__init__(pai)
-        self.setWindowTitle("Peek")
-        self.setStyleSheet(ESTILO)
+    def __init__(self):
+        super().__init__()
         self.setFixedWidth(540)
         self.escolha = ""
         fora = QVBoxLayout(self)
@@ -80,13 +134,11 @@ class BoasVindas(QDialog):
         self.accept()
 
 
-class Ajustes(QDialog):
+class Ajustes(Janela):
     """Instruções da pessoa e o que ele anotou."""
 
     def __init__(self, instrucoes: str, notas: list[str]):
-        super().__init__()
-        self.setWindowTitle("Peek: o que eu sei de você")
-        self.setStyleSheet(ESTILO)
+        super().__init__("Peek: o que eu sei de você")
         self.setMinimumSize(520, 480)
         fora = QVBoxLayout(self)
         fora.setContentsMargins(24, 20, 24, 20)
@@ -100,16 +152,10 @@ class Ajustes(QDialog):
         self.lista = QListWidget()
         self.lista.addItems(notas)
         fora.addWidget(self.lista, 2)
-        fila = QHBoxLayout()
+        fila = self.fila("Guardar")
         apagar = QPushButton("Apagar a anotação escolhida")
         apagar.clicked.connect(self._apagar)
-        guardar = QPushButton("Guardar")
-        guardar.setObjectName("sim")
-        guardar.setDefault(True)
-        guardar.clicked.connect(self.accept)
-        fila.addWidget(apagar)
-        fila.addStretch()
-        fila.addWidget(guardar)
+        fila.insertWidget(0, apagar)
         fora.addLayout(fila)
 
     def _apagar(self) -> None:
