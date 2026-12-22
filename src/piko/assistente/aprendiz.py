@@ -226,7 +226,7 @@ class Olheiro:
         self._juntar_campos(g.janela)
         j, alvo = self.janelas[g.janela], controle_em(tela, g.x, g.y)
         na_lista, self.em_lista = self.em_lista, False
-        if g.papel in ("cell", "listitem") or tela.numa_celula(g.x, g.y):
+        if g.papel in ("cell", "listitem") or not isinstance(alvo, Botao) and tela.numa_tabela(g.x, g.y):
             if not na_lista:  # o que se escolhe numa lista aberta aparece no campo dela
                 self._entrou_na_tabela(g.janela, g.nome)
             self._assentar(g.janela)
@@ -278,7 +278,7 @@ class Olheiro:
             chave, valor = _chave(c), c.valor.strip()
             if c.travado or valor == base.get(chave, "") or not valor:
                 continue
-            if c.caixa and tela.numa_celula(c.caixa.x + c.caixa.largura / 2, c.caixa.meio):
+            if c.caixa and tela.numa_tabela(c.caixa.x + c.caixa.largura / 2, c.caixa.meio):
                 self._entrou_na_tabela(id_)  # a caixinha que abre em cima da célula não é um campo da tela
                 continue
             if exige and normalizar(chave) not in tocados:

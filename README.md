@@ -48,10 +48,11 @@ enviar e apagar continuam com o cartão. Uma lição que serve para mais gente p
 [entrar no código](src/piko/licoes_prontas/LEIA-ME.md).
 
 No menu **Me ensinar**, "Contar o meu dia" faz quatro perguntas sobre a sua função, os seus programas e as tarefas que
-você repete. E, se você ligar **Observar e oferecer ajuda**, ele percebe quando uma sequência de cliques se repete e se oferece
-para aprender.
+você repete. E, se você ligar **Observar e oferecer ajuda**, ele percebe quando uma sequência de cliques se repete e se
+oferece para aprender.
 
-Ainda não aprende o que é feito dentro de uma grade, com o botão direito ou arrastando.
+O que muda a cada vez ele não decora. Numa tabela de itens, aprende que ali entram os itens do pedido. Se você escrever
+num lugar que ele não consegue ler, o cartão avisa. Ainda não aprende o que é feito com o botão direito ou arrastando.
 
 ## Instalar
 
@@ -123,6 +124,7 @@ usar o seu plano, feche o aplicativo do Claude por completo, escolha essa opçã
 | O que os avisos vigiam | O que você contou no tour e as anotações, no começo de cada conversa |
 | Os cliques que ele observa para oferecer ajuda, só na memória | O nome das tarefas ensinadas parecidas com o pedido e os valores que nelas são sempre iguais |
 | As lições, com a aparência dos botões sem nome | |
+| As teclas que você usa enquanto ensina: ele sabe que você escreveu, não o quê, e depois lê o campo | |
 
 Numa empresa, combine antes com a TI e avise quem trabalha perto do microfone.
 
@@ -163,8 +165,9 @@ piko-terminal planilha pedidos pedidos.xlsx
 
 A cada mudança, o GitHub roda o Piko num Windows de verdade: formulário e grade de Windows Forms, Bloco de Notas,
 pastas e arquivos, avisos, Chrome e Edge com uma página que imita ERP, conversa e planilha, janela de confirmação, tela
-em 150%, uma pessoa de mentira ensinando uma tarefa e instalador. As respostas da IA e a transcrição do Gemini são simuladas nesses testes.
-Com o Gemini de verdade, a medição é à parte, só quando alguém manda (`tests/e2e/ia_real.py`), e gasta a chave.
+em 150%, uma pessoa de mentira ensinando duas tarefas, o tour, a oferta de ajuda e o instalador. As respostas da IA e a
+transcrição do Gemini são simuladas nesses testes. Com o Gemini de verdade, a medição é à parte, só quando alguém manda
+(`tests/e2e/ia_real.py`), e gasta a chave.
 
 Ainda não foi testado com contas reais de WhatsApp, Instagram, Gmail e Outlook, com o Excel de verdade nem com ERPs do
 mercado. Se você testar, [conte como foi](https://github.com/gabrielmabu/piko/issues).

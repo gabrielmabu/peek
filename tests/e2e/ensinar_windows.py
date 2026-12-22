@@ -142,18 +142,22 @@ def a_pessoa_da_baixa():
     clicar(*meio(tela, "Confirmar"))
 
 
+def primeira_celula(j, tela):
+    """Logo abaixo do título da primeira coluna."""
+    (tabela,), vezes = tela.tabelas, j["bounds"]["width"] / 520  # em 150%, o Windows estica o programa de teste
+    return tabela.x + 50 * vezes, tabela.y + 34 * vezes
+
+
 def a_pessoa_do_pedido():
     principal = janela("Contas a Receber")
     clicar(*meio(f._ler(principal["id"]), "Movimento"))
     clicar(*meio(f._ler(principal["id"]), "Incluir"))
     aberta = janela("Pedido", 10)
     tela = f._ler(aberta["id"])
-    print("  células:", [(round(c.x), round(c.y), round(c.largura)) for c in tela.onde_ha_celula], flush=True)
     clicar(*meio(tela, "Cliente"))
     teclado.digitar("Bar do Porto", aberta["pid"])
     time.sleep(0.6)
-    c = tela.onde_ha_celula[0]
-    clicar(c.x + c.largura / 2, c.meio)
+    clicar(*primeira_celula(aberta, tela))
     teclado.digitar("Água 20L", aberta["pid"])
     time.sleep(0.3)
     teclado.tecla("tab", aberta["pid"])
@@ -242,11 +246,11 @@ def pessoa():
         saida, erro = f.usar("seguir_licao", dados)
         conferir("parou para a IA escrever os itens", not erro and "do_passo 5" in saida, saida)
         aberta = janela("Pedido", 10)
-        apelido, c = f._apelido(aberta["id"]), f._ler(aberta["id"]).onde_ha_celula[0]
+        apelido, (cx, cy) = f._apelido(aberta["id"]), primeira_celula(aberta, f._ler(aberta["id"]))
         f.pode_ver = lambda: True
         print("  ", f.usar("olhar", {"janela": apelido})[0][:160], flush=True)
         imagem = f.fotos[apelido]
-        x, y = (c.x + c.largura / 2 - imagem.x) * imagem.escala, (c.meio - imagem.y) * imagem.escala
+        x, y = (cx - imagem.x) * imagem.escala, (cy - imagem.y) * imagem.escala
         ponto = {"janela": apelido, "x": x, "y": y, "descricao": "primeira célula", "tipo": "simples"}
         print("  ", f.usar("clicar_em", ponto)[0][:160], flush=True)
         tabela = {"janela": apelido, "linhas": [["Água 20L", "50"]], "fim_da_linha": "tab"}

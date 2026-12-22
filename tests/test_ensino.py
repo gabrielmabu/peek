@@ -50,8 +50,9 @@ class Erp:
             papel = "combobox" if nome == "Vendedor" else "textfield"
             campos.append(campo(nome, 100, 100 + 40 * i, f"@s:{nome}", valor, papel=papel, **estados))
         botoes = [no("button", n, x, 20, 70, ref_id=f"@s:{n}") for n, x in BOTOES.items()]
+        if self.tabela:
+            campos.append(no("table", "DataGridView", 100, 280, 400, 80))
         for i, (coluna, valor) in enumerate(self.tabela.items()):
-            campos.append(no("cell", f"{coluna} Row 0", 100 + 120 * i, 300, 120, value=valor))
             if coluna == self.editando:  # a caixinha que o Windows abre em cima da célula
                 campos.append(campo("Painel de edição", 102 + 120 * i, 301, "@s:edicao", valor, largura=110))
         if self.senha:
