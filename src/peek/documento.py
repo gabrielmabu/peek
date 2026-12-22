@@ -56,9 +56,10 @@ def ler(caminho: Path, parte: int = 1) -> Lido:
 
 def _decodificar(bruto: bytes) -> str:
     try:
-        return bruto.decode("utf-8-sig")
+        texto = bruto.decode("utf-8-sig")
     except UnicodeDecodeError:
-        return bruto.decode("cp1252", "replace")  # como os programas antigos salvam em português
+        texto = bruto.decode("cp1252", "replace")  # como os programas antigos salvam em português
+    return texto.replace("\r\n", "\n")
 
 
 def _fatiar(texto: str, parte: int) -> Lido:

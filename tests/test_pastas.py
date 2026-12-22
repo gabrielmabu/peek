@@ -6,6 +6,7 @@ import pytest
 from test_documento import nfe, pdf_de_texto
 from test_mesa import MaoDeMesa
 
+from peek import arquivos
 from peek.assistente import mesa, pastas
 from peek.assistente.ferramentas import ESQUEMAS, ESTRITAS, Ferramentas
 from peek.assistente.pastas import _trechos
@@ -17,6 +18,7 @@ def bancada(tmp_path, monkeypatch):
     monkeypatch.setenv("PEEK_PASTA", str(tmp_path / "dados"))
     monkeypatch.setenv("PEEK_RELATORIOS", str(tmp_path / "relatorios"))
     monkeypatch.setattr(mesa.time, "sleep", lambda _: None)
+    monkeypatch.setattr(arquivos, "PULAR", arquivos.PULAR - {"appdata"})  # no Windows, a pasta dos testes fica lá
     casa = tmp_path / "casa"
     for nome, conteudo in {
         "Documentos/Contratos/Contrato Crystal.pdf": pdf_de_texto("Contrato de fornecimento de água mineral"),
@@ -86,7 +88,8 @@ def test_procura_e_abre_na_janela_certa(bancada):
 
 def test_lista_a_pasta_e_avisa_quando_nao_acha(bancada):
     _, _, f, _ = bancada()
-    assert "Contratos" in procurar(f, onde="documentos")[1]
+    saida, codigos = procurar(f, onde="documentos")
+    assert "Contratos" in codigos and f.achados[saida["codigo_da_pasta"]].name == "Documentos"
     pasta = procurar(f, "contratos", tipo="pasta")[1]["Contratos"]
     assert set(procurar(f, onde=pasta)[1]) == {"Contrato Crystal.pdf", "Contrato Serra.pdf"}
     assert "não achei" in procurar(f, "carnaval")[0]["aviso"]
@@ -161,19 +164,33 @@ def test_atalho_e_abre_sempre(bancada):
 
 
 def test_anexa_mostrando_o_arquivo_e_a_janela(bancada):
-    casa, m, f, cartoes = bancada(True, False)
+    casa, m, f, cartoes = bancada(True, True, False)
     f.usar("listar_janelas", {})
     codigo = procurar(f, "contrato crystal")[1]["Contrato Crystal.pdf"]
     saida, erro = usar(f, "anexar_arquivo", arquivo=codigo, janela="j1")
-    assert not erro and saida["enviado"] is False
+    assert not erro and saida["enviado"] is False and saida["apareceu"] is False and "não vi" in saida["aviso"]
     assert cartoes == [
         ("Anexar este arquivo?", {"Arquivo": "Contrato Crystal.pdf", "Em": "Ana - WhatsApp - Google Chrome"}, "")
     ]
     assert f.copiados == [casa / "Documentos/Contratos/Contrato Crystal.pdf"]
     assert ("teclas", "ctrl+v", "w-1") in m.feito
-    assert usar(f, "anexar_arquivo", arquivo=codigo, janela="j1")[1] and len(f.copiados) == 1
+    copiar = f.copiar_arquivo
+    f.copiar_arquivo = lambda c: (copiar(c), m.botoes.append(c.name))  # agora a conversa mostra a prévia
+    saida, _ = usar(f, "anexar_arquivo", arquivo=codigo, janela="j1")
+    assert saida["apareceu"] is True and "aviso" not in saida
+    assert usar(f, "anexar_arquivo", arquivo=codigo, janela="j1")[1] and len(f.copiados) == 2  # disse não
     certificado = procurar(f, "empresa")[1]["empresa.pfx"]
-    assert usar(f, "anexar_arquivo", arquivo=certificado, janela="j1")[1] and len(cartoes) == 2
+    assert usar(f, "anexar_arquivo", arquivo=certificado, janela="j1")[1] and len(cartoes) == 3
+
+
+@pytest.mark.parametrize("papel", ["document", "button"])
+def test_nao_anexa_sem_o_cursor_na_mensagem(bancada, papel):
+    _, m, f, cartoes = bancada(True)
+    f.usar("listar_janelas", {})
+    m.papel = papel
+    codigo = procurar(f, "contrato crystal")[1]["Contrato Crystal.pdf"]
+    saida, erro = usar(f, "anexar_arquivo", arquivo=codigo, janela="j1")
+    assert erro and "cursor" in saida["erro"] and not cartoes and not f.copiados
 
 
 def test_arruma_depois_do_sim_e_desfaz(bancada):

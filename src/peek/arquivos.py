@@ -319,7 +319,9 @@ def mover(mudancas: list[tuple[Path, Path]], diario: Path) -> tuple[int, list[st
                     pasta.mkdir()
                     novas.append(str(pasta))
                 destino = _livre(destino, origem)
-                if destino == origem:
+                if str(destino) == str(
+                    origem
+                ):  # como texto: para o Windows, Boleto.pdf e boleto.pdf são o mesmo caminho
                     continue
                 _levar(origem, destino)
                 feitas.append([str(origem), str(destino)])

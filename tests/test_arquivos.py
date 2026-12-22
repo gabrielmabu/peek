@@ -21,7 +21,8 @@ from peek.arquivos import (
 
 
 @pytest.fixture
-def casa(tmp_path):
+def casa(tmp_path, monkeypatch):
+    monkeypatch.setattr(arquivos, "PULAR", arquivos.PULAR - {"appdata"})  # no Windows, a pasta dos testes fica lá
     conteudo = {
         "Documentos/Contratos/Contrato Crystal 2026.pdf": 5,
         "Documentos/Contratos/Contrato antigo.pdf": 400,
@@ -141,8 +142,8 @@ def test_pasta_pelo_nome_falado(casa):
     assert pasta_pelo_nome("Desktop", pastas) == casa / "Desktop" and pasta_pelo_nome("z:", pastas) == casa
     assert pasta_pelo_nome(str(casa / "Documentos"), pastas) == casa / "Documentos"
     assert pasta_pelo_nome("inventada", pastas) is None
-    (casa / "AppData").mkdir()
-    assert pasta_pelo_nome(str(casa / "AppData"), pastas) is None  # pasta de programa
+    (casa / "ProgramData").mkdir()
+    assert pasta_pelo_nome(str(casa / "ProgramData"), pastas) is None  # pasta de programa
 
 
 @pytest.mark.parametrize("rede", [r"\\servidor\pasta", "//servidor/pasta", r"\/servidor/pasta", r"  \\10.0.0.9\c$"])

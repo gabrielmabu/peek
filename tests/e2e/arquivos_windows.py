@@ -96,8 +96,8 @@ r = usar("abrir_arquivo", arquivo=codigos["Contrato Crystal 2026.pdf"], como="mo
 conferir("mostrou na pasta", "Contratos" in r.get("titulo", ""))
 if j := r.get("janela"):
     usar("organizar_janela", janela=j, acao="fechar")
-    time.sleep(1)
-    conferir("fechou só a pasta", not any("Contratos" in k.get("title", "") for k in f.mao.janelas()))
+    fechou = lambda: not any("Contratos" in (k.get("title") or "") for k in f.mao.janelas())  # noqa: E731
+    conferir("fechou só a pasta", esperar(fechou, 10))
 r = usar("ler_arquivo", arquivo=codigos["Contrato Crystal 2026.pdf"], parte=1)
 conferir(
     "leu o PDF", "água mineral" in json.dumps(r, ensure_ascii=False) and cartoes[-1][0] == "Posso ler este arquivo?"

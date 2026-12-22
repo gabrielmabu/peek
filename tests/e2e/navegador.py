@@ -184,9 +184,14 @@ try:
     if sys.platform == "win32":
         contrato = Path(tempfile.mkdtemp()) / "Contrato São João.txt"
         contrato.write_text("prazo de um ano", encoding="utf-8")
+        usar("ler_tela", janela=j, procurar="")  # a mensagem enviada empurrou a caixa para baixo
+        caixa = next(c for c in f.telas[j].campos if "Digite uma mensagem" in c.rotulo).caixa
         usar("olhar", janela=j)
+        ft = f.fotos[j]
+        x, y = (caixa.x + 40 - ft.x) * ft.escala, (caixa.meio - ft.y) * ft.escala
         usar("clicar_em", janela=j, x=x, y=y, descricao="caixa de mensagem", tipo="simples")
         r = usar("anexar_arquivo", arquivo=f._codigo(contrato), janela=j)
+        conferir("viu o anexo na tela", r.get("apareceu") is True)
         conferir("o site recebeu o anexo", esperar(lambda: any(p["tipo"] == "anexo" for p in recebidos)))
         anexos = next((p["anexos"] for p in recebidos if p["tipo"] == "anexo"), None)
         conferir("chegou o arquivo certo", anexos == [{"nome": contrato.name, "texto": "prazo de um ano"}])

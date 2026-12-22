@@ -54,6 +54,10 @@ _NUMEROS = {n: i for i, n in enumerate(_NUMEROS)} | {
     "quarenta": 40,
     "meia": 30,
 }
+_PASTA = re.compile(
+    r"(?:abre|abra|abrir|mostra)(?: a| o| os| as| minha| meus| minhas)*(?: pasta)?(?: de| dos| das)? "
+    r"(downloads|documentos|area de trabalho|imagens|videos|musicas)"
+)
 _ABRIR = re.compile(r"(abre|abra|abrir|inicia|liga)( o| a| os| as| meu| minha)? (.+)")
 
 
@@ -66,6 +70,8 @@ def interpretar(texto: str) -> tuple[str, str] | None:
             return acao, valor
     if m := _LEMBRAR.fullmatch(limpo):
         return _lembrar(texto, *m.groups())
+    if m := _PASTA.fullmatch(limpo):
+        return "pasta", m[1]
     if (m := _ABRIR.fullmatch(limpo)) and (m[3] in PROGRAMAS or m[3] in SITES):
         return "abrir", m[3]
     return None

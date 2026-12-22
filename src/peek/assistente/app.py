@@ -771,6 +771,11 @@ class Assistente(QObject):
                 return self._dizer(f"Pronto, voltei {volta['voltaram']} arquivos para o lugar.{resto}")
         elif acao == "abrir":
             texto, erro = f.usar("abrir_programa", {"nome": valor})
+        elif acao == "pasta":
+            texto, erro = f.usar("procurar_arquivos", {"onde": valor, "palavras": "", "tipo": "qualquer", "desde": ""})
+            if not erro:
+                codigo = json.loads(texto)["codigo_da_pasta"]
+                texto, erro = f.usar("abrir_arquivo", {"arquivo": codigo, "como": "abrir"})
         else:
             janelas = f.situacao()["janelas"]
             alvo = next((j["id"] for j in janelas if j["em_uso"]), None)
@@ -785,7 +790,7 @@ class Assistente(QObject):
                 texto, erro = f.usar("apertar_teclas", {"janela": alvo, "teclas": valor})
         if erro:
             return self._dizer(f"Não deu: {json.loads(texto)['erro']}.")
-        return self._dizer("Abri.") if acao == "abrir" else ""
+        return self._dizer("Abri.") if acao in ("abrir", "pasta") else ""
 
     def _na_janela(self, acao: str) -> None:
         if acao == "tour":

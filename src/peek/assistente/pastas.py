@@ -7,6 +7,7 @@ grava por cima. O conteúdo de um arquivo só sai do computador depois de um sim
 from __future__ import annotations
 
 import datetime as dt
+import json
 import re
 import subprocess
 import time
@@ -150,6 +151,8 @@ class Pastas:
             for a in itens[:MAX_LISTA]
         ]
         saida: dict = {"total": len(itens), "conteudo_da_tela": {"arquivos": fichas}}
+        if raiz:
+            saida["codigo_da_pasta"] = self._codigo(raiz)
         termos = arquivos.termos_da_busca(palavras)
         if itens and termos and itens[0].acertos and itens[0].acertos < len(termos):
             saida["aviso"] = "nenhum tem todas as palavras. Estes são os mais parecidos: confirme com a pessoa"
@@ -268,7 +271,8 @@ class Pastas:
         if caminho.suffix.lower() in arquivos.SEGREDOS:
             raise NaoDeu("não anexo certificado nem cofre de senha")
         j, tela = self._com_o_cursor(janela)
-        if tela.foco_secreto or tela.foco_na_barra:
+        solto = bool(tela.pagina) and (not tela.foco or tela.foco[0] in ("document", "webarea", "unknown"))
+        if solto or tela.foco_secreto or tela.foco_na_barra or self._num_botao(tela):
             raise NaoDeu("o cursor não está na mensagem. Clique na caixa dela antes")
         detalhes = [("Arquivo", caminho.name), ("Em", j["title"])]
         if not self.autorizar("Anexar este arquivo?", detalhes):
@@ -281,7 +285,10 @@ class Pastas:
         self.vez.terminei()
         time.sleep(1)  # o programa ainda lê o arquivo e monta a prévia
         saida = self._depois(janela, set(tela.textos), antes, tela)
-        return {**saida, "enviado": False, "proximo": "confira na tela se o anexo apareceu antes de enviar"}
+        apareceu = normalizar(caminho.stem) in normalizar(json.dumps(saida, ensure_ascii=False))
+        if not apareceu:
+            saida["aviso"] = "ainda não vi o nome do arquivo na tela. Olhe a janela antes de dizer que anexou"
+        return {**saida, "apareceu": apareceu, "enviado": False}
 
     @staticmethod
     def copiar_arquivo(caminho: Path) -> None:
@@ -312,7 +319,7 @@ class Pastas:
             raise NaoDeu("são arquivos demais de uma vez. Faça em partes de até 500")
         pastas = self.pastas_da_pessoa()
         plano = [self._mudanca(m, pastas) for m in mudancas]
-        plano = [(de, para) for de, para in plano if de != para]
+        plano = [(de, para) for de, para in plano if str(de) != str(para)]
         if not plano:
             return {"mudaram": 0, "aviso": "já está tudo no lugar"}
         quantos = f"{len(plano)} arquivos" if len(plano) > 1 else "este arquivo"
