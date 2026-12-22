@@ -122,9 +122,9 @@ def test_instrucoes_guardadas_nao_vao_de_novo():
     a.conversar("oi de novo")
     conversas = [corpo for _, caminho, corpo in recebidos if caminho.endswith("/chat/completions")]
     (guardou,) = [corpo for _, caminho, corpo in recebidos if caminho.endswith("/cachedContents")]
-    assert "tools" in conversas[0] and conversas[0]["messages"][0]["role"] == "system"
-    assert "tools" not in conversas[1] and conversas[1]["messages"][0]["role"] == "user"
-    assert conversas[1]["extra_body"]["google"]["cached_content"] == "cachedContents/abc"
+    for corpo in conversas:  # até a primeira: ela espera a cópia ficar pronta, porque sem ela custa dez vezes mais
+        assert "tools" not in corpo and corpo["messages"][0]["role"] == "user"
+        assert corpo["extra_body"]["google"]["cached_content"] == "cachedContents/abc"
     assert guardou["systemInstruction"]["parts"][0]["text"] == agente.INSTRUCAO
     assert len(guardou["tools"][0]["functionDeclarations"]) == len(a.funcoes)
     assert {"entrada": 6000 + 2000} in gastos  # escrever a cópia, mais meia hora guardada
@@ -134,6 +134,50 @@ def test_instrucoes_guardadas_nao_vao_de_novo():
     esperar_a_copia(a)
     assert [(m, c) for m, c, _ in recebidos if m == "PATCH"] == [("PATCH", "/v1beta/cachedContents/abc")]
     assert a.guardado.copias["m"][1] > time.monotonic() + 1700
+
+
+def tela(janela, textos, campos=(), **resto):
+    conteudo = {"titulo": "Pedido", "campos": [{"id": "c1", "nome": n, "valor": v} for n, v in campos]}
+    return {"janela": janela, "conteudo_da_tela": {**conteudo, "botoes": ["Salvar", "Sair"], "textos": textos}, **resto}
+
+
+def resultado(**dados):
+    return {"role": "tool", "tool_call_id": "1", "name": "x", "content": json.dumps(dados, ensure_ascii=False)}
+
+
+def test_tela_antiga_nao_vai_de_novo_em_cada_volta():
+    menu = [f"Item {i} do menu" for i in range(40)]
+    historico = [
+        {"role": "user", "content": "lança o pedido"},
+        resultado(**tela("j1", menu, [("Cliente", "")])),
+        resultado(**tela("j2", ["Mensagem do cliente: 50 galões"])),  # outra janela: fica
+        resultado(feito=True, janelas_novas=[], tela=tela("j1", menu, [("Cliente", "Ana")])),
+        resultado(feito=True, conteudo_da_tela={"textos_novos": ["Salvo"], "campos_alterados": []}),
+        resultado(**tela("j1", [*menu, "Salvo"], [("Cliente", "Ana")])),
+    ]
+    antes = json.dumps(historico)
+    enxuto = compativel.enxugar(historico)
+    assert json.dumps(historico) == antes  # a conversa guardada não muda
+    primeira, whats, clique, novos, ultima = (json.loads(m["content"]) for m in enxuto[1:])
+    assert (
+        "leitura mais nova" in primeira["conteudo_da_tela"]
+        and "leitura mais nova" in clique["tela"]["conteudo_da_tela"]
+    )
+    assert clique["feito"] is True and enxuto[1]["tool_call_id"] == "1"
+    assert (whats, novos, ultima) == tuple(json.loads(historico[i]["content"]) for i in (2, 4, 5))
+    assert len(json.dumps(enxuto)) < len(antes) * 0.6
+
+
+def test_pagina_rolada_e_arquivo_lido_ficam_inteiros():
+    """Ela leu a primeira parte da conversa, rolou e leu a segunda. As duas fazem falta."""
+    historico = [
+        resultado(**tela("j1", [f"Pedido {i}" for i in range(30)])),
+        resultado(**tela("j1", [f"Pedido {i}" for i in range(30, 60)])),
+        resultado(arquivo="nota.pdf", texto="conteudo_da_tela não é daqui"),
+        {"role": "tool", "content": "conteudo_da_tela que não é JSON"},
+        {"role": "user", "content": [{"type": "text", "text": "Imagem pedida em olhar."}]},
+    ]
+    assert compativel.enxugar(historico) == historico
 
 
 def test_copia_recusada_nao_atrapalha():

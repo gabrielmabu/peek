@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 from .. import letras
 from ..avisos import Avisos
 from ..executor import NaoDeu
+from ..formatos import ValorInvalido, numero
 from ..licoes import Licoes
 from ..mao import ErroMao, Mao
 from ..perfil import PERIGOSOS, pasta_de_dados
@@ -44,6 +45,7 @@ from .ferramentas import Ferramentas
 from .janelas import ESCUTAS, Ajustes, BoasVindas, Escuta, aviso, pedir_texto, sim_ou_nao
 from .quadro import Quadro
 from .rapido import alvo_na_tela, aula_pedida, interpretar
+from .registro import dolar
 from .sugestoes import BomSenso, Observador, Sugestao
 from .tour import Rotina, Tour
 
@@ -819,7 +821,7 @@ class Assistente(QObject):
     def _trabalhar(self) -> None:
         while True:
             pedido, com_ele = self.fila.get()
-            inicio = time.monotonic()
+            inicio, gastou = time.monotonic(), self.gastos.gasto()
             try:
                 if com_ele and (aula := aula_pedida(pedido)) and (dito := self._aula(*aula, pedido)):
                     self.respondeu.emit(dito)
@@ -831,13 +833,27 @@ class Assistente(QObject):
                     self.respondeu.emit(self._repetir(pedido, licao))
                 elif com_ele and (alvo := alvo_na_tela(pedido)) and (dito := self._no_alvo(pedido, *alvo)):
                     self.respondeu.emit(dito)
+                elif not self._cabe_no_limite():
+                    self.respondeu.emit(self._dizer("Parei por hoje. O limite de gasto fica em Ajustes."))
                 else:
                     self.gastos.pedido()
                     self.respondeu.emit(self._agente().conversar(pedido if com_ele else f"{pedido}\n{SEM_NOME}"))
-                self.registro.info("pedido atendido em %.1f s", time.monotonic() - inicio)
+                custou = dolar(self.gastos.gasto() - gastou, 3)
+                self.registro.info("pedido atendido em %.1f s, %s", time.monotonic() - inicio, custou)
             except Exception as erro:
                 self.registro.exception("pedido")
                 self.falhou.emit(explicar(erro))
+
+    def _cabe_no_limite(self) -> bool:
+        """Passou do limite do dia, só continua com o sim da pessoa."""
+        limite = self.config.limite_diario
+        if self.gastos.cabe(limite):
+            return True
+        detalhes = [("Gasto", self.gastos.hoje()), ("Se continuar", f"pergunto de novo depois de mais {dolar(limite)}")]
+        if not self.autorizar("Passei do limite de gasto de hoje. Continuo?", detalhes):
+            return False
+        self.gastos.liberar()
+        return True
 
     # --- ensinar: a thread do agente espera a pessoa mostrar ---
 
@@ -1436,6 +1452,8 @@ class Assistente(QObject):
         if getattr(sys, "frozen", False) and sys.platform == "win32":
             ligado = abrir_com_o_windows()
             item(a, "Abrir junto com o Windows", lambda: abrir_com_o_windows(not ligado), ligado)
+        teto = self.config.limite_diario
+        item(a, f"Limite de gasto por dia: {dolar(teto) if teto else 'sem limite'}…", self.mudar_limite)
         item(a, "Copiar diagnóstico", self.copiar_diagnostico)
         menu.addSeparator()
         if do_mes := self.gastos.mes():
@@ -1445,6 +1463,18 @@ class Assistente(QObject):
         item(menu, "Sair", self.sair)
         self._menu_aberto = menu  # sem guardar, o Qt apaga o menu
         return menu
+
+    def mudar_limite(self) -> None:
+        agora = f"{self.config.limite_diario:.2f}".replace(".", ",")
+        dito = pedir_texto("Quantos dólares posso gastar por dia com a IA? Com 0, não tem limite.", agora)
+        if not dito:
+            return
+        try:
+            self.config.limite_diario = max(0.0, float(numero(dito)))
+        except ValorInvalido:
+            self.balao.mostrar("", f"Não entendi “{dito}”. Escreva só o valor, como 1,50.", 8)
+            return
+        self.config.salvar()
 
     def _ensinar_pelo_menu(self, tipo: str) -> None:
         como = tipo == "como"

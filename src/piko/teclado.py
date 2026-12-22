@@ -595,7 +595,9 @@ if NO_WINDOWS:
                     ao_ver(Gesto("teclas", f"w-{era or frente}", papel=campo.papel, teclas=teclas, hora=hora))
                 if saiu:
                     campo.conferir(hora)
-                    campo.entrar(hora, f"w-{frente}", *agora, lista=bool(COM_LISTA.search(_classe(agora[0]))))
+                    # A tela pode ter aberto agora mesmo, com o cursor já dentro dela, antes de contar como a da frente.
+                    dele = f"w-{_u.GetAncestor(agora[0], 2) or frente}"
+                    campo.entrar(hora, dele, *agora, lista=bool(COM_LISTA.search(_classe(agora[0]))))
                     na_grade = foco and (_u.GetParent(agora[0]) == foco[0] or GRADE.match(_classe(foco[0])))
                     if na_grade and hora - letra < 0.3:
                         campo.abriu(hora)

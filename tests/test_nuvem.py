@@ -85,7 +85,7 @@ def test_conta_sem_o_modelo_usa_o_seguinte(google):
 
 def test_confere_a_chave_antes_de_abrir_o_microfone(google):
     base, pedidos, respostas = google
-    respostas["lista"] = (200, ["gemini-3.8-flash", MODELOS[1], "outro"])
+    respostas["lista"] = (200, [MODELOS[2], MODELOS[1], "outro"])
     t = TranscritorGemini("chave", base=base)
     t.conferir()
     assert t.modelos == list(MODELOS[1:]) and pedidos[0][1] == "chave"
@@ -192,6 +192,22 @@ def test_gasto_do_gemini_por_pedido(tmp_path, monkeypatch):
     g.somar("gemini-3.6-flash", uso)
     assert g.mes() == "Este mês: cerca de US$ 0,09, US$ 0,090 por pedido"
     assert g.por_dia() == "22/12 US$ 0,14 em 3; 02/01 US$ 0,09 em 1"
+
+
+def test_limite_de_gasto_por_dia(tmp_path, monkeypatch):
+    from piko.assistente import registro
+
+    monkeypatch.setenv("PIKO_PASTA", str(tmp_path))
+    g = registro.Gastos()
+    assert g.cabe(1.0) and g.gasto() == 0
+    g.somar("gemini-3.5-flash-lite", {"entrada": 4_000_000})  # 1,20
+    assert round(g.gasto(), 2) == 1.2 and not g.cabe(1.0) and g.cabe(2.0) and g.cabe(0)
+    g.liberar()  # a pessoa deixou: mais um dólar até perguntar de novo
+    assert registro.Gastos().cabe(1.0)
+    g.somar("gemini-3.5-flash-lite", {"entrada": 3_000_000})
+    assert g.cabe(1.0)
+    g.somar("gemini-3.5-flash-lite", {"entrada": 1_000_000})
+    assert not g.cabe(1.0)
 
 
 def test_transcreve_adiantado_e_descarta_se_a_pessoa_continuar():

@@ -413,3 +413,22 @@ def test_pronto_por_voz_ou_toque_termina_a_aula(app):
     app._final("deixa pra lá")
     assert app._decidiu.is_set() and app._sim is False
     app.ensinando = False
+
+
+def test_passou_do_limite_do_dia_ele_pergunta(app, monkeypatch):
+    from piko.assistente import app as modulo
+
+    cartoes, resposta = [], [False]
+    app.autorizar = lambda titulo, detalhes, sempre="": cartoes.append((titulo, dict(detalhes))) or resposta[0]
+    assert app.config.limite_diario == 1.0 and app._cabe_no_limite() and not cartoes
+    app.gastos.somar("gemini-3.6-flash", {"entrada": 2_000_000})  # 1,50
+    assert not app._cabe_no_limite() and "Passei do limite" in cartoes[0][0]
+    assert cartoes[0][1]["Se continuar"] == "pergunto de novo depois de mais US$ 1,00"
+    resposta[0] = True
+    assert app._cabe_no_limite() and app._cabe_no_limite() and len(cartoes) == 2  # o sim vale até gastar mais um dólar
+    monkeypatch.setattr(modulo, "pedir_texto", lambda *a, **k: "2,50")
+    app.mudar_limite()
+    assert app.config.limite_diario == 2.5 and modulo.Config.ler().limite_diario == 2.5
+    monkeypatch.setattr(modulo, "pedir_texto", lambda *a, **k: "muito")
+    app.mudar_limite()
+    assert app.config.limite_diario == 2.5

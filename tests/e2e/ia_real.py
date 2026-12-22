@@ -57,7 +57,7 @@ compativel.pedir = cronometrado
 def rodar(modelo, nome, pedido, conferir, alvo=None, ajustar=lambda f: None, mao=None):
     """Um pedido completo, com memória limpa. Todo cartão recebe sim, porque os dados são inventados."""
     idas.clear()
-    cartoes, passos, uso = [], [], {"entrada": 0, "lido": 0, "saida": 0}
+    cartoes, passos, uso = [], [], {"entrada": 0, "lido": 0, "saida": 0, "dolares": 0.0}
     inicio = time.perf_counter()
 
     def autorizar(titulo, detalhes, sempre=""):
@@ -65,9 +65,11 @@ def rodar(modelo, nome, pedido, conferir, alvo=None, ajustar=lambda f: None, mao
         print(f"  {cartoes[-1]:5.1f}s CARTÃO: {titulo} {detalhes}", flush=True)
         return True
 
-    def gasto(_, novo):
+    def gasto(quem, novo):
         for k in uso:
             uso[k] += novo.get(k, 0)
+        preco = registro._preco(quem) or registro._preco("gemini-3.5-flash-lite")
+        uso["dolares"] += sum(novo.get(k, 0) * p for k, p in zip(("entrada", "lido", "", "saida"), preco, strict=True))
 
     f = Ferramentas(mao or Mao(), autorizar, avisar=lambda t: print("  aviso:", t, flush=True))
     f.pode_ver = lambda: True
@@ -658,8 +660,7 @@ def main():
             voz += decisoes()
         except Exception as erro:
             voz += ["", f"Decisão: não deu. {erro}"]
-    preco = registro._preco("gemini-3.6-flash")  # o do 3.8 é igual
-    dolares = sum(m["entrada"] * preco[0] + m["lido"] * preco[1] + m["saida"] * preco[3] for m in medidas)
+    dolares = sum(m["dolares"] for m in medidas)
     voz.append(
         f"\n{'No preço do Gemini' if OUTRO else 'Gasto aproximado'}: US$ {dolares / 1e6:.3f} em {len(medidas)} pedidos"
     )

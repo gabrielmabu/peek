@@ -12,11 +12,12 @@ from logging.handlers import RotatingFileHandler
 from .. import __version__
 from ..perfil import pasta_de_dados
 
-# US$ por milhão de tokens: entrada, lido do cache, escrito no cache, saída. Página de preços de 21/12/2026.
+# US$ por milhão de tokens: entrada, lido do cache, escrito no cache, saída. Página de preços de 22/12/2026.
 PRECOS = {
     "claude-sonnet-5-6": (2.0, 0.10, 2.50, 10.0),
     "claude-opus-5-6": (4.0, 0.20, 5.0, 20.0),
     "claude-haiku-5-5": (0.10, 0.01, 0.125, 0.50),
+    "gemini-3.5-flash-lite": (0.30, 0.03, 0.0, 2.50),
     "gemini-3.6-flash": (0.75, 0.075, 0.0, 3.75),
     "gemini-3.8-flash": (0.75, 0.075, 0.0, 3.75),
     "gemini-helium": (1.50, 0.075, 0.0, 7.50),
@@ -35,7 +36,7 @@ def _preco(modelo: str) -> tuple[float, ...] | None:
     return tuple(p * 2 for p in preco) if preco and dobrou else preco
 
 
-def _dolar(valor: float, casas: int = 2) -> str:
+def dolar(valor: float, casas: int = 2) -> str:
     return f"US$ {valor:.{casas}f}".replace(".", ",")
 
 
@@ -87,6 +88,22 @@ class Gastos:
                 hoje["tokens"] += sum(uso.values())
             self._guardar()
 
+    def gasto(self) -> float:
+        """Em dólares, hoje."""
+        return self.dias.get(dt.date.today().isoformat(), {}).get("dolares", 0.0)
+
+    def cabe(self, limite: float) -> bool:
+        """Ainda dá para gastar hoje? Limite zero é sem limite."""
+        liberado = self.dias.get(dt.date.today().isoformat(), {}).get("liberado", 0.0)
+        return not limite or self.gasto() < limite + liberado
+
+    def liberar(self) -> None:
+        """A pessoa deixou continuar: a conta do limite recomeça de onde está."""
+        with self.trava:
+            hoje = self._de_hoje()
+            hoje["liberado"] = hoje["dolares"]
+            self._guardar()
+
     def pedido(self) -> None:
         """Conta um pedido que usou a IA, para dar o custo médio de cada um."""
         with self.trava:
@@ -100,21 +117,21 @@ class Gastos:
         dolares, pedidos = sum(d["dolares"] for d in dias), sum(d.get("pedidos", 0) for d in dias)
         if not dolares:
             return ""
-        media = f", {_dolar(dolares / pedidos, 3)} por pedido" if pedidos else ""
-        return f"Este mês: cerca de {_dolar(dolares)}{media}"
+        media = f", {dolar(dolares / pedidos, 3)} por pedido" if pedidos else ""
+        return f"Este mês: cerca de {dolar(dolares)}{media}"
 
     def por_dia(self, quantos: int = 14) -> str:
         """Para levar no diagnóstico: só números, nada do que foi pedido."""
         ultimos = list(self.dias.items())[-quantos:]
         return "; ".join(
-            f"{data[8:]}/{data[5:7]} {_dolar(d['dolares'])} em {d.get('pedidos', 0)}" for data, d in ultimos
+            f"{data[8:]}/{data[5:7]} {dolar(d['dolares'])} em {d.get('pedidos', 0)}" for data, d in ultimos
         )
 
     def hoje(self) -> str:
         dia = self.dias.get(dt.date.today().isoformat())
         if not dia:
             return "Hoje: nada gasto"
-        partes = [f"cerca de {_dolar(dia['dolares'])}"] if dia["dolares"] else []
+        partes = [f"cerca de {dolar(dia['dolares'])}"] if dia["dolares"] else []
         if partes and dia.get("pedidos"):
             partes[0] += f" em {dia['pedidos']} pedido" + "s" * (dia["pedidos"] > 1)
         if dia["tokens"]:
