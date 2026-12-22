@@ -285,9 +285,13 @@ class Ensino:
             self.avisar(f"Passo {i + 1} de {total}: {passo.descrever()}")
             try:
                 if passo.acao == "completar":
-                    falta = _o_que_falta(passo, self._por_o_cursor(licao, passo))
+                    j, tela = self._janela_do_passo(licao, passo, lambda t: True)
+                    falta = _o_que_falta(passo, self._por_o_cursor(j, tela, passo))
                     seguinte = f"Depois siga com do_passo {i + 2}" if i + 1 < total else "É o último passo"
-                    return {**saida, "passos_feitos": i, "de": total, "agora_e_com_voce": f"{falta}. {seguinte}"}
+                    # Vai a leitura da janela certa: a do passo anterior pode ser a que ficou atrás.
+                    feito = {"passos_feitos": i, "de": total, "agora_e_com_voce": f"{falta}. {seguinte}"}
+                    self.telas[self._apelido(j["id"])] = tela = self._ler(j["id"])
+                    return {**feito, **self._descrever(tela)}
                 if passo.acao == "escrever":
                     juntos = []
                     for p in passos[i:]:
@@ -335,11 +339,10 @@ class Ensino:
             raise NaoDeu(f"não achei {passo.alvo or 'esse ponto'} em {passo.janela}")
         raise NaoDeu(f"a janela “{passo.janela or passo.programa or licao.programa}” não está aberta")
 
-    def _por_o_cursor(self, licao: Licao, passo: Passo) -> str | None:
+    def _por_o_cursor(self, j: dict, tela: Tela, passo: Passo) -> str | None:
         """Nos itens, clica na célula em que a pessoa começou e diz o nome dela. None se não der para ter certeza."""
         if passo.alvo != ITENS or not passo.lugar:
             return None
-        j, tela = self._janela_do_passo(licao, passo, lambda t: True)
         x, y = passo.lugar.na_tela(j["bounds"])
         if not tela.numa_tabela(x, y):
             return None  # a janela mudou de tamanho, ou a tabela não se identifica: a IA procura pela imagem

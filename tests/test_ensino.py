@@ -396,6 +396,7 @@ def test_tabela_vira_um_passo_que_a_ia_completa(sala):
     agora = json.loads(saida)["agora_e_com_voce"]
     assert not erro and "digitar_tabela" in agora and "do_passo 3" in agora and len(erp.salvos) == antes
     assert erp.sem_nome == (160, 312, 1) and "o cursor já está" in agora  # a célula em que a pessoa começou
+    assert json.loads(saida)["janela"] == "j1" and "conteudo_da_tela" in saida  # diz em que janela continuar
     saida, erro = f.usar("seguir_licao", {"licao": "l1", "valores": [], "do_passo": 3})
     assert not erro and len(erp.salvos) == antes + 1, saida
 

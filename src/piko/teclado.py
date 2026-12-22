@@ -147,6 +147,12 @@ if NO_WINDOWS:
         com_titulo = _u.GetWindowLongW(solta, -16) & 0x00C00000 == 0x00C00000  # GWL_STYLE e WS_CAPTION
         return _dono(solta) == _dono(alvo) and not com_titulo
 
+    _u.IsWindowEnabled.argtypes = [ctypes.c_void_p]
+
+    def bloqueada(janela: str) -> bool:
+        """Há uma janela dela aberta por cima, que precisa ser fechada antes? O teclado vai para essa outra."""
+        return not _u.IsWindowEnabled(int(janela.removeprefix("w-")))
+
     _u.SendMessageTimeoutW.argtypes = [
         ctypes.c_void_p, wintypes.UINT, ctypes.c_size_t, ctypes.c_void_p, wintypes.UINT, wintypes.UINT, ctypes.c_void_p,
     ]  # fmt: skip
@@ -450,6 +456,9 @@ else:
 
     def ponto_livre(x: float, y: float, janela: str) -> bool:
         return True
+
+    def bloqueada(janela: str) -> bool:
+        return False
 
     def opcoes_das_listas(janela: str) -> list[tuple[int, int, int, int, tuple[str, ...]]]:
         return []

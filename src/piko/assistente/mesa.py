@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 from ..executor import NaoDeu
 from ..mao import ErroMao
 from ..perfil import PERIGOSOS
-from ..teclado import NO_WINDOWS, Vez, digitar, mouse_em, ponto_livre, tecla
+from ..teclado import NO_WINDOWS, Vez, bloqueada, digitar, mouse_em, ponto_livre, tecla
 from ..tela import Tela
 from ..texto import contem, normalizar
 from ..visao import Foto, fotografar
@@ -354,6 +354,9 @@ class Mesa:
             self.mao.trazer_para_frente(j["id"])
             self.vez.terminei()
             time.sleep(0.15)
+        if bloqueada(j["id"]):  # a IA falou da janela de trás: o teclado vai para a que está aberta por cima dela
+            por_cima = next((k for k in self.mao.janelas() if k.get("is_focused") and k["pid"] == j["pid"]), None)
+            j = self._janela(por_cima["id"]) if por_cima else j
         return j, self._ler(j["id"])
 
     # --- olhar e apontar ---
