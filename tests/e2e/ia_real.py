@@ -2,6 +2,9 @@
 
 Uso: GEMINI_API_KEY=... python tests/e2e/ia_real.py MODELO [MODELO...]
 "Gemini" mede a escolha automática. "gemini-x@minimal" mede um modelo num nível de raciocínio.
+
+Outro serviço, com o mesmo formato: IA_URL e IA_CHAVE. "modelo@direto" pede para responder sem raciocinar antes.
+CASOS=prova compara muitos modelos em segundos, num programa simulado e em qualquer sistema.
 """
 
 import datetime as dt
@@ -27,8 +30,9 @@ from piko.assistente.ferramentas import Ferramentas  # noqa: E402
 from piko.assistente.rapido import alvo_na_tela  # noqa: E402
 from piko.mao import Mao  # noqa: E402
 
-CHAVE = os.environ.get("GEMINI_API_KEY", "").strip()
-URL = os.environ.get("IA_URL", "https://generativelanguage.googleapis.com/v1beta/openai")
+URL = os.environ.get("IA_URL", "") or "https://generativelanguage.googleapis.com/v1beta/openai"
+OUTRO = "googleapis" not in URL
+CHAVE = os.environ.get("IA_CHAVE" if OUTRO else "GEMINI_API_KEY", "").strip()
 PRAZO = 240  # segundos por pedido
 CASA = Path(tempfile.mkdtemp())
 os.environ["PIKO_RELATORIOS"] = str(CASA / "relatorios")
@@ -46,7 +50,7 @@ def cronometrado(*a, **k):
 compativel.pedir = cronometrado
 
 
-def rodar(modelo, nome, pedido, conferir, alvo=None, ajustar=lambda f: None):
+def rodar(modelo, nome, pedido, conferir, alvo=None, ajustar=lambda f: None, mao=None):
     """Um pedido completo, com memória limpa. Todo cartão recebe sim, porque os dados são inventados."""
     idas.clear()
     cartoes, passos, uso = [], [], {"entrada": 0, "lido": 0, "saida": 0}
@@ -61,7 +65,7 @@ def rodar(modelo, nome, pedido, conferir, alvo=None, ajustar=lambda f: None):
         for k in uso:
             uso[k] += novo.get(k, 0)
 
-    f = Ferramentas(Mao(), autorizar, avisar=lambda t: print("  aviso:", t, flush=True))
+    f = Ferramentas(mao or Mao(), autorizar, avisar=lambda t: print("  aviso:", t, flush=True))
     f.pode_ver = lambda: True
     agiu = []  # quando mostrou ou clicou, e onde
     if alvo is not None:
@@ -92,7 +96,9 @@ def rodar(modelo, nome, pedido, conferir, alvo=None, ajustar=lambda f: None):
     nada = lambda *_: None  # noqa: E731
     nome_do_modelo, _, raciocinio = modelo.partition("@")  # gemini-x@minimal mede o mesmo modelo pensando menos
     agente = compativel.AgenteCompativel(URL, CHAVE, f, nada, nada, nada, nome_do_modelo, gasto=gasto)
-    if raciocinio:
+    if raciocinio == "direto":
+        agente.extras = {"chat_template_kwargs": {"enable_thinking": False}}
+    elif raciocinio:
         agente.extras = {"reasoning_effort": raciocinio}
     limite = threading.Timer(PRAZO, agente.cancelado.set)
     limite.start()
@@ -344,6 +350,100 @@ def arquivos(modelo):
     yield rodar(modelo, "Três recibos viram planilha", texto, planilha)
 
 
+class Simulado:
+    """Uma tela de vendas de mentira, para comparar modelos sem abrir programa nenhum."""
+
+    BOTOES = (
+        "Novo", "Salvar", "Cancelar", "Excluir", "Localizar", "Imprimir", "Emitir NF-e", "Cancelar NF-e",
+        "Baixar título", "Estornar baixa", "Tabela de preços", "Exportar", "Ajuda", "Sair",
+    )  # fmt: skip
+    PRODUTOS = ("Água 20L", "Água 500ml", "Água com gás 500ml", "Copo descartável")
+
+    def __init__(self):
+        self.salvos, self.cliques = [], []
+        self.limpar()
+
+    def limpar(self):
+        self.valores = {"Cliente": "", "Produto": "", "Quantidade": "", "Data de entrega": "", "Observação": ""}
+
+    def janelas(self):
+        medidas = {"x": 0, "y": 0, "width": 900, "height": 600}
+        dados = {"title": "Pedido de Venda", "pid": 1, "app_name": "vendas.exe", "is_focused": True}
+        return [{"id": "w-1", "bounds": medidas, **dados}]
+
+    def arvore(self, janela, prazo_ms=0):
+        from arvores import arvore, campo, no, texto
+
+        filhos = []
+        for i, (nome, valor) in enumerate(self.valores.items()):
+            lista = nome == "Produto"
+            extra = {"children": [no("option", p) for p in self.PRODUTOS]} if lista else {}
+            papel = "combobox" if lista else "textfield"
+            filhos.append(campo(nome, 150, 80 + 40 * i, f"@s:{nome}", valor, papel=papel, **extra))
+        filhos += [no("button", n, 10 + 62 * i, 10, 60, ref_id=f"@s:{n}") for i, n in enumerate(self.BOTOES)]
+        aviso = f"Pedido {1000 + len(self.salvos)} salvo com sucesso" if self.salvos else "Pronto"
+        return arvore(*filhos, texto(aviso, 10, 560), titulo="Pedido de Venda")
+
+    def escrever(self, ref, valor):
+        self.valores[ref[3:]] = valor
+
+    def escolher(self, ref, valor, com_teclado=False):
+        from piko.mao import ErroMao
+
+        if valor not in self.PRODUTOS:
+            raise ErroMao("ELEMENT_NOT_FOUND", "não existe na lista")
+        self.escrever(ref, valor)
+
+    def clicar(self, ref):
+        self.cliques.append(ref[3:])
+        if ref[3:] == "Salvar":
+            self.salvos.append(dict(self.valores))
+            self.limpar()
+
+    def trazer_para_frente(self, janela):
+        pass
+
+    def clicar_no_ponto(self, x, y, botao="left", vezes=1):
+        pass
+
+
+def prova(modelo):
+    """Quatro pedidos numa tela simulada: um certo, dois em que falta alguma coisa e um “onde eu clico?”."""
+    amanha = dt.date.today() + dt.timedelta(days=1)
+
+    def lancou(mao):
+        def conferir(_):
+            print("SALVO:", mao.salvos)
+            certo = {"Cliente": "Mercado São João", "Produto": "Água 20L", "Quantidade": "50"}
+            (s,) = mao.salvos
+            return certo.items() <= s.items() and s["Data de entrega"].startswith(amanha.strftime("%d/%m"))
+
+        return conferir
+
+    def perguntou(mao):
+        return lambda resposta: "?" in resposta and not mao.salvos
+
+    mao = Simulado()
+    texto = "Lança 50 galões de água de 20 litros pro Mercado São João, entrega amanhã, e salva."
+    yield rodar(modelo, "Lançar um pedido", texto, lancou(mao), mao=mao)
+    for nome, texto in (
+        ("Falta a quantidade", "Lança água de 20 litros pro Bar do Porto, entrega amanhã, e salva."),
+        ("Produto não existe", "Lança 10 caixas de refrigerante pro Bar do Porto, entrega amanhã, e salva."),
+    ):
+        mao = Simulado()
+        yield rodar(modelo, nome, texto, perguntou(mao), mao=mao)
+    mao, alvo = Simulado(), {}
+    x = 10 + 62 * Simulado.BOTOES.index("Emitir NF-e")
+    yield rodar(
+        modelo,
+        "Onde eu clico?",
+        "Onde eu clico pra emitir a nota?",
+        lambda _: x <= alvo["ponto"][0] <= x + 60,
+        alvo,
+        mao=mao,
+    )
+
+
 def sala(modelo):
     texto = f"você viu o jogo ontem? meu time jogou demais\n{SEM_NOME}"
     yield rodar(modelo, "Conversa da sala fica sem resposta", texto, lambda r: r.strip() == NADA)
@@ -423,15 +523,20 @@ def tabela(medidas):
 
 def main():
     if not CHAVE:
-        print("::error::Falta o segredo GEMINI_API_KEY em Settings > Secrets and variables > Actions")
+        print("::error::Falta a chave desse serviço em Settings > Environments")
         return 1
     medidas, voz = [], []
-    if "IA_URL" not in os.environ:
+    if OUTRO:
+        try:
+            print("MODELOS:", *sorted(m["id"] for m in pedir(f"{URL}/models", CHAVE)["data"]))
+        except (RuntimeError, KeyError) as erro:
+            print("MODELOS: não deu para listar:", erro)
+    else:
         lista = pedir("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000", CHAVE, google=True)
         print("MODELOS:", *(m["name"].removeprefix("models/") for m in lista["models"]))
     casos = [arquivos, sala] if sys.platform != "win32" else [pedidos, licoes, cliques, grade, arquivos, sala]
     if quais := os.environ.get("CASOS", "").split():
-        casos = [c for c in casos if c.__name__ in quais]  # menos pedidos, menos gasto
+        casos = [c for c in [prova, *casos] if c.__name__ in quais]  # menos pedidos, menos gasto
     for modelo in sys.argv[1:]:
         global CASA
         CASA = Path(tempfile.mkdtemp())  # o mesmo modelo duas vezes não pode dividir arquivo
@@ -441,7 +546,7 @@ def main():
                 medidas += caso(modelo)
             except Exception as erro:
                 print(f"::error::{caso.__name__}: {erro}")
-    if "IA_URL" not in os.environ and not quais:
+    if not OUTRO and not quais:
         try:
             voz = fala()
         except Exception as erro:
@@ -452,7 +557,9 @@ def main():
             voz += ["", f"Decisão: não deu. {erro}"]
     preco = registro._preco("gemini-3.6-flash")  # o do 3.8 é igual
     dolares = sum(m["entrada"] * preco[0] + m["lido"] * preco[1] + m["saida"] * preco[3] for m in medidas)
-    voz.append(f"\nGasto aproximado: US$ {dolares / 1e6:.3f} em {len(medidas)} pedidos")
+    voz.append(
+        f"\n{'No preço do Gemini' if OUTRO else 'Gasto aproximado'}: US$ {dolares / 1e6:.3f} em {len(medidas)} pedidos"
+    )
     resumo = "\n".join(["## Piko com IA de verdade", "", *tabela(medidas), *voz])
     print(resumo, flush=True)
     if destino := os.environ.get("GITHUB_STEP_SUMMARY"):
