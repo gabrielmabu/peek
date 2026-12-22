@@ -120,6 +120,7 @@ class Assistente(QObject):
         self.resposta = ""
         self.preparando = False
         self.atalho = ""
+        self.ultimo_uso = 0.0
         self._sim: bool | str = False
         self._decidiu = threading.Event()
         self._so_clique = False
@@ -352,7 +353,10 @@ class Assistente(QObject):
         self._parar.clear()
         try:
             f = self._ferramentas()
+            if time.monotonic() - self.ultimo_uso > 10:
+                f.vez.terminei()  # a pessoa estava conversando no Claude, não interrompendo
             texto, erro = f.usar(nome, dados)
+            self.ultimo_uso = time.monotonic()
             return texto, erro, "" if erro else f.imagem
         except ErroMao as falha:
             return explicar(falha), True, ""

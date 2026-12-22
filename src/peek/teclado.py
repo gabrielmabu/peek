@@ -85,6 +85,10 @@ if NO_WINDOWS:
     def esc_apertado() -> bool:
         return bool(_u.GetAsyncKeyState(0x1B) & 0x8000)
 
+    def _clicou() -> bool:
+        """Algum botão do mouse foi apertado desde a última vez que perguntamos?"""
+        return any([_u.GetAsyncKeyState(b) & 0x8001 for b in (1, 2, 4)])  # lista: precisa zerar os três
+
     def volume(acao: str) -> None:
         tecla = {"mudo": 0xAD, "abaixar": 0xAE, "aumentar": 0xAF}[acao]
         for _ in range(1 if acao == "mudo" else 5):
@@ -128,6 +132,9 @@ else:
     def esc_apertado() -> bool:
         return False
 
+    def _clicou() -> bool:
+        return False
+
     def volume(acao: str) -> None:
         raise OSError("volume só no Windows")
 
@@ -143,30 +150,44 @@ else:
 
 
 class Vez:
-    """De quem é a vez de mexer: mouse e teclado da pessoa sempre ganham."""
+    """De quem é a vez de mexer: a pessoa sempre ganha.
 
-    def __init__(self):
+    Se ela só passou o mouse, basta esperar ela parar. Se clicou ou digitou, a
+    tela pode ter mudado, e quem pediu a ação precisa olhar de novo.
+    """
+
+    def __init__(self, entrada=None, cursor=None, clicou=None):
+        self.entrada = entrada or _parado_ha
+        self.cursor = cursor or mouse_em
+        self.clicou = clicou or _clicou
         self.nossa = 0  # hora em que a nossa última ação terminou
+        self.onde = (-1, -1)
 
     def esperar(self, paciencia: float = 20) -> None:
-        """Espera a pessoa parar. Se ela mexeu, avisa, porque a tela pode ter mudado."""
-        mexeu = False
+        mudou = mexeu = False
         limite = time.monotonic() + paciencia
         while True:
-            ultima, agora = _parado_ha()
-            dela = ultima > self.nossa + 120
-            if not dela or agora - ultima > 900:
+            ultima, agora = self.entrada()
+            if ultima <= self.nossa + 120:
                 break
             mexeu = True
-            if time.monotonic() > limite:
+            # Entrada sem o cursor sair do lugar é teclado.
+            mudou = mudou or self.clicou() or self.cursor() == self.onde
+            if agora - ultima > (900 if mudou else 350):
                 break
-            time.sleep(0.15)
+            if time.monotonic() > limite:
+                mudou = True
+                break
+            time.sleep(0.08)
         if mexeu:
             self.terminei()
+        if mudou:
             raise PessoaNoComando
 
     def terminei(self) -> None:
-        self.nossa = _parado_ha()[1]
+        self.nossa = self.entrada()[1]
+        self.onde = self.cursor()
+        self.clicou()  # zera a marca dos nossos próprios cliques
 
 
 def digitar(texto: str, pid: int, nova_linha: str = "shift+enter") -> None:

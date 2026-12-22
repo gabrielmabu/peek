@@ -60,6 +60,17 @@ app.setQuitOnLastWindowClosed(False)
 a = Assistente(cliente=anthropic.Anthropic(api_key="teste", base_url=url))
 a.mostrar()
 f = a._ferramentas()
+original = f.usar
+
+
+def usar(nome, dados):
+    t = time.perf_counter()
+    saida = original(nome, dados)
+    print(f"  {nome} {time.perf_counter() - t:.2f}s {'ERRO ' if saida[1] else ''}{saida[0][:260]}", flush=True)
+    return saida
+
+
+f.usar = usar
 f._listar_janelas()
 ID = f._apelido(alvo["id"])
 inicio = time.perf_counter()

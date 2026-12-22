@@ -12,6 +12,7 @@ from peek.assistente.agente import Agente
 from peek.assistente.atalho import DoisEsc
 from peek.assistente.ferramentas import ESQUEMAS, Ferramentas
 from peek.assistente.rapido import interpretar
+from peek.teclado import PessoaNoComando, Vez
 from peek.visao import Foto
 
 BARRA = "Barra de endereço e de pesquisa"
@@ -259,6 +260,32 @@ def test_dois_esc():
         return saida or segurando
 
     assert [toque(t) for t in (1, 3, 3.6, 3.9, 9)] == [False, False, True, False, False]
+
+
+def test_mouse_passando_espera_e_clique_interrompe():
+    """Relógio do Windows em milissegundos, com uma pessoa de mentira."""
+    estado = {"agora": 10_000, "ultima": 0, "onde": (5, 5), "clicou": False}
+
+    def entrada():
+        estado["agora"] += 100
+        return estado["ultima"], estado["agora"]
+
+    def clicou():
+        antes, estado["clicou"] = estado["clicou"], False
+        return antes
+
+    vez = Vez(entrada, lambda: estado["onde"], clicou)
+    vez.terminei()
+    vez.esperar()  # ninguém mexeu
+    estado.update(ultima=estado["agora"] + 300, onde=(9, 9))
+    vez.esperar()  # só passou o mouse
+    estado.update(ultima=estado["agora"] + 300, onde=(20, 20), clicou=True)
+    with pytest.raises(PessoaNoComando):
+        vez.esperar()
+    vez.esperar()  # depois do aviso, segue
+    estado["ultima"] = estado["agora"] + 300  # teclado: entrada sem o cursor sair do lugar
+    with pytest.raises(PessoaNoComando):
+        vez.esperar()
 
 
 def test_ferramentas_estritas():

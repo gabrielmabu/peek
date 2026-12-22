@@ -9,7 +9,7 @@ from ..texto import normalizar
 
 # "Peek" é curto e inglês: a transcrição escreve de muitos jeitos (Piki, Pique, Pic, Hey Picky, Eipiki).
 # O padrão vale só para o começo da fala, com ou sem cumprimento grudado.
-NOME = re.compile(r"(?:oi|ei|ey|hey|hoy|ola|a)?p(?:i|ee|ea)(?:que|qui|ck|k|c)(?:i|y|ei|n)?")
+NOME = re.compile(r"(?:oi|ei|ey|hey|hoy|ola|a)?p(?:i|ee|ea)(?:que|qui|ck|k|c)(?:i|y|ei|n)?|kiki")
 PARTIDO = re.compile(r"p(?:i|e|ee)? (?:key|que|qui|ki|quei)")  # "P Key, abre o Excel"
 FIQUE = re.compile(r"[Ff]i(?:que|qui|ck)[,.!]")  # só com pausa: “Fique tranquilo” não é com ele
 COLADO = re.compile(r"([A-Z][a-z]+)([A-Z][a-z].*)")  # "PeakyAbra o WhatsApp"

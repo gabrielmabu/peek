@@ -170,7 +170,7 @@ class Ferramentas(Mesa):
         avisar: Callable[[str], None] = lambda _: None,
         parou: Callable[[], bool] = lambda: False,
     ):
-        self.mao, self.autorizar = mao, autorizar
+        self.mao, self.perguntar_a_pessoa = mao, autorizar
         self.escolher_arquivo, self.avisar, self.parou = escolher_arquivo, avisar, parou
         self.apelidos: dict[str, str] = {}  # j1 -> id do sistema
         self.telas: dict[str, Tela] = {}
@@ -326,6 +326,7 @@ class Ferramentas(Mesa):
         if j.get("minimized"):
             raise NaoDeu("a janela está minimizada. Use organizar_janela com restaurar")
         saida = self._descrever(self._ler(j["id"]), procurar)
+        self.vez.terminei()  # a IA está vendo a tela de agora
         if ajuda := receitas.dica(j["title"], self._programa(j)):
             saida["dica"] = ajuda
         return saida
@@ -501,8 +502,6 @@ class Ferramentas(Mesa):
                 self._licenca(j)
             elif not self.autorizar(f"Apertar {teclas} em {tela.titulo}?", self._resumo(j["id"], tela)):
                 raise NaoDeu("a pessoa não autorizou essas teclas")
-            else:
-                self.vez.terminei()
         self.vez.esperar()
         ids = {k["id"] for k in self.mao.janelas()}
         self.mao.teclas(teclas, j["id"])

@@ -75,9 +75,12 @@ usar("apertar_teclas", janela=j, teclas="delete")
 
 r = usar("abrir_site", endereco="https://example.com")
 conferir("perguntou antes de abrir site desconhecido", "Abrir este site?" in cartoes)
-time.sleep(4)
-abertas = usar("listar_janelas")["janelas"]
-site = next((x["id"] for x in abertas if "Example Domain" in x["titulo"]), None)
+site = None
+for _ in range(30):  # na primeira vez, o navegador demora a abrir
+    abertas = json.loads(f.usar("listar_janelas", {})[0])["janelas"]
+    if site := next((x["id"] for x in abertas if "Example Domain" in x["titulo"]), None):
+        break
+    time.sleep(1)
 conferir("abriu o site no navegador", bool(site))
 if site:
     time.sleep(1)
@@ -86,11 +89,27 @@ if site:
     usar("olhar", janela=site)
     foto("site")
 
-# Outra pessoa (outro processo) mexe no mouse: a próxima ação tem de parar e avisar.
-mexer = "import ctypes,time\nfor i in range(12):\n    ctypes.windll.user32.mouse_event(1, 5, 5, 0, 0); time.sleep(0.05)"
-subprocess.run([sys.executable, "-c", mexer], check=True)
+# Outro processo faz o papel da pessoa. Passar o mouse só espera; clicar ou digitar interrompe.
+COMECO = "import ctypes,time; u=ctypes.windll.user32\n"
+
+
+def pessoa(acao):
+    subprocess.run([sys.executable, "-c", COMECO + acao], check=True)
+
+
+usar("organizar_janela", janela=j, acao="maximizar")
+usar("ler_tela", janela=j, procurar="")
+pessoa("for i in range(12): u.mouse_event(1, 5, 5, 0, 0); time.sleep(0.05)")
+r = usar("digitar", janela=j, texto="mouse não atrapalha", enter=False)
+conferir("passar o mouse não interrompe", r.get("feito") is True)
+pessoa("u.SetCursorPos(400, 400); time.sleep(0.1); u.mouse_event(2, 0, 0, 0, 0); u.mouse_event(4, 0, 0, 0, 0)")
 r = usar("digitar", janela=j, texto="não devia aparecer", enter=False)
-conferir("parou quando a pessoa mexeu no mouse", "a pessoa está usando" in r.get("erro", ""))
+conferir("clicar interrompe", "a pessoa está usando" in r.get("erro", ""))
+pessoa("u.keybd_event(0x5A, 0, 0, 0); u.keybd_event(0x5A, 0, 2, 0)")
+r = usar("digitar", janela=j, texto="não devia aparecer", enter=False)
+conferir("digitar interrompe", "a pessoa está usando" in r.get("erro", ""))
+tela = json.dumps(usar("ler_tela", janela=j, procurar=""), ensure_ascii=False)
+conferir("nada foi escrito por cima", "não devia" not in tela and "mouse não atrapalha" in tela)
 subprocess.run(["taskkill", "/F", "/IM", "Notepad.exe"], check=False, capture_output=True)
 print("PROBLEMAS:", problemas or "nenhum")
 os._exit(bool(problemas))

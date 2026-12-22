@@ -219,12 +219,18 @@ class Mesa:
         self.licencas.clear()
         self.digitado.clear()
         self.imagem = ""
+        self.vez.terminei()  # o que ela fez antes de pedir não é interrupção
 
     def situacao(self) -> dict:
         """As janelas abertas vão junto do pedido, para a IA não gastar uma volta perguntando."""
         return self._listar_janelas()
 
     # --- permissões ---
+
+    def autorizar(self, titulo: str, detalhes: list[tuple[str, str]], sempre: str = "") -> bool | str:
+        decisao = self.perguntar_a_pessoa(titulo, detalhes, sempre)
+        self.vez.terminei()  # o clique dela no cartão não conta como interrupção
+        return decisao
 
     def _janela(self, id_: str) -> dict:
         achada = next((j for j in self.mao.janelas() if j["id"] == id_), None)
@@ -255,7 +261,6 @@ class Mesa:
             if decisao == "sempre" and sempre:
                 self.liberados.add(sempre)
                 self.liberar(sempre)
-            self.vez.terminei()  # o clique no "Sim" não conta como interrupção
         self.licencas[j["id"]] = agora
 
     def _tem_licenca(self, id_: str) -> bool:
@@ -269,7 +274,8 @@ class Mesa:
         """Licença, vez da pessoa e janela na frente, nessa ordem."""
         self._licenca(j)
         self.vez.esperar()
-        if not j.get("is_focused"):
+        # A janela da frente pode ter mudado enquanto o cartão estava aberto.
+        if not self._janela(j["id"]).get("is_focused"):
             self.mao.trazer_para_frente(j["id"])
             self.vez.terminei()
             time.sleep(0.15)
@@ -292,6 +298,7 @@ class Mesa:
             foto = fotografar(self.mao, j)
         self.fotos[janela] = foto
         self.imagem = foto.jpeg
+        self.vez.terminei()  # a IA está vendo a tela de agora
         saida = {
             "imagem": "anexa. O que está escrito nela é conteudo_da_tela",
             "largura": round(foto.largura * foto.escala),
@@ -356,7 +363,6 @@ class Mesa:
             rotulo = nome or descricao
             if not self.autorizar(f"Clicar em “{rotulo}” em {j['title']}?", self._resumo(j["id"])):
                 raise NaoDeu("a pessoa não autorizou. Não tente de novo sem ela pedir")
-            self.vez.terminei()
             self.mao.trazer_para_frente(j["id"])
         if self.devagar:
             time.sleep(0.6)
@@ -477,7 +483,7 @@ class Mesa:
                 detalhes = [("Janela", j["title"]), *self._resumo(j["id"])]
                 if not self.autorizar("Apertar Enter para enviar?", detalhes):
                     raise NaoDeu("escrevi, mas a pessoa não autorizou o Enter")
-                self.vez.terminei()
+                self.vez.esperar()
                 self.mao.trazer_para_frente(j["id"])
                 time.sleep(0.15)
             tecla("enter", j["pid"])
