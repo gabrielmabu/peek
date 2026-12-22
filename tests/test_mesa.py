@@ -523,11 +523,11 @@ def test_gemini_aponta_de_zero_a_mil():
 class MaoQueMuda(MaoDeMesa):
     """Cada clique abre outra tela, como o menu de um botão Exportar. `demora`: quantas fotos até ela aparecer."""
 
-    contorno = False
+    contorno, pisca = False, 0  # pisca: de quantas em quantas fotos muda o desenho em (300, 200). Com 1, é um vídeo
 
     def __init__(self, demora=0, **resto):
         super().__init__(**resto)
-        self.tela, self.falta, self.demora = 0, 0, demora
+        self.tela, self.falta, self.demora, self.quadro = 0, 0, demora, 0
 
     def clicar_no_ponto(self, x, y, *_):
         self.feito.append(("clicar_no_ponto", x, y))
@@ -544,6 +544,10 @@ class MaoQueMuda(MaoDeMesa):
         ImageDraw.Draw(imagem).rectangle((40 + 60 * self.tela, 40, 90 + 60 * self.tela, 70), fill="navy")
         if self.tela:  # longe do botão, o resto da tela nova
             ImageDraw.Draw(imagem).rectangle((40 * self.tela, 270, 40 * self.tela + 30, 290), fill="navy")
+        if self.pisca:
+            self.quadro += 1
+            x = 280 + 15 * (self.quadro // self.pisca % 3)
+            ImageDraw.Draw(imagem).rectangle((x, 190, x + 10, 210), fill="navy")
         if self.contorno and self.falta:  # o botão clicado se destaca na hora, e a tela nova só chega depois
             ImageDraw.Draw(imagem).rectangle((37, 37, 93, 73), outline="black", width=3)
         return Foto("w-1", 100, 50, 800, 600, 0.5, f"tela {self.tela}", (100, 50, 800, 600), imagem)
@@ -585,6 +589,55 @@ def test_a_tela_que_mudou_sozinha_segura_o_clique_e_ja_vai_junto(que_muda):
     assert f.usar("clicar_em", {**ponto, "x": 65, "y": 55})[1] and not feitos(m, "clicar_no_ponto")
     assert f.imagem == "tela 1"
     assert not f.usar("arrastar", {"janela": "j1", "x1": 300, "y1": 200, "x2": 350, "y2": 250})[1]  # ali nada mudou
+
+
+def test_num_video_o_clique_vale_quando_a_ia_insiste(que_muda):
+    """Um vídeo nunca fica igual à imagem. Recusar sempre gastaria o pedido inteiro em tentativas."""
+    m, f, _ = que_muda()
+    m.pisca = 1
+    ponto = {"janela": "j1", "x": 300, "y": 200, "descricao": "o vídeo", "tipo": "simples"}
+    f.usar("olhar", {"janela": "j1"})
+    f.nova_volta()
+    assert f.usar("clicar_em", ponto)[1]  # pode ser a página que mudou: mostra como está
+    assert f.usar("clicar_em", ponto)[1]  # no mesmo lote, ela ainda não viu a imagem nova
+    f.nova_volta()
+    assert not feitos(m, "clicar_no_ponto")
+    assert not f.usar("clicar_em", {**ponto, "x": 306})[1] and len(feitos(m, "clicar_no_ponto")) == 1
+
+
+def test_com_um_video_na_pagina_o_clique_nao_espera_ela_parar(que_muda):
+    m, f, _ = que_muda()
+    m.pisca = 1
+    f.usar("olhar", {"janela": "j1"})
+    f.nova_volta()
+    antes = m.quadro
+    ponto = {"janela": "j1", "x": 65, "y": 55, "descricao": "botão Exportar", "tipo": "simples"}  # longe do vídeo
+    assert not f.usar("clicar_em", ponto)[1] and f.imagem == "tela 1"
+    assert m.quadro - antes <= 8  # fotos
+
+
+def test_num_aviso_que_pisca_devagar_ela_insiste_um_pouco_mais(que_muda):
+    m, f, _ = que_muda()
+    m.pisca = 3  # muda uma vez a cada três fotos
+    ponto = {"janela": "j1", "x": 300, "y": 200, "descricao": "o aviso", "tipo": "simples"}
+    f.usar("olhar", {"janela": "j1"})
+    tentativas = 0
+    while not feitos(m, "clicar_no_ponto"):
+        f.nova_volta()
+        f.usar("clicar_em", ponto)
+        tentativas += 1
+        assert tentativas < 6
+
+
+def test_insistir_num_lugar_que_mudou_e_parou_nao_vale(que_muda):
+    m, f, _ = que_muda()
+    ponto = {"janela": "j1", "x": 65, "y": 55, "descricao": "botão Exportar", "tipo": "simples"}
+    f.usar("olhar", {"janela": "j1"})
+    for tela in (1, 0, 1, 0, 1, 0):  # a página muda de novo a cada vez que a IA olha
+        f.nova_volta()
+        m.tela = tela
+        assert f.usar("clicar_em", ponto)[1]
+    assert not feitos(m, "clicar_no_ponto")
 
 
 def test_sem_ver_a_imagem_nao_escolhe_ponto(que_muda):

@@ -22,7 +22,7 @@ from ..perfil import PERIGOSOS
 from ..teclado import NO_WINDOWS, Vez, bloqueada, digitar, dona, mouse_em, ponto_livre, tecla
 from ..tela import Campo, Tela
 from ..texto import contem, normalizar
-from ..visao import Foto, fotografar, mudou
+from ..visao import EM_VOLTA, Foto, fotografar, mudou
 from . import receitas
 
 GRAVAM = set(PERIGOSOS) | {
@@ -55,6 +55,7 @@ TECLAS_F = {"f2", "f3", "f5"}
 BOTOES = {"button", "menubutton", "menuitem", "link", "tab"}
 VALIDADE = 180  # segundos sem uso até a licença da janela cair
 RESPONDE, ASSENTA = 4, 10  # fotos à espera de a tela responder a um clique, e de ela parar de mudar
+SEM_RECUSA = ("", None, [], 0)
 
 
 def _numero(descricao: str) -> dict:
@@ -256,6 +257,7 @@ class Mesa:
         self.liberar = lambda programa: None
         self.fotos: dict[str, Foto] = {}
         self.vistas: dict[str, Foto] | None = None  # as que a IA já viu. None: quem chama vê cada resposta na hora
+        self.recusado = SEM_RECUSA  # (janela, imagem, pontos, quantas vezes) do clique que a tela em mudança segurou
         self.de_zero_a_mil = False  # o Gemini aponta sempre de 0 a 1000, seja qual for o tamanho da imagem
         self.enxerga = True  # há modelo que só recebe texto
         self.sem_tab: set[str] = set()  # grades em que o Tab não passa para a linha de baixo
@@ -269,7 +271,7 @@ class Mesa:
         self.licencas.clear()
         self.digitado.clear()
         self.levados.clear()
-        self.imagem = ""
+        self.imagem, self.recusado = "", SEM_RECUSA
         self.vez.terminei()  # o que ela fez antes de pedir não é interrupção
 
     def nova_volta(self) -> None:
@@ -505,15 +507,40 @@ class Mesa:
         depois. Clicar assim mesmo é acertar o que tomou o lugar do botão."""
         vista, agora = self._vista(janela), self._fotografar(janela)
         fx, fy = self._fator(vista)
-        if any(mudou(vista, agora, (x * fx, y * fy)) for x, y in pontos):
-            ja_foi = self.fotos.get(janela)
-            if ja_foi is vista or mudou(ja_foi, agora):  # senão, a imagem nova já vai na resposta da ação anterior
-                self._mostrar(janela, agora)
-            raise NaoDeu(
-                "não cliquei: a tela mudou depois da imagem em que você escolheu esse ponto. Veja a imagem nova e "
-                "escolha de novo"
-            )
-        return agora
+        pontos = [(x * fx, y * fy) for x, y in pontos]
+        if not any(mudou(vista, agora, p) for p in pontos):
+            self.recusado = SEM_RECUSA
+            return agora
+        if self._muda_sempre(janela, vista, agora, pontos):
+            return agora
+        ja_foi = self.fotos.get(janela)
+        if ja_foi is vista or mudou(ja_foi, agora):  # senão, a imagem nova já vai na resposta da ação anterior
+            self._mostrar(janela, agora)
+        raise NaoDeu(
+            "não cliquei: a tela mudou depois da imagem em que você escolheu esse ponto. Veja a imagem nova e "
+            "escolha de novo"
+        )
+
+    def _muda_sempre(self, janela: str, vista: Foto, agora: Foto, pontos: list[tuple[float, float]]) -> bool:
+        """Um vídeo nunca fica igual à imagem, e recusar sempre gastaria o pedido inteiro em tentativas.
+
+        Só vale se a IA já viu uma imagem mais nova e escolheu o mesmo lugar, e se ele continua mudando sem parar.
+        Quanto mais ela insiste, menos ele precisa se mexer: um aviso que pisca muda devagar."""
+        quem, velha, onde, vezes = self.recusado
+        perto = quem == janela and len(onde) == len(pontos)
+        for (x1, y1), (x2, y2) in zip(onde, pontos, strict=False):
+            perto = perto and abs(x1 - x2) <= EM_VOLTA[0] and abs(y1 - y2) <= EM_VOLTA[1]
+        if perto and vista is velha:
+            return False  # outra ação do mesmo lote: a imagem nova ela ainda não viu
+        vezes, mudancas = vezes if perto else 0, 0
+        for _ in range(3 if vezes else 0):
+            time.sleep(0.3)
+            antes, agora = agora, self._fotografar(janela)
+            mudancas += any(mudou(antes, agora, p) for p in pontos)
+        if mudancas and vezes + mudancas > 3:
+            return True
+        self.recusado = (janela, vista, pontos, vezes + 1)
+        return False
 
     def _ponto(self, janela: str, x: float, y: float) -> tuple[dict, float, float]:
         foto = self._vista(janela)
@@ -579,7 +606,8 @@ class Mesa:
         self._clique(j, px, py, "right" if tipo == "direito" else "left", 2 if tipo == "duplo" else 1)
         self.vez.terminei()
         fx, fy = self._fator(foto)
-        saida = self._reolhar(janela, antes, foto, None if de_escrever else (x * fx, y * fy))
+        mexia = mudou(self._vista(janela), foto)
+        saida = self._reolhar(janela, antes, foto, None if de_escrever else (x * fx, y * fy), mexia)
         if de_escrever and saida.get("aviso") == NADA_MUDOU:
             del saida["aviso"]  # o cursor entrar num campo quase não aparece
         return saida
@@ -611,15 +639,21 @@ class Mesa:
         return self._reolhar(janela, antes, foto)
 
     def _reolhar(
-        self, janela: str, antes: set[str], foto: Foto | None = None, botao: tuple[float, float] | None = None
+        self,
+        janela: str,
+        antes: set[str],
+        foto: Foto | None = None,
+        botao: tuple[float, float] | None = None,
+        mexia: bool = False,
     ) -> dict:
         """Depois de agir por imagem, espera a tela responder e parar de mudar, e já devolve a imagem nova.
 
         `foto`: como a tela estava. Uma imagem tirada cedo demais mostra a tela de antes, e a IA clica no que já não
-        está lá. `botao`: onde foi o clique. Ele se destacar não conta como resposta."""
+        está lá. `botao`: onde foi o clique. Ele se destacar não conta como resposta. `mexia`: a tela já mudava antes
+        do clique, como a que tem um vídeo. Não adianta esperar muito que ela pare."""
         ultima, respondeu, novas = foto, False, []
         try:
-            for vez in range(ASSENTA):
+            for vez in range(RESPONDE + 1 if mexia else ASSENTA):
                 time.sleep(0.3)
                 if novas := self._novas(self.mao.janelas(), antes):
                     break
