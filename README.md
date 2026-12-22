@@ -48,7 +48,8 @@ Precisa de Windows 10 ou 11 de 64 bits. Com a voz ligada, ele usa cerca de 1,3 G
 | Aplicativo do Claude | incluído no seu plano | o pedido é feito no aplicativo, e o Peek executa |
 | Modelo no próprio computador (Ollama) | grátis | precisa de um computador potente e de um modelo que use ferramentas |
 
-O Peek não entra com o login do Claude por conta própria: a Anthropic não permite isso em programas de terceiros.
+O Peek não entra com o login do Claude por conta própria: a Anthropic não permite isso em programas de terceiros. Para
+usar o seu plano, feche o aplicativo do Claude por completo, escolha essa opção no Peek e abra o Claude de novo.
 
 ## Quem manda é você
 

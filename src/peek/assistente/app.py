@@ -238,7 +238,8 @@ class Assistente(QObject):
 
     def usar_gemini(self) -> bool:
         texto = (
-            "Cole sua chave da API do Gemini (aistudio.google.com).\n\n"
+            "Cole sua chave da API do Gemini (aistudio.google.com).\n"
+            "Se ela começa com AIza, crie outra lá: o Google está encerrando esse tipo.\n\n"
             "No plano gratuito, o Google pode usar e ler o que for enviado.\n"
             "Com dados da empresa, use uma chave com cobrança ativada."
         )
@@ -305,7 +306,11 @@ class Assistente(QObject):
             self.balao.mostrar("", "Tudo certo com a chave. Toque em mim para eu ouvir.", 8)
 
     def ligar_ao_claude(self) -> bool:
-        texto = "Acrescentar o Peek ao aplicativo do Claude?\n\nDepois, feche o Claude por completo e abra."
+        texto = (
+            "Acrescentar o Peek ao aplicativo do Claude?\n\n"
+            "Antes, feche o Claude por completo: botão direito no ícone dele, perto do relógio, e Sair. "
+            "Aberto, ele pode desfazer a mudança."
+        )
         if not sim_ou_nao(texto, "Acrescentar"):
             return False
         try:
@@ -313,7 +318,7 @@ class Assistente(QObject):
         except (OSError, ValueError) as erro:
             self._falhou(f"Não consegui: {erro}")
             return False
-        self.balao.mostrar("", "Pronto. Reinicie o Claude e peça por lá.", 10)
+        self.balao.mostrar("", "Pronto. Abra o Claude e peça por lá: “usa o Peek para ver o que está aberto”.", 15)
         return True
 
     # --- a IA e as ferramentas ---

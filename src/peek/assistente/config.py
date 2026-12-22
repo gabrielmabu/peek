@@ -66,40 +66,59 @@ def guardar_chave(chave: str, conta: str = "anthropic") -> None:
     keyring.set_password(SERVICO, conta, chave.strip())
 
 
-def ligar_ao_claude(arquivo: Path | None = None) -> Path:
+def configs_do_claude() -> list[Path]:
+    """Onde o aplicativo do Claude guarda a configuração. Pode haver mais de um lugar no mesmo computador.
+
+    No Windows, o instalador de hoje só lê a pasta do próprio pacote. O antigo lia a de APPDATA.
+    """
+    pastas = []
+    if local := os.environ.get("LOCALAPPDATA"):
+        pacotes = sorted(Path(local, "Packages").glob("Claude_*"))
+        pastas += [p / "LocalCache" / "Roaming" / "Claude" for p in pacotes]
+    antiga = Path(os.environ.get("APPDATA") or Path.home() / ".config") / "Claude"
+    if antiga.exists():
+        pastas.append(antiga)
+    return [p / "claude_desktop_config.json" for p in pastas]
+
+
+def ligar_ao_claude(arquivos: list[Path] | None = None) -> list[Path]:
     """Acrescenta o Peek à configuração do Claude Desktop, sem tocar no resto e com cópia de segurança."""
-    base = Path(os.environ.get("APPDATA") or Path.home() / ".config") / "Claude"
-    arquivo = arquivo or base / "claude_desktop_config.json"
-    dados = {}
-    if arquivo.exists():
-        texto = arquivo.read_text(encoding="utf-8-sig")
-        dados = json.loads(texto) if texto.strip() else {}
-        if not isinstance(dados, dict) or not isinstance(dados.get("mcpServers", {}), dict):
-            raise ValueError("a configuração do Claude está num formato que não conheço")
-        arquivo.with_suffix(".antes-do-peek.json").write_text(texto, encoding="utf-8")
-    elif not arquivo.parent.exists():
+    arquivos = configs_do_claude() if arquivos is None else arquivos
+    if not arquivos:
         raise FileNotFoundError("não achei o aplicativo do Claude neste computador")
     if getattr(sys, "frozen", False):
         nome = "peek-terminal.exe" if sys.platform == "win32" else "peek-terminal"
         comando = {"command": str(Path(sys.executable).with_name(nome)), "args": ["conector"]}
     else:
         comando = {"command": sys.executable, "args": ["-m", "peek", "conector"]}
-    dados.setdefault("mcpServers", {})["peek"] = comando
-    arquivo.write_text(json.dumps(dados, ensure_ascii=False, indent=2), encoding="utf-8")
-    return arquivo
+    lidos = []
+    for arquivo in arquivos:  # lê todos antes de mexer em algum
+        texto = arquivo.read_text(encoding="utf-8-sig") if arquivo.exists() else ""
+        dados = json.loads(texto) if texto.strip() else {}
+        if not isinstance(dados, dict) or not isinstance(dados.get("mcpServers", {}), dict):
+            raise ValueError("a configuração do Claude está num formato que não conheço")
+        lidos.append((arquivo, texto, dados))
+    for arquivo, texto, dados in lidos:
+        arquivo.parent.mkdir(parents=True, exist_ok=True)
+        if texto:
+            arquivo.with_suffix(".antes-do-peek.json").write_text(texto, encoding="utf-8")
+        dados.setdefault("mcpServers", {})["peek"] = comando
+        arquivo.write_text(json.dumps(dados, ensure_ascii=False, indent=2), encoding="utf-8")
+    return arquivos
 
 
-def desligar_do_claude(arquivo: Path | None = None) -> bool:
+def desligar_do_claude(arquivos: list[Path] | None = None) -> bool:
     """Tira só o Peek da configuração do Claude Desktop. Usado na desinstalação."""
-    base = Path(os.environ.get("APPDATA") or Path.home() / ".config") / "Claude"
-    arquivo = arquivo or base / "claude_desktop_config.json"
-    try:
-        dados = json.loads(arquivo.read_text(encoding="utf-8-sig"))
-        del dados["mcpServers"]["peek"]
-    except (OSError, json.JSONDecodeError, KeyError, TypeError):
-        return False
-    arquivo.write_text(json.dumps(dados, ensure_ascii=False, indent=2), encoding="utf-8")
-    return True
+    tirou = False
+    for arquivo in configs_do_claude() if arquivos is None else arquivos:
+        try:
+            dados = json.loads(arquivo.read_text(encoding="utf-8-sig"))
+            del dados["mcpServers"]["peek"]
+            arquivo.write_text(json.dumps(dados, ensure_ascii=False, indent=2), encoding="utf-8")
+            tirou = True
+        except (OSError, json.JSONDecodeError, KeyError, TypeError):
+            continue
+    return tirou
 
 
 def abrir_com_o_windows(ligar: bool | None = None) -> bool:

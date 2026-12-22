@@ -222,15 +222,33 @@ def test_ligar_ao_claude_preserva_o_que_ja_existe(tmp_path):
 
     arquivo = tmp_path / "claude_desktop_config.json"
     arquivo.write_text('{"tema": 1, "mcpServers": {"outro": {"command": "x"}}}', encoding="utf-8")
-    ligar_ao_claude(arquivo)
+    ligar_ao_claude([arquivo])
     dados = json.loads(arquivo.read_text(encoding="utf-8"))
     assert dados["tema"] == 1 and set(dados["mcpServers"]) == {"outro", "peek"}
-    assert desligar_do_claude(arquivo) and not desligar_do_claude(arquivo)
+    assert desligar_do_claude([arquivo]) and not desligar_do_claude([arquivo])
     assert json.loads(arquivo.read_text(encoding="utf-8")) == {"tema": 1, "mcpServers": {"outro": {"command": "x"}}}
     arquivo.write_text("{quebrado", encoding="utf-8")
     with pytest.raises(ValueError):
-        ligar_ao_claude(arquivo)
+        ligar_ao_claude([arquivo])
     assert arquivo.read_text(encoding="utf-8") == "{quebrado"
+
+
+def test_ligar_ao_claude_acha_a_pasta_do_instalador_novo(tmp_path, monkeypatch):
+    from peek.assistente.config import desligar_do_claude, ligar_ao_claude
+
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "Local"))
+    monkeypatch.setenv("APPDATA", str(tmp_path / "Roaming"))
+    with pytest.raises(FileNotFoundError):
+        ligar_ao_claude()
+    # Instalado e nunca aberto: a pasta do pacote existe, a configuração ainda não.
+    (tmp_path / "Local" / "Packages" / "Claude_pzs8sxrjxfjjc").mkdir(parents=True)
+    (novo,) = ligar_ao_claude()
+    assert "Claude_pzs8sxrjxfjjc" in str(novo) and "peek" in json.loads(novo.read_text(encoding="utf-8"))["mcpServers"]
+    # Com os dois lugares, vale nos dois, e desinstalar limpa os dois.
+    (tmp_path / "Roaming" / "Claude").mkdir(parents=True)
+    ambos = ligar_ao_claude()
+    assert len(ambos) == 2 and desligar_do_claude()
+    assert all("peek" not in json.loads(a.read_text(encoding="utf-8"))["mcpServers"] for a in ambos)
 
 
 def test_download_da_voz_continua_de_onde_parou(tmp_path):
