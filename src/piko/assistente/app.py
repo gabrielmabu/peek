@@ -188,6 +188,7 @@ class Assistente(QObject):
         self.quadro.vidro.connect(self._vidro, Qt.ConnectionType.BlockingQueuedConnection)
         self.escrever.enviado.connect(self._enviou)
         self.escrever.fechou.connect(self._sem_caixa)
+        self.balao.some.timeout.connect(self._sem_pergunta)
         self.escrever.digitou.connect(self._digitou)
         self.balao.respondido.connect(self.decidir)
 
@@ -1074,9 +1075,12 @@ class Assistente(QObject):
             self.avatar.mudar("pensando")
             return
         self.vigia.stop()
+        if self.tour or self.balao.perguntando:  # a voz acabou de ler a pergunta: ela continua na tela
+            self.avatar.mudar("ouvindo")
+            return
         self.avatar.mudar("repouso" if self.conector or self._acordado() else "dormindo")
         self.atencao.prolongar()
-        self.balao.some.start(9000)
+        self.balao.some.start(90_000 if self.escrever.isVisible() else 9000)
 
     def _vigiar(self) -> None:
         if self.dois_esc.olhar() and not self.ensinando:  # ensinando, o Esc pode ser parte da tarefa
@@ -1114,6 +1118,11 @@ class Assistente(QObject):
         self.escrever.abrir(self.avatar, self._acordado(), exemplo, focar)
         self.balao.folga = self.escrever.height() + 6
         self.balao.acompanhar()
+
+    def _sem_pergunta(self) -> None:
+        """O balão saiu: a caixa de resposta vazia sai junto."""
+        if not self.escrever.linha.text():
+            self.escrever.hide()
 
     def _sem_caixa(self) -> None:
         self.balao.folga = 0

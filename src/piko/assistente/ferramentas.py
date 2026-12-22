@@ -859,7 +859,12 @@ class Ferramentas(Mesa, Pastas, Ensino):
         ]
         if self._real(janela) not in {j["id"] for j in abertas}:
             return {"feito": True, "janela_fechou": True, "janelas_novas": novas}
-        tela = self._ler(self._real(janela))
+        try:
+            tela = self._ler(self._real(janela))
+        except (NaoDeu, ErroMao):  # a ação já valeu. Dizer que deu erro faria a IA repetir
+            if self._real(janela) not in {j["id"] for j in self.mao.janelas()}:
+                return {"feito": True, "janela_fechou": True, "janelas_novas": novas}
+            return {"feito": True, "janelas_novas": novas, "aviso": "não consegui reler a janela. Leia antes de seguir"}
         saida = {
             "feito": True,
             "conteudo_da_tela": {"textos_novos": _caber([t[:300] for t in tela.textos if t not in antes], 3000)},

@@ -303,6 +303,20 @@ def test_pergunta_da_ia_abre_a_caixa_de_resposta(app):
     assert not app.escrever.isVisible()
 
 
+def test_pergunta_lida_em_voz_alta_continua_na_tela(app):
+    app.comecar_tour()
+    app._descansar()
+    assert app.balao.isVisible() and not app.balao.some.isActive()  # acabou de falar: a pergunta espera a resposta
+    app._acabar_tour("")
+    app.pedir("lança água pro Bar do Porto")
+    app._respondeu("Quantos galões?")
+    app._acabou()
+    app._descansar()
+    assert app.balao.some.remainingTime() > 60_000
+    app.balao.some.timeout.emit()
+    assert not app.escrever.isVisible()  # o balão saiu, e a caixa vazia sai junto
+
+
 def test_sugestao_espera_a_pessoa_parar_e_nao_insiste(app, monkeypatch):
     from piko.assistente import app as modulo
     from piko.assistente.sugestoes import BomSenso, Sugestao

@@ -7,6 +7,7 @@ valores. As travas são as mesmas de sempre: gravar, enviar e apagar abrem o car
 from __future__ import annotations
 
 import time
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import replace
 
@@ -193,6 +194,7 @@ class Ensino:
             self.mao,
             self._ler,
             lambda j: not self._nossa(j) and self._pode_olhar(j),
+            self._programa,
             lambda j: figura.da_janela(self.mao, j),
             figura.recortar,
         )
@@ -205,9 +207,12 @@ class Ensino:
         passos = [replace(p, janela=titulos[p.janela]) for p in passos]
         passos = _marcar_o_que_abre(passos)
         nome = generalizar(nome, (p.valor for p in passos if p.muda))
-        programa = next((self._programa(j) for j in olheiro.janelas.values()), "")
+        programa = Counter(p.programa for p in passos).most_common(1)[0][0]
+        passos = [replace(p, programa="" if p.programa == programa else p.programa) for p in passos]
         licao = Licao("como", (nome,), programa, passos[0].janela, tuple(passos))
         linhas = [(f"{i}.", p.descrever()) for i, p in enumerate(passos, 1)]
+        if len(linhas) > 13:  # o cartão precisa caber na tela
+            linhas = [*linhas[:12], ("", f"… e mais {len(linhas) - 12} passos")]
         if olheiro.perdidos:
             linhas.append(("Atenção", "perdi um clique. Se faltar um passo, responda Não e faça de novo, mais devagar"))
         if not self.autorizar(f"Aprendi a {nome}. Guardo assim?", linhas):
@@ -290,7 +295,7 @@ class Ensino:
             achadas = [
                 j
                 for j in self.mao.janelas()
-                if self._programa(j) == licao.programa
+                if self._programa(j) == (passo.programa or licao.programa)
                 and not j.get("minimized")
                 and mesma_janela(passo.janela, j.get("title", ""))
             ]
@@ -306,7 +311,7 @@ class Ensino:
             time.sleep(0.4)
         if vista:
             raise NaoDeu(f"não achei {passo.alvo or 'esse ponto'} em {passo.janela}")
-        raise NaoDeu(f"a janela “{passo.janela or licao.programa}” não está aberta")
+        raise NaoDeu(f"a janela “{passo.janela or passo.programa or licao.programa}” não está aberta")
 
     def _campo_do_passo(self, j: dict | None, tela: Tela, passo: Passo) -> Campo | None:
         if passo.alvo:

@@ -128,6 +128,7 @@ def sala(tmp_path, monkeypatch):
     f.vez.esperar = lambda *_: None
     f.licoes = Licoes(tmp_path / "licoes", prontas=None)
     monkeypatch.setattr("piko.assistente.ferramentas.NO_WINDOWS", False)
+    monkeypatch.setattr("piko.assistente.mesa.ponto_livre", lambda *_: True)  # as janelas daqui não existem no Windows
     rapido = SimpleNamespace(sleep=lambda s: None, monotonic=time.monotonic)
     monkeypatch.setattr("piko.assistente.ferramentas.time", rapido)
 
@@ -207,6 +208,64 @@ def test_para_onde_nao_da_e_diz_o_passo(sala):
     erp.titulo = "Contas a Pagar"
     saida, erro = f.usar("seguir_licao", dados)
     assert erro and "não está aberta" in saida and "passo 1 de 4" in saida
+
+
+def test_janela_que_fecha_enquanto_ele_rele_nao_e_erro(sala):
+    """Aconteceu com a IA de verdade: o Confirmar valeu, a janela sumiu na releitura, e ele disse que deu errado."""
+    from piko.mao import ErroMao
+
+    erp, f, _, ensinar, _ = sala
+    ensinar("dar baixa no boleto 4512", baixa)
+    f.novo_pedido("Dá baixa no boleto 9981")
+    f.tarefas_ensinadas("Dá baixa no boleto 9981")
+    arvore_de_antes, abertas = erp.arvore, erp.janelas()
+
+    def some(janela, prazo_ms=0):
+        if len(erp.salvos) == 2:
+            erp.janelas = list
+            raise ErroMao("WINDOW_NOT_FOUND", "a janela fechou")
+        return arvore_de_antes(janela, prazo_ms)
+
+    erp.arvore = some
+    erp.teclas = lambda teclas, janela, trazer=True: (erp.apertar(teclas), setattr(erp, "janelas", lambda: abertas))
+    saida, erro = f.usar(
+        "seguir_licao", {"licao": "l1", "valores": [{"campo": "Número", "valor": "9981"}], "do_passo": 1}
+    )
+    assert not erro and json.loads(saida)["feito"] and erp.salvos[-1]["Número"] == "9981", saida
+
+
+def test_tarefa_que_passa_por_dois_programas(sala):
+    """Do sistema para a planilha: cada passo sabe de que programa é."""
+    from piko.licoes import escrever, interpretar
+
+    erp, f, cartoes, ensinar, _ = sala
+    erp.outro = False
+    do_erp = erp.janelas
+
+    def janelas():
+        excel = {**do_erp()[0], "id": "w-2", "title": "Metas - Excel", "app_name": "EXCEL.EXE", "is_focused": erp.outro}
+        return [{**do_erp()[0], "is_focused": not erp.outro}, excel]
+
+    erp.janelas = janelas
+    erp.trazer_para_frente = lambda janela: setattr(erp, "outro", janela == "w-2")
+
+    def gestos(p):
+        p.clica("Localizar")
+        erp.outro = True
+        p.ver(Gesto("teclas", "w-2", teclas="f9", hora=time.monotonic()))
+        erp.apertar("f9")
+        time.sleep(0.1)
+        erp.outro = False
+        p.clica("Baixar")
+
+    licao = ensinar("atualizar as metas", gestos)
+    assert licao.programa == "erp" and [p.programa for p in licao.passos] == ["", "excel", ""]
+    assert interpretar(escrever(licao), "x").passos == licao.passos
+    erp.cliques.clear()
+    f.novo_pedido("Atualiza as metas")
+    f.tarefas_ensinadas("Atualiza as metas")
+    saida, erro = f.usar("seguir_licao", {"licao": "l1", "valores": [], "do_passo": 1})
+    assert not erro and erp.cliques == ["Localizar", "f9", "Baixar"], saida
 
 
 def test_desistir_nao_guarda_nada(sala):

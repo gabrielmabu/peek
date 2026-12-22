@@ -96,6 +96,7 @@ def test_tarefa_pelo_pedido(licoes):
     assert licoes.tarefas("Que horas são?") == []
     assert licoes.igual("Fecha o caixa").nome == "fechar o caixa"
     assert licoes.igual("Fecha o caixa de ontem") is None
+    assert licoes.igual("Fecha o caixa 2") is None  # o número é novo: quem entende o pedido é a IA
 
 
 def test_titulos_de_janela():

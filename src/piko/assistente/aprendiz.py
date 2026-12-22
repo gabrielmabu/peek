@@ -6,6 +6,7 @@ comando. Campo de senha, gerenciador de senha e banco ficam de fora, como em tod
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import queue
 import threading
@@ -52,11 +53,13 @@ class Olheiro:
         mao,
         ler: Callable[[str], Tela],
         pode: Callable[[dict], bool],
+        programa: Callable[[dict], str] = lambda j: "",
         foto: Callable[[dict], object] | None = None,
         recortar: Callable[[object, float, float], str] = lambda *_: "",
         espiar: Callable[[threading.Event, Callable[[Gesto], None]], None] = espiar,
     ):
-        self.mao, self.ler, self.pode, self.foto, self.recortar, self.espiar = mao, ler, pode, foto, recortar, espiar
+        self.mao, self.ler, self.pode, self.programa = mao, ler, pode, programa
+        self.foto, self.recortar, self.espiar = foto, recortar, espiar
         self.contar: Callable[[list[Passo]], None] = lambda passos: None
         self.passos: list[Passo] = []
         self.fila: queue.Queue[Gesto] = queue.Queue()
@@ -73,7 +76,12 @@ class Olheiro:
         self.fios: list[threading.Thread] = []
 
     def comecar(self) -> None:
-        self._reler()
+        if not self._reler():  # quem está na frente é a caixinha do Piko: começa pela janela de trás dela
+            with contextlib.suppress(Exception):
+                abertas = [j for j in self.mao.janelas() if j.get("title") and not j.get("minimized") and self.pode(j)]
+                if abertas:
+                    self._conhecer(abertas[0]["id"])
+                    self.frente = abertas[0]["id"] if abertas[0]["id"] in self.vistas else ""
         for alvo, args in ((self.espiar, (self.parar, self.fila.put)), (self._olhar, ())):
             fio = threading.Thread(target=alvo, args=args, daemon=True, name="olheiro")
             fio.start()
@@ -166,7 +174,7 @@ class Olheiro:
             self.perdidos += 1
             return
         self._juntar_campos(self.frente)
-        self._somar(Passo("clicar", nome, self.janelas[self.frente].get("title", "")))
+        self._somar(self.frente, Passo("clicar", nome, self.janelas[self.frente].get("title", "")))
         self._assentar(self.frente)
 
     def _teclas(self, g: Gesto) -> None:
@@ -175,9 +183,9 @@ class Olheiro:
         self._juntar_campos(g.janela)
         tela, titulo = self.vistas[g.janela], self.janelas[g.janela].get("title", "")
         if g.teclas == "enter" and tela.foco and tela.foco[0] in ("button", "menuitem", "link") and tela.foco[1]:
-            self._somar(Passo("clicar", tela.foco[1], titulo))  # Enter num botão é um clique nele
+            self._somar(g.janela, Passo("clicar", tela.foco[1], titulo))  # Enter num botão é um clique nele
         else:
-            self._somar(Passo("teclas", g.teclas, titulo))
+            self._somar(g.janela, Passo("teclas", g.teclas, titulo))
         self._assentar(g.janela)
 
     def _clique(self, g: Gesto) -> None:
@@ -198,7 +206,7 @@ class Olheiro:
         if duplo and antes and (antes.acao, antes.alvo, antes.janela) == ("clicar", nome, titulo):
             self.passos[-1] = replace(antes, duplo=True)
         else:
-            self._somar(passo)
+            self._somar(g.janela, passo)
         self._assentar(g.janela)
 
     def _lugar(self, j: dict, g: Gesto) -> Lugar:
@@ -228,7 +236,7 @@ class Olheiro:
                 continue
             j = self.janelas[id_]
             lugar = None if c.rotulo or not c.caixa else Lugar.de(c.caixa.x + 8, c.caixa.meio, j["bounds"])
-            self._somar(Passo("escrever", c.rotulo, j.get("title", ""), valor, lugar=lugar))
+            self._somar(id_, Passo("escrever", c.rotulo, j.get("title", ""), valor, lugar=lugar))
         self.base[id_] = _valores(tela)
 
     def _assentar(self, id_: str, clicado: str = "") -> None:
@@ -244,8 +252,9 @@ class Olheiro:
             if antes is not None:
                 self.base[id_][clicado] = antes
 
-    def _somar(self, passo: Passo) -> None:
+    def _somar(self, id_: str, passo: Passo) -> None:
         """Voltar a um campo antes do próximo clique só corrige o valor."""
+        passo = replace(passo, programa=self.programa(self.janelas[id_]))
         if passo.acao == "escrever":
             for i in range(len(self.passos) - 1, -1, -1):
                 p = self.passos[i]

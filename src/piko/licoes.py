@@ -20,7 +20,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from .perfil import pasta_de_dados
-from .texto import normalizar
+from .texto import normalizar, numeros
 
 ACOES = ("clicar", "escrever", "teclas")
 CANTOS = ("cima-esquerda", "cima-direita", "baixo-esquerda", "baixo-direita")
@@ -70,6 +70,7 @@ class Passo:
     duplo: bool = False
     abre: bool = False  # ao ensinar, este clique só abriu a tela onde a pessoa preencheu: não precisa de cartão
     lugar: Lugar | None = None
+    programa: str = ""  # vazio: o da lição
 
     def descrever(self) -> str:
         if self.acao == "clicar":
@@ -178,6 +179,8 @@ def escrever(licao: Licao, com_exemplos: bool = True) -> str:
             linhas.append(f"{nome} = {_aspas(valor)}")
     for p in licao.passos:
         linhas += ["", "[[passos]]", f"janela = {_aspas(p.janela)}", f"{p.acao} = {_aspas(p.alvo)}"]
+        if p.programa:
+            linhas.append(f"programa = {_aspas(p.programa)}")
         if p.acao == "escrever":
             if com_exemplos or not p.muda:
                 linhas.append(f"valor = {_aspas(p.valor)}")
@@ -219,6 +222,7 @@ def _passo(dados: dict, onde: str) -> Passo:
         muda=dados.get("muda") is True,
         duplo=dados.get("duplo") is True,
         abre=dados.get("abre") is True,
+        programa=_texto(dados, "programa", onde),
         lugar=lugar,
     )
 
@@ -348,9 +352,9 @@ class Licoes:
 
     def igual(self, pedido: str) -> Licao | None:
         """A tarefa que a pessoa pediu com as mesmas palavras. Essa nem precisa da IA, se nada muda nela."""
-        dito = radicais(pedido)
+        dito, quais = radicais(pedido), numeros(pedido)
         for x in self.lista:
-            if x.tipo == "como" and dito and any(radicais(q) == dito for q in x.quando):
+            if x.tipo == "como" and dito and any(radicais(q) == dito and quais <= numeros(q) for q in x.quando):
                 return x
         return None
 

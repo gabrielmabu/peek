@@ -203,6 +203,17 @@ if NO_WINDOWS:
     COMANDOS = {0x70 + i: f"f{i + 1}" for i in range(12)} | {0x0D: "enter", 0x1B: "esc", 0x2D: "insert", 0x2E: "delete"}
     LETRAS = {codigo: chr(codigo).lower() for codigo in (*range(0x30, 0x3A), *range(0x41, 0x5B))}
 
+    # Barra de tarefas, área de trabalho e Alt+Tab: trocar de janela não é passo. Quem repete acha a janela pelo título.
+    DO_WINDOWS = {
+        "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Progman", "WorkerW", "MultitaskingViewFrame",
+        "XamlExplorerHostIslandWindow", "TaskListThumbnailWnd", "Windows.UI.Core.CoreWindow",
+    }  # fmt: skip
+
+    def _do_windows(janela) -> bool:
+        classe = ctypes.create_unicode_buffer(256)
+        _u.GetClassNameW(janela, classe, 256)
+        return classe.value in DO_WINDOWS
+
     class _Foco(ctypes.Structure):
         _fields_ = [
             ("tamanho", wintypes.DWORD),
@@ -290,11 +301,11 @@ if NO_WINDOWS:
                     ponto = wintypes.POINT()
                     _u.GetCursorPos(ctypes.byref(ponto))
                     raiz = _u.GetAncestor(_u.WindowFromPoint(ponto) or frente, 2)
-                    if raiz and _dono(raiz) != os.getpid():
+                    if raiz and _dono(raiz) != os.getpid() and not _do_windows(raiz):
                         nome, papel = leitor.nome(ponto.x, ponto.y)
                         ao_ver(Gesto("clique", f"w-{raiz}", ponto.x, ponto.y, nome, papel, hora=time.monotonic()))
                     continue
-                if not frente or _dono(frente) == os.getpid():
+                if not frente or _dono(frente) == os.getpid() or _do_windows(frente):
                     continue
                 ctrl, alt, shift = segura(0x11), segura(0x12), segura(0x10)
                 antes_da_tecla = "ctrl+" * ctrl + "alt+" * alt + "shift+" * shift
