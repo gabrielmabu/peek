@@ -7,6 +7,7 @@ está com o foco. Aqui a janela é conferida antes de cada pedaço de texto.
 
 from __future__ import annotations
 
+import contextlib
 import re
 import subprocess
 import sys
@@ -77,9 +78,23 @@ if NO_WINDOWS:
         _u.GetLastInputInfo(ctypes.byref(dados))
         return dados.hora, _k.GetTickCount() & 0xFFFFFFFF
 
+    _u.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+    _u.SetThreadDpiAwarenessContext.restype = ctypes.c_void_p
+
+    @contextlib.contextmanager
+    def _pixels_reais():
+        """Com a tela em 125% ou 150%, o Windows só fala em pixels de verdade com quem pede."""
+        antes = _u.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))  # por monitor, versão 2
+        try:
+            yield
+        finally:
+            if antes:
+                _u.SetThreadDpiAwarenessContext(antes)
+
     def mouse_em() -> tuple[int, int]:
         ponto = wintypes.POINT()
-        _u.GetPhysicalCursorPos(ctypes.byref(ponto))
+        with _pixels_reais():
+            _u.GetCursorPos(ctypes.byref(ponto))
         return ponto.x, ponto.y
 
     _u.WindowFromPoint.argtypes = [wintypes.POINT]
@@ -90,7 +105,8 @@ if NO_WINDOWS:
     def ponto_livre(x: float, y: float) -> bool:
         """O clique nesse ponto cairia na janela em uso, ou num menu dela?"""
         dona = lambda janela: _u.GetAncestor(janela, 3)  # noqa: E731 - GA_ROOTOWNER
-        embaixo = _u.WindowFromPoint(wintypes.POINT(round(x), round(y)))
+        with _pixels_reais():
+            embaixo = _u.WindowFromPoint(wintypes.POINT(round(x), round(y)))
         return bool(embaixo) and dona(embaixo) == dona(_u.GetForegroundWindow())
 
     def esc_apertado() -> bool:
@@ -128,7 +144,9 @@ if NO_WINDOWS:
 else:
 
     def _x(*args: str) -> str:
-        return subprocess.run(["xdotool", *args], capture_output=True, text=True, check=False).stdout.strip()
+        with contextlib.suppress(FileNotFoundError):
+            return subprocess.run(["xdotool", *args], capture_output=True, text=True, check=False).stdout.strip()
+        return ""
 
     def janela_da_frente() -> int:
         return int(_x("getactivewindow", "getwindowpid") or 0)

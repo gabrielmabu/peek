@@ -67,9 +67,10 @@ foto("bloco")
 usar("organizar_janela", janela=j, acao="metade_esquerda")
 b = limites(j)
 print("  metade esquerda:", b)
-conferir("ficou na metade esquerda", b["x"] <= 10 and 400 < b["width"] < 700)
+tela_toda = f.mao.monitores()[0]["bounds"]["width"]
+conferir("ficou na metade esquerda", b["x"] <= 10 and abs(b["width"] - tela_toda / 2) < 30)
 usar("organizar_janela", janela=j, acao="maximizar")
-conferir("maximizou", limites(j)["width"] >= 1000)
+conferir("maximizou", limites(j)["width"] >= tela_toda - 10)
 usar("apertar_teclas", janela=j, teclas="ctrl+a")
 usar("apertar_teclas", janela=j, teclas="delete")
 
