@@ -268,16 +268,12 @@ class Ensino:
             if self.parou():
                 raise NaoDeu(f"parei antes do passo {i + 1} de {total}, a pedido da pessoa")
             passo, feitos = passos[i], 1
-            if passo.acao == "completar":
-                seguinte = f"Depois siga com do_passo {i + 2}" if i + 1 < total else "É o último passo"
-                return {
-                    **saida,
-                    "passos_feitos": i,
-                    "de": total,
-                    "agora_e_com_voce": f"{_o_que_falta(passo)}. {seguinte}",
-                }
             self.avisar(f"Passo {i + 1} de {total}: {passo.descrever()}")
             try:
+                if passo.acao == "completar":
+                    falta = _o_que_falta(passo, self._por_o_cursor(licao, passo))
+                    seguinte = f"Depois siga com do_passo {i + 2}" if i + 1 < total else "É o último passo"
+                    return {**saida, "passos_feitos": i, "de": total, "agora_e_com_voce": f"{falta}. {seguinte}"}
                 if passo.acao == "escrever":
                     juntos = []
                     for p in passos[i:]:
@@ -322,6 +318,21 @@ class Ensino:
         if vista:
             raise NaoDeu(f"não achei {passo.alvo or 'esse ponto'} em {passo.janela}")
         raise NaoDeu(f"a janela “{passo.janela or passo.programa or licao.programa}” não está aberta")
+
+    def _por_o_cursor(self, licao: Licao, passo: Passo) -> str | None:
+        """Nos itens, clica na célula em que a pessoa começou e diz o nome dela. None se não der para ter certeza."""
+        if passo.alvo != ITENS or not passo.lugar:
+            return None
+        j, tela = self._janela_do_passo(licao, passo, lambda t: True)
+        x, y = passo.lugar.na_tela(j["bounds"])
+        if not tela.numa_tabela(x, y):
+            return None  # a janela mudou de tamanho, ou a tabela não se identifica: a IA procura pela imagem
+        self._preparar(j)
+        self.quadro.pulso(x, y)
+        self._clique(j, x, y)
+        self.vez.terminei()
+        foco = self._ler(j["id"]).foco
+        return foco[1] if foco else ""
 
     def _campo_do_passo(self, j: dict | None, tela: Tela, passo: Passo) -> Campo | None:
         if passo.alvo:
@@ -397,8 +408,11 @@ class Ensino:
         return valor
 
 
-def _o_que_falta(passo: Passo) -> str:
+def _o_que_falta(passo: Passo, cursor: str | None) -> str:
     """O que a IA faz num passo que muda a cada vez e não cabe num campo com nome."""
+    if cursor is not None:
+        onde = f", “{cursor}”" if cursor else ""
+        return f"o cursor já está na célula em que a pessoa começou{onde}: escreva os itens com digitar_tabela"
     if passo.alvo == NA_TABELA:
         exemplo = f". Ao ensinar, a pessoa clicou em “{passo.valor}”" if passo.valor else ""
         return f"escolha na tabela o que a pessoa pediu{exemplo}"

@@ -278,31 +278,30 @@ if NO_WINDOWS:
                 return "", ""
 
     class _Pouso:
-        """O que havia embaixo do mouse antes do clique. Um toque no touchpad é tão rápido que o menu some antes de dar
+        """O que há embaixo do mouse assim que ele para. Um toque no touchpad é tão rápido que o menu some antes de dar
         para perguntar."""
 
         def __init__(self, leitor: _Leitor):
             self.leitor, self.ponto, self.desde = leitor, (-1, -1), 0.0
             self.raiz, self.resposta = 0, None
 
-        def olhar(self, ponto: tuple[int, int], agora: float) -> bool:
-            """O mouse saiu do lugar?"""
+        def olhar(self, ponto: tuple[int, int], agora: float) -> None:
             if ponto != self.ponto:
                 self.ponto, self.desde, self.resposta = ponto, agora, None
-                return True
-            if not self.resposta and agora - self.desde > 0.04:
+            elif not self.resposta and agora - self.desde > 0.04:
                 self.raiz = _u.GetAncestor(_u.WindowFromPoint(wintypes.POINT(*ponto)), 2) or 0
                 if self.raiz and _dono(self.raiz) != os.getpid():
                     self.resposta = self.leitor.perguntar(*ponto)
-            return False
 
         def achado(self, ponto: tuple[int, int], agora: float) -> tuple[int, str, str] | None:
             """(janela, nome, papel). Depois de dois segundos a tela pode ser outra, e vale perguntar de novo."""
-            if ponto != self.ponto or not self.resposta or not self.resposta.done() or agora - self.desde > 2:
+            if ponto != self.ponto or not self.resposta or agora - self.desde > 2:
                 return None
-            if self.resposta.exception() or not self.resposta.result()[1]:
+            try:
+                nome, papel = self.resposta.result(0.4)
+            except Exception:  # o programa não respondeu a tempo
                 return None
-            return (self.raiz, *self.resposta.result())
+            return (self.raiz, nome, papel) if papel else None
 
     def _campo_com_foco() -> tuple[tuple[int, int, int] | None, tuple | None]:
         """(controle em que o teclado escreve, com o ponto no meio dele; onde o traço de escrever está piscando)."""
@@ -334,24 +333,29 @@ if NO_WINDOWS:
         pouso, entrada = _Pouso(leitor), _parado_ha()[0]
         livre = tecla_em = escreveu = avisado = 0.0
         esquerdo = 2 if _u.GetSystemMetrics(23) else 1  # botões trocados, para canhoto
+        lugar = mouse_em()
         for tecla in (esquerdo, *COMANDOS):
             apertou(tecla)
         with _pixels_reais():
             while not parar.wait(0.008):
                 frente, hora, ponto = _u.GetForegroundWindow(), time.monotonic(), wintypes.POINT()
                 _u.GetCursorPos(ctypes.byref(ponto))
-                onde = ponto.x, ponto.y
+                onde, ultima = (ponto.x, ponto.y), _parado_ha()[0]
+                mexeu, entrada = ultima != entrada and onde == lugar, ultima  # sem o mouse andar: tecla, botão ou roda
+                lugar = onde
                 if apertou(esquerdo):
                     if escreveu > avisado:  # o que ela escreveu veio antes deste clique
                         avisado = hora
                         ao_ver(Gesto("digitou", f"w-{frente}", hora=escreveu))
-                    livre, antes = hora + 0.12, pouso.achado(onde, hora)
+                    antes = pouso.achado(onde, hora)
                     raiz = antes[0] if antes else _u.GetAncestor(_u.WindowFromPoint(ponto) or frente, 2)
                     if raiz and (pid := _dono(raiz)) != os.getpid() and not _do_windows(raiz):
                         nome, papel = antes[1:] if antes else leitor.nome(*onde)
                         ao_ver(Gesto("clique", f"w-{raiz}", *onde, nome, papel, hora=hora, pid=pid))
+                    livre, tecla_em, entrada = time.monotonic() + 0.12, 0.0, _parado_ha()[0]
                     continue
-                andou = pouso.olhar(onde, hora) if pousar else False
+                if pousar:
+                    pouso.olhar(onde, hora)
                 if not frente or _dono(frente) == os.getpid() or _do_windows(frente):
                     continue
                 ctrl, alt, shift = segura(0x11), segura(0x12), segura(0x10)
@@ -365,14 +369,13 @@ if NO_WINDOWS:
                 if agora and agora != foco:
                     ao_ver(Gesto("foco", f"w-{frente}", agora[1], agora[2], hora=hora))
                 foco = agora
-                ultima = _parado_ha()[0]
                 if achadas or any([_u.GetAsyncKeyState(t) & 0x8001 for t in ANDAM]) or any(map(segura, (1, 2, 4))):
                     livre, tecla_em = hora + 0.12, 0.0  # soltar a tecla também conta como entrada
-                elif ultima != entrada and not andou and hora > livre:
+                elif mexeu and hora > livre:
                     tecla_em = hora
                 if novo and novo != traco and hora - tecla_em < 0.3:
                     escreveu = hora
-                entrada, traco = ultima, novo
+                traco = novo
                 if escreveu > avisado and (hora - escreveu > 0.06 or hora - avisado > 0.5):
                     avisado = hora
                     ao_ver(Gesto("digitou", f"w-{frente}", hora=hora))

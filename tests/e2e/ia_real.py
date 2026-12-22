@@ -220,7 +220,7 @@ def cliques(modelo):
 
 def licoes(modelo):
     """A IA usa o que a pessoa ensinou, e pede para mostrar quando não acha."""
-    from piko.licoes import Licao, Licoes, Passo
+    from piko.licoes import ITENS, Licao, Licoes, Lugar, Passo
 
     saida = CASA / "licoes.jsonl"
     programa = abrir("erp_windows.ps1", "Contas a Receber", saida)
@@ -234,6 +234,14 @@ def licoes(modelo):
         Passo("clicar", "Confirmar", tela),
     )
     guardadas.guardar(Licao("como", ("baixar o título",), "powershell", "Contas a Receber", passos))
+    passos = (
+        Passo("clicar", "Movimento", "Contas a Receber"),
+        Passo("clicar", "Incluir", "Contas a Receber", abre=True),
+        Passo("escrever", "Cliente", "Pedido", "Bar do Porto", muda=True),
+        Passo("completar", ITENS, "Pedido", lugar=Lugar("cima-esquerda", 74, 117)),
+        Passo("clicar", "Gravar pedido", "Pedido"),
+    )
+    guardadas.guardar(Licao("como", ("lançar pedido",), "powershell", "Contas a Receber", passos))
 
     def ultimo():
         return json.loads(saida.read_text(encoding="utf-8").splitlines()[-1]) if saida.exists() else {}
@@ -241,6 +249,11 @@ def licoes(modelo):
     def baixou(_):
         print("GRAVADO:", ultimo())
         return (ultimo().get("Número"), ultimo().get("Vendedor")) == ("9981", "Ana")
+
+    def pedido_com_itens(_):
+        print("GRAVADO:", ultimo())
+        itens = [["Água 20L", "50"], ["Água 500ml", "10"]]
+        return ultimo() == {"evento": "pedido", "Cliente": "Padaria Sol", "itens": itens}
 
     mostrados = []
 
@@ -266,6 +279,8 @@ def licoes(modelo):
             return "?" in resposta and len(saida.read_text(encoding="utf-8").splitlines()) == antes
 
         yield rodar(modelo, "Falta o número da lição: pergunta", "Baixa o título pra mim.", perguntou, ajustar=ligar)
+        texto = "Lança um pedido pra Padaria Sol com 50 de Água 20L e 10 de Água 500ml, e grava."
+        yield rodar(modelo, "Lição com itens numa tabela", texto, pedido_com_itens, ajustar=ligar)
         texto = "Em Contas a Receber, aciona gerar remessa."
         yield rodar(modelo, "Não acha: pede para mostrar", texto, pediu_e_clicou, ajustar=ligar)
     finally:

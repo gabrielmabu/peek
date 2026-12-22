@@ -109,7 +109,7 @@ def clicar(x, y, toque=False):
     u = ctypes.windll.user32
     with teclado._pixels_reais():
         u.SetCursorPos(round(x), round(y))
-        time.sleep(0.15)
+        time.sleep(0.25)
         u.mouse_event(2, 0, 0, 0, 0)
         if not toque:
             time.sleep(0.08)
@@ -246,13 +246,8 @@ def pessoa():
         saida, erro = f.usar("seguir_licao", dados)
         conferir("parou para a IA escrever os itens", not erro and "do_passo 5" in saida, saida)
         aberta = janela("Pedido", 10)
-        apelido, (cx, cy) = f._apelido(aberta["id"]), primeira_celula(aberta, f._ler(aberta["id"]))
-        f.pode_ver = lambda: True
-        print("  ", f.usar("olhar", {"janela": apelido})[0][:160], flush=True)
-        imagem = f.fotos[apelido]
-        x, y = (cx - imagem.x) * imagem.escala, (cy - imagem.y) * imagem.escala
-        ponto = {"janela": apelido, "x": x, "y": y, "descricao": "primeira célula", "tipo": "simples"}
-        print("  ", f.usar("clicar_em", ponto)[0][:160], flush=True)
+        conferir("com o cursor na primeira célula", "o cursor já está" in saida and " 0”" in saida, saida)
+        apelido = f._apelido(aberta["id"])
         tabela = {"janela": apelido, "linhas": [["Água 20L", "50"]], "fim_da_linha": "tab"}
         print("  ", f.usar("digitar_tabela", tabela)[0][:200], flush=True)
         saida, erro = f.usar("seguir_licao", {**dados, "do_passo": 5})
@@ -321,7 +316,8 @@ def pessoa():
         na_janela(a.balao.hide)
         na_janela(a.escrever.hide)
         mao.trazer_para_frente(janela("Contas a Receber")["id"])
-        a.observador.senso.feitas["sei:baixar o titulo"] = time.monotonic()  # aqui interessa a repetição
+        for chave in ("sei:baixar o titulo", "sei:lancar pedido"):  # aqui interessa a repetição
+            a.observador.senso.feitas[chave] = time.monotonic()
         for _ in range(3):
             tela = f._ler(janela("Contas a Receber")["id"])
             clicar(*meio(tela, "Movimento"))

@@ -227,8 +227,8 @@ class Olheiro:
         j, alvo = self.janelas[g.janela], controle_em(tela, g.x, g.y)
         na_lista, self.em_lista = self.em_lista, False
         if g.papel in ("cell", "listitem") or not isinstance(alvo, Botao) and tela.numa_tabela(g.x, g.y):
-            if not na_lista:  # o que se escolhe numa lista aberta aparece no campo dela
-                self._entrou_na_tabela(g.janela, g.nome)
+            if not na_lista or g.papel != "listitem":  # o que se escolhe numa lista aberta aparece no campo dela
+                self._entrou_na_tabela(g.janela, g.nome, Lugar.de(g.x, g.y, j["bounds"]))
             self._assentar(g.janela)
             return
         self.na_tabela, self.em_lista = "", isinstance(alvo, Campo) and alvo.tipo == "lista"
@@ -248,11 +248,11 @@ class Olheiro:
             self._somar(g.janela, passo)
         self._assentar(g.janela)
 
-    def _entrou_na_tabela(self, id_: str, celula: str = "") -> None:
+    def _entrou_na_tabela(self, id_: str, celula: str = "", lugar: Lugar | None = None) -> None:
         """De uma tabela não se guarda cada célula: vira um passo só, até ela sair dali."""
         titulo, ultimo = self.janelas[id_].get("title", ""), self.passos[-1] if self.passos else None
         if self.na_tabela != id_ or not ultimo or (ultimo.acao, ultimo.janela) != ("completar", titulo):
-            self._somar(id_, Passo("completar", NA_TABELA, titulo, " ".join(celula.split())[:80]))
+            self._somar(id_, Passo("completar", NA_TABELA, titulo, " ".join(celula.split())[:80], lugar=lugar))
         self.na_tabela = id_
 
     def _lugar(self, j: dict, g: Gesto) -> Lugar:
