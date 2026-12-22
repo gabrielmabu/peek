@@ -87,6 +87,53 @@ def pedir_confianca(perfil: Perfil) -> None:
 # --- comandos ------------------------------------------------------------------
 
 
+def _cofre() -> str:
+    import keyring
+
+    keyring.set_password("peek-teste", "teste", "abc")
+    lido = keyring.get_password("peek-teste", "teste")
+    keyring.delete_password("peek-teste", "teste")
+    if lido != "abc":
+        raise OSError("o cofre não devolveu o que foi guardado")
+    return type(keyring.get_keyring()).__name__
+
+
+def _voz() -> str:
+    import sherpa_onnx
+    import sounddevice
+
+    from .assistente import modelos
+
+    falta = "vozes por baixar" if modelos.faltam() else "vozes prontas"
+    return f"sherpa-onnx {sherpa_onnx.__version__}, {len(sounddevice.query_devices())} aparelhos de som, {falta}"
+
+
+def _eco() -> str:
+    from .assistente.som import Eco
+
+    if not Eco().ativo:
+        raise ImportError("livekit")
+    return "cancelamento de eco"
+
+
+def _planilhas() -> str:
+    import openpyxl
+
+    if sys.platform == "win32":
+        import pythoncom  # noqa: F401
+        import win32com.client.dynamic  # noqa: F401
+    return f"openpyxl {openpyxl.__version__}"
+
+
+def _ia() -> str:
+    import anthropic
+
+    return f"anthropic {anthropic.__version__}"
+
+
+PARTES = {"Cofre de chaves": _cofre, "Voz": _voz, "Eco": _eco, "Excel": _planilhas, "Claude": _ia}
+
+
 def cmd_diagnostico(_) -> int:
     print(f"Peek {__version__}, Python {sys.version.split()[0]}, {sys.platform}")
     mao = Mao()
@@ -100,6 +147,11 @@ def cmd_diagnostico(_) -> int:
         print(f"IA: {escolher().nome}")
     except ErroCerebro as erro:
         print(f"IA: {erro}")
+    for nome, conferir in PARTES.items():
+        try:
+            print(f"{nome}: ok ({conferir()})")
+        except Exception as erro:  # o diagnóstico existe para contar o que falta
+            print(f"{nome}: FALTA ({type(erro).__name__}: {erro})")
     print(f"Seus perfis ficam em {pasta_de_dados() / 'perfis'}")
     print("Janelas abertas:")
     for j in mao.janelas():

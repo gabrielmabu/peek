@@ -54,7 +54,8 @@ O Peek não entra com o login do Claude por conta própria: a Anthropic não per
 
 - O cartão de autorização é decidido pelo código, não pela IA. Ela não tem como aprovar a si mesma, e nada escrito
   numa tela ou num e-mail muda essa regra.
-- Na primeira vez em cada programa, ele pede licença para usar o mouse e o teclado. Você pode responder "sempre".
+- Em cada programa, ele pede licença para usar o mouse e o teclado. Responda "sempre" para não perguntar de novo.
+- O que ele leu numa janela não vai para um site sem você ver: um cartão mostra o texto, de onde sai e para onde vai.
 - Apagar, pagar e usar o terminal só aceitam clique. Para enviar por voz, diga "pode enviar": um "sim" solto, que
   pode ser de outra conversa, não basta.
 - Se você clicar ou digitar no meio, ele para e olha a tela de novo.
@@ -66,7 +67,7 @@ O Peek não entra com o login do Claude por conta própria: a Anthropic não per
 | Fica aqui | Vai para a IA que você escolheu |
 | --- | --- |
 | O som do microfone, que vira texto no próprio computador e não é gravado | O texto do pedido |
-| O que for dito sem chamar o Peek pelo nome | O texto da janela em uso e os títulos das janelas abertas |
+| O que for dito sem chamar o Peek pelo nome | O texto das janelas que ele ler para atender, e os títulos das abertas |
 | A chave, no cofre do Windows | Uma imagem da janela, só se você autorizar |
 
 Numa empresa, combine antes com a TI e avise quem trabalha perto do microfone.

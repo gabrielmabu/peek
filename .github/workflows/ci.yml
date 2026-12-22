@@ -109,7 +109,9 @@ jobs:
         run: |
           Start-Process .\Peek-instalador.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
           $casa = "$env:LOCALAPPDATA\Programs\Peek"
-          & "$casa\peek-terminal.exe" diagnostico; if ($LASTEXITCODE) { exit 1 }
+          $partes = & "$casa\peek-terminal.exe" diagnostico; if ($LASTEXITCODE) { exit 1 }
+          $partes | Out-Host
+          if ($partes -match 'FALTA') { Write-Error "Falta uma parte no programa montado"; exit 1 }
           pip install -q mcp
           $env:PEEK_CONECTOR = "$casa\peek-terminal.exe conector".Replace('\', '/')
           $env:PEEK_RELATORIOS = "$env:RUNNER_TEMP\relatorios"

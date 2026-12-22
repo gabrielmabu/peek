@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import datetime as dt
+import re
 import time
 import webbrowser
 from pathlib import PureWindowsPath
@@ -183,8 +184,16 @@ def esquemas(objeto, texto) -> list[dict]:
     ]
 
 
+BUSCADORES = ("google.com", "google.com.br", "youtube.com")
+PEDIU_PARA_LEMBRAR = re.compile(r"\b(lembr|anot|guard|memoriz|grav)")
+
+
 class Coberto(NaoDeu):
     pass
+
+
+def _em_texto(linhas: list) -> str:
+    return "\n".join("  ".join(str(v) for v in linha) for linha in linhas)
 
 
 class SemQuadro:
@@ -217,11 +226,14 @@ class Mesa:
         self.fotos: dict[str, Foto] = {}
         self.imagem = ""  # JPEG em base64 para anexar à próxima resposta
         self.digitado: dict[str, str] = {}
+        self.lidos: dict[str, set[str]] = {}  # de onde -> textos que a IA viu ali
+        self.levados: set[tuple[str, str]] = set()  # (de, para) que a pessoa já autorizou neste pedido
 
     def novo_pedido(self, texto: str) -> None:
         self.pedido = texto
         self.licencas.clear()
         self.digitado.clear()
+        self.levados.clear()
         self.imagem = ""
         self.vez.terminei()  # o que ela fez antes de pedir não é interrupção
 
@@ -267,8 +279,38 @@ class Mesa:
                 self.liberar(sempre)
         self.licencas[j["id"]] = agora
 
-    def _tem_licenca(self, id_: str) -> bool:
-        return time.monotonic() - self.licencas.get(id_, -VALIDADE) <= VALIDADE
+    # --- dados não mudam de lugar escondidos ---
+
+    @staticmethod
+    def _lugar(j: dict, tela: Tela) -> str:
+        """Num navegador, o lugar é o site. Fora dele, o programa."""
+        if tela.pagina:
+            return urlsplit(f"//{tela.endereco.split('://')[-1]}").hostname or "site"
+        return j.get("title", "")
+
+    def _anotar_leitura(self, lugar: str, textos) -> None:
+        guardados = self.lidos.setdefault(lugar, set())
+        for t in textos:
+            limpo = normalizar(str(t))
+            if len(guardados) < 3000 and (len(limpo) >= 10 or sum(c.isdigit() for c in limpo) >= 5):
+                guardados.add(limpo)
+
+    def _conferir_destino(self, j: dict, tela: Tela, texto: str) -> None:
+        """O que foi lido num programa ou site só vai para outro site com a pessoa vendo.
+
+        Protege de uma página que convença a IA a copiar para ela o que está em outra janela.
+        """
+        if not tela.pagina:
+            return
+        para, limpo, pedido = self._lugar(j, tela), normalizar(texto), normalizar(self.pedido)
+        for de, trechos in self.lidos.items():
+            if de == para or (de, para) in self.levados:
+                continue
+            if any(t in limpo and t not in pedido for t in trechos):
+                detalhes = [("De", de), ("Para", para), ("Texto", texto)]
+                if not self.autorizar("Levar estes dados para o site?", detalhes):
+                    raise NaoDeu("a pessoa não autorizou levar dados de uma janela para esse site")
+                self.levados.add((de, para))
 
     @staticmethod
     def _grava(nome: str) -> bool:
@@ -473,6 +515,7 @@ class Mesa:
         if tela.foco_na_barra:
             # A barra de endereço é porta de saída: só abrir_site navega, porque confere o destino.
             raise NaoDeu("o cursor está na barra de endereço. Para abrir um site, use abrir_site")
+        self._conferir_destino(j, tela, texto)
         if programa in TERMINAIS:
             detalhes = [("Janela", j["title"]), ("Texto", texto)]
             if not self.autorizar("Digitar este comando no terminal?", detalhes):
@@ -502,6 +545,7 @@ class Mesa:
         tela = self._ler(j["id"])
         if tela.foco_secreto:
             raise NaoDeu("o cursor está num campo de senha")
+        self._conferir_destino(j, tela, _em_texto(linhas))
         total = len(linhas)
         for n, linha in enumerate(linhas, 1):
             self.avisar(f"Linha {n} de {total}")
@@ -523,6 +567,7 @@ class Mesa:
         self._conferir_tabela(linhas)
         j = self._preparar(self._janela(self._real(janela)))
         tela = self._ler(j["id"])
+        self._conferir_destino(j, tela, _em_texto(linhas))
         limpo = [[" ".join(str(v).split()) for v in linha] for linha in linhas]
         self.mao.copiar_texto("\r\n".join("\t".join(linha) for linha in limpo))
         self.mao.trazer_para_frente(j["id"])
@@ -585,8 +630,11 @@ class Mesa:
             raise NaoDeu("isso não é um endereço de site")
         conhecido = any(host == s or host.endswith(f".{s}") for s in receitas.CONHECIDOS)
         citado = normalizar(host.split(".")[0]) in normalizar(self.pedido).replace(" ", "")
-        # Endereço comprido pode levar dado embora. Só passa sem perguntar em site conhecido.
-        if not conhecido and not (citado and len(partes.query) + len(partes.path) < 80):
+        curto = len(partes.query) + len(partes.path) < 80
+        busca = host in BUSCADORES and partes.path in ("/search", "/results") and len(partes.query) < 300
+        # Endereço comprido pode levar dado embora, até num site conhecido: um formulário do Google aceita
+        # resposta pelo próprio endereço. Só passa sem perguntar o que é curto ou é uma busca.
+        if not busca and not (curto and (conhecido or citado)):
             if not self.autorizar("Abrir este site?", [("Endereço", partes.geturl())]):
                 raise NaoDeu("a pessoa não autorizou abrir o site")
         return self._no_navegador(partes.geturl())
@@ -653,6 +701,10 @@ class Mesa:
         nota = " ".join(nota.split())[:200]
         if any(contem(p, nota) for p in ("senha", "password", "token", "cvv", "cartao de credito")):
             raise NaoDeu("não guardo senha nem dado de cartão")
+        # Uma página não pode plantar uma regra que valeria para sempre.
+        if not PEDIU_PARA_LEMBRAR.search(normalizar(self.pedido)):
+            if not self.autorizar("Guardar esta anotação?", [("Anotação", nota)]):
+                raise NaoDeu("a pessoa não quis guardar")
         self.guardar_nota(nota)
         self.avisar(f"Anotei: {nota}")
         return {"guardado": True}

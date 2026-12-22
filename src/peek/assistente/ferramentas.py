@@ -332,6 +332,8 @@ class Ferramentas(Mesa):
             raise NaoDeu("a janela está minimizada. Use organizar_janela com restaurar")
         saida = self._descrever(self._ler(j["id"]), procurar)
         self.vez.terminei()  # a IA está vendo a tela de agora
+        tela = self.telas[janela]
+        self._anotar_leitura(self._lugar(j, tela), (*tela.textos, *tela.celulas, *(c.valor for c in tela.campos)))
         if ajuda := receitas.dica(j["title"], self._programa(j)):
             saida["dica"] = ajuda
         return saida
@@ -363,6 +365,7 @@ class Ferramentas(Mesa):
         if itens and itens[0].campo.caixa:
             c = itens[0].campo.caixa
             self.quadro.pulso(c.x + c.largura / 2, c.meio)
+        self._conferir_destino(self._janela(tela.janela), tela, "\n".join(i.valor for i in itens))
         if tela.pagina:
             # Site só percebe a mudança quando alguém digita. Escrever direto mostraria o texto sem valer.
             erros = self._na_mao(tela, [i for i in itens if not iguais(i.valor, i.campo.valor, i.tipo)])
@@ -550,7 +553,9 @@ class Ferramentas(Mesa):
     # --- Excel aberto ---
 
     def _excel_ler(self, intervalo: str) -> dict:
-        return {"conteudo_da_tela": self.excel().ler(intervalo)}
+        lido = self.excel().ler(intervalo)
+        self._anotar_leitura(f"Excel, {lido['pasta_de_trabalho']}", (v for linha in lido["valores"] for v in linha))
+        return {"conteudo_da_tela": lido}
 
     def _excel_escrever(self, celula: str, linhas: list) -> dict:
         if not linhas or not any(linhas):
@@ -580,6 +585,7 @@ class Ferramentas(Mesa):
         id_ = f"p{len(self.planilhas) + 1}"
         self.planilhas[id_] = planilha
         exemplos = [{k: str(v)[:80] for k, v in linha.items() if v is not None} for linha in planilha.linhas[:3]]
+        self._anotar_leitura(f"Planilha {Path(arquivo).name}", (v for linha in exemplos for v in linha.values()))
         return {
             "planilha": id_,
             "arquivo": Path(arquivo).name,
