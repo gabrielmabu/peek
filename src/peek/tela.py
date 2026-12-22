@@ -63,6 +63,7 @@ class Campo:
     travado: bool = False
     caixa: Caixa | None = None
     grupo: str = ""
+    rico: bool = False  # editor de site (WhatsApp, Gmail): só aceita teclado
 
 
 @dataclass(frozen=True)
@@ -70,6 +71,8 @@ class Botao:
     rotulo: str
     ref: str
     travado: bool = False
+    caixa: Caixa | None = None
+    papel: str = "button"
 
 
 @dataclass(frozen=True)
@@ -82,6 +85,10 @@ class Tela:
     textos: tuple[str, ...] = ()
     secretos: int = 0
     escondida: bool = False
+    foco: tuple[str, str] | None = None  # (papel, nome) do controle que recebe o teclado
+    foco_secreto: bool = False
+    rolaveis: tuple[str, ...] = ()  # áreas que rolam, da maior para a menor
+    celulas: tuple[str, ...] = ()  # conteúdo das tabelas, só para leitura
 
     @property
     def assinatura(self) -> str:
@@ -124,6 +131,10 @@ def _descendentes(no: dict):
         yield from _descendentes(filho)
 
 
+def _escolhida(no: dict) -> bool:
+    return no.get("role") in ITENS_DE_LISTA and "selected" in (no.get("states") or [])
+
+
 def limpar_rotulo(nome: str) -> str:
     """'&Cliente: *' vira 'Cliente'. O & é a tecla de atalho dos programas antigos."""
     return " ".join((nome or "").replace("&&", "\0").replace("&", "").replace("\0", "&").split()).strip(" :*")
@@ -139,14 +150,25 @@ def ler(dados: dict, rotulos: list[str] | None = None) -> Tela:
     textos: list[tuple[str, Caixa | None]] = []
     secretos = 0
     vistos = fora = 0
+    foco: tuple[str, str] | None = None
+    foco_secreto = False
+    rolaveis: list[tuple[float, str]] = []
+    celulas: list[str] = []
 
     def visitar(no: dict, grupo: str) -> None:
-        nonlocal secretos, vistos, fora
+        nonlocal secretos, vistos, fora, foco, foco_secreto
         papel = no.get("role", "")
         estados = set(no.get("states") or [])
         nome, valor = no.get("name") or "", no.get("value") or ""
         if "hidden" in estados:
             return
+        if "focused" in estados:
+            foco = (papel, limpar_rotulo(nome))
+            foco_secreto = "secure" in estados or any(contem(s, nome) for s in SECRETOS)
+        if papel == "scrollarea" and no.get("ref_id") and (area := _caixa(no)):
+            rolaveis.append((area.largura * area.altura, no["ref_id"]))
+        if papel == "cell" and (valor or nome):
+            celulas.append(valor or nome)
         tipo = TIPOS.get(papel)
         if tipo:
             vistos += 1
@@ -156,16 +178,15 @@ def ler(dados: dict, rotulos: list[str] | None = None) -> Tela:
             if tipo == "lista":
                 opcoes = tuple(
                     dict.fromkeys(
-                        d["name"]
-                        for d in _descendentes(no)
-                        if d.get("role") in ITENS_DE_LISTA and d.get("name")
+                        d["name"] for d in _descendentes(no) if d.get("role") in ITENS_DE_LISTA and d.get("name")
                     )
                 )
+                if not valor.strip(" \ufffc"):  # o navegador no Linux não diz o valor, só marca a opção
+                    marcadas = [d["name"] for d in _descendentes(no) if d.get("name") and _escolhida(d)]
+                    valor = marcadas[0] if len(marcadas) == 1 else ""
             elif papel == "incrementor":
                 # O campo numérico com setinhas costuma guardar a caixa de texto dentro dele.
-                dentro = next(
-                    (d for d in _descendentes(no) if d.get("role") == "textfield" and d.get("ref_id")), None
-                )
+                dentro = next((d for d in _descendentes(no) if d.get("role") == "textfield" and d.get("ref_id")), None)
                 if dentro:
                     ref, valor = dentro["ref_id"], dentro.get("value") or valor
             if "secure" in estados or any(contem(s, nome) for s in SECRETOS):
@@ -174,12 +195,10 @@ def ler(dados: dict, rotulos: list[str] | None = None) -> Tela:
             if ref:
                 # Sem nome próprio, a lista mostra o item escolhido no lugar do nome.
                 proprio = "" if tipo == "lista" and nome and nome == valor else nome
-                brutos.append(
-                    _Bruto(no, tipo, limpar_rotulo(proprio), valor, ref, opcoes, _caixa(no), grupo, estados)
-                )
+                brutos.append(_Bruto(no, tipo, limpar_rotulo(proprio), valor, ref, opcoes, _caixa(no), grupo, estados))
             return
         if papel in ("button", "menubutton", "menuitem", "tab", "link") and no.get("ref_id") and nome:
-            botoes.append(Botao(limpar_rotulo(nome), no["ref_id"], "disabled" in estados))
+            botoes.append(Botao(limpar_rotulo(nome), no["ref_id"], "disabled" in estados, _caixa(no), papel))
         elif papel in ("statictext", "heading", "text", "label") and (nome or valor):
             textos.append((nome or valor, _caixa(no)))
         dentro_de = limpar_rotulo(nome) if papel == "group" and nome else grupo
@@ -214,14 +233,14 @@ def ler(dados: dict, rotulos: list[str] | None = None) -> Tela:
                 travado=bool(b.estados & {"disabled", "readonly"}),
                 caixa=b.caixa,
                 grupo=b.grupo,
+                rico=b.tipo == "texto" and b.no.get("subrole") == "textbox",
             )
         )
     if rotulos:
         if len(rotulos) != len(campos):
             raise TelaMudou(f"o mapa salvo tem {len(rotulos)} campos e a tela tem {len(campos)}")
         campos = [
-            replace(c, rotulo=nome, origem="mapa") if nome else c
-            for c, nome in zip(campos, rotulos, strict=True)
+            replace(c, rotulo=nome, origem="mapa") if nome else c for c, nome in zip(campos, rotulos, strict=True)
         ]
 
     janela = dados.get("window") or {}
@@ -234,6 +253,10 @@ def ler(dados: dict, rotulos: list[str] | None = None) -> Tela:
         textos=tuple(t for t, _ in textos),
         secretos=secretos,
         escondida=vistos > 0 and fora == vistos,
+        foco=foco,
+        foco_secreto=foco_secreto,
+        rolaveis=tuple(r for _, r in sorted(rolaveis, reverse=True)),
+        celulas=tuple(celulas),
     )
 
 

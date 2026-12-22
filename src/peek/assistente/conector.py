@@ -41,13 +41,15 @@ def responder(metodo: str, dados: dict, usar) -> dict:
     if metodo == "tools/list":
         return {
             "tools": [
-                {"name": e["name"], "description": e["description"], "inputSchema": e["input_schema"]}
-                for e in ESQUEMAS
+                {"name": e["name"], "description": e["description"], "inputSchema": e["input_schema"]} for e in ESQUEMAS
             ]
         }
     if metodo == "tools/call":
-        texto, erro = usar(dados.get("name", ""), dados.get("arguments") or {})
-        return {"content": [{"type": "text", "text": texto}], "isError": erro}
+        texto, erro, imagem = usar(dados.get("name", ""), dados.get("arguments") or {})
+        conteudo = [{"type": "text", "text": texto}]
+        if imagem:
+            conteudo.append({"type": "image", "data": imagem, "mimeType": "image/jpeg"})
+        return {"content": conteudo, "isError": erro}
     raise NaoExiste(metodo)
 
 
@@ -83,7 +85,7 @@ def rodar() -> int:
     assistente = Assistente(conector=True)
     assistente.mostrar()
 
-    def usar(nome: str, dados: dict) -> tuple[str, bool]:
+    def usar(nome: str, dados: dict) -> tuple[str, bool, str]:
         assistente.passo.emit(nome)
         try:
             return assistente.usar_ferramenta(nome, dados)

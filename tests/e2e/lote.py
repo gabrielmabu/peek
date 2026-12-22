@@ -60,9 +60,7 @@ def rodar(responder):
     t = time.perf_counter()
     r = lancar(mao, perfil, planilha, ligacoes, tela, diario, "pedidos.csv", responder, lambda _: None)
     segundos = time.perf_counter() - t
-    print(
-        f"salvas={r.salvas} puladas={r.puladas} problema={r.com_problema} parou={r.parou!r} {segundos:.1f}s"
-    )
+    print(f"salvas={r.salvas} puladas={r.puladas} problema={r.com_problema} parou={r.parou!r} {segundos:.1f}s")
     return r
 
 

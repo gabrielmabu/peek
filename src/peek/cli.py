@@ -213,11 +213,7 @@ def cmd_mapear(args) -> int:
 def mostrar_plano(plano: Plano) -> None:
     linhas = []
     for item in plano.itens:
-        antes = (
-            f"(antes: {item.campo.valor})"
-            if item.campo.valor and item.campo.tipo in ("texto", "lista")
-            else ""
-        )
+        antes = f"(antes: {item.campo.valor})" if item.campo.valor and item.campo.tipo in ("texto", "lista") else ""
         linhas.append(
             (item.campo.rotulo, item.valor, " ".join(filter(None, (antes, item.aviso and f"! {item.aviso}"))))
         )
@@ -267,9 +263,7 @@ def cmd_fazer(args) -> int:
         return 0
     estado, detalhe = salvar(mao, depois, plano.itens, perfil)
     print(
-        {"salvo": "Salvo", "recusado": "O programa recusou", "incerto": "Não tenho certeza se salvou"}[
-            estado
-        ],
+        {"salvo": "Salvo", "recusado": "O programa recusou", "incerto": "Não tenho certeza se salvou"}[estado],
         end="",
     )
     print(f": {detalhe}")
@@ -309,8 +303,7 @@ def cmd_planilha(args) -> int:
         args.de_novo,
     )
     print(
-        f"{resumo.salvas} salvas, {resumo.puladas} puladas, {resumo.com_problema} com problema, "
-        f"em {_segundos(inicio)}"
+        f"{resumo.salvas} salvas, {resumo.puladas} puladas, {resumo.com_problema} com problema, em {_segundos(inicio)}"
     )
     if resumo.parou:
         print(f"Parei na {resumo.parou}")
@@ -338,9 +331,7 @@ def cmd_conector(_) -> int:
 
 
 def montar_argumentos() -> argparse.ArgumentParser:
-    raiz = argparse.ArgumentParser(
-        prog="peek", description="Preenche telas do Windows a partir de um pedido."
-    )
+    raiz = argparse.ArgumentParser(prog="peek", description="Preenche telas do Windows a partir de um pedido.")
     raiz.add_argument("--versao", action="version", version=__version__)
     comandos = raiz.add_subparsers(dest="comando")
 
@@ -386,9 +377,7 @@ def montar_argumentos() -> argparse.ArgumentParser:
     c.add_argument("perfil")
     c.add_argument("arquivo", help=".xlsx ou .csv, com títulos na primeira linha")
     c.add_argument("--aba", default="")
-    c.add_argument(
-        "--continuar", action="store_true", help="segue para a próxima quando uma linha é recusada"
-    )
+    c.add_argument("--continuar", action="store_true", help="segue para a próxima quando uma linha é recusada")
     c.add_argument("--de-novo", action="store_true", help="lança também o que o diário diz que já foi salvo")
     c.set_defaults(funcao=cmd_planilha)
     return raiz

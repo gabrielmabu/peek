@@ -114,7 +114,12 @@ def _celula(valor, converter: bool):
 
 
 def criar(
-    titulo: str, colunas: list[str], linhas: list[list], total: bool = False, converter: bool = False
+    titulo: str,
+    colunas: list[str],
+    linhas: list[list],
+    total: bool = False,
+    converter: bool = False,
+    grafico: str = "nenhum",
 ) -> Path:
     """Escreve um .xlsx novo, formatado. Nunca grava por cima de outro."""
     try:
@@ -161,6 +166,9 @@ def criar(
             c.font, c.number_format = Font(bold=True), folha.cell(2, x).number_format
             folha.cell(ultima + 1, 1, "Total").font = Font(bold=True)
 
+    if grafico != "nenhum":
+        _desenhar_grafico(folha, titulo, colunas, prontas, grafico)
+
     base = re.sub(r'[<>:"/\\|?*\x00-\x1f]', " ", titulo).strip(" .")[:80] or "Relatório"
     destino, vez = pasta_de_relatorios() / f"{base}.xlsx", 2
     while destino.exists():
@@ -168,6 +176,32 @@ def criar(
         vez += 1
     livro.save(destino)
     return destino
+
+
+def _desenhar_grafico(folha, titulo: str, colunas: list[str], linhas: list[list], tipo: str) -> None:
+    from openpyxl.chart import BarChart, LineChart, PieChart, Reference
+    from openpyxl.utils import get_column_letter
+
+    def so_numeros(x: int) -> bool:
+        valores = [v[x] for v in linhas if v[x] is not None]
+        return bool(valores) and all(isinstance(v, int | float) and not isinstance(v, bool) for v in valores)
+
+    numericas = [x for x in range(1, len(colunas)) if so_numeros(x)]
+    if not numericas:
+        raise PlanilhaInvalida("para o gráfico, a primeira coluna é o nome e precisa haver uma coluna só de números")
+    desenho = {"colunas": BarChart, "barras": BarChart, "linhas": LineChart, "pizza": PieChart}[tipo]()
+    if tipo in ("colunas", "barras"):
+        desenho.type = "col" if tipo == "colunas" else "bar"
+    ultima = min(len(linhas), 8 if tipo == "pizza" else 40) + 1
+    # Quantidade e valor em reais no mesmo eixo esconderiam um dos dois: fica a primeira.
+    escolhida = numericas[0] + 1
+    desenho.add_data(Reference(folha, min_col=escolhida, min_row=1, max_row=ultima), titles_from_data=True)
+    desenho.set_categories(Reference(folha, min_col=1, min_row=2, max_row=ultima))
+    desenho.title, desenho.width, desenho.height = titulo, 20, 11
+    if tipo != "pizza":
+        desenho.legend = None
+        desenho.x_axis.delete = desenho.y_axis.delete = False
+    folha.add_chart(desenho, f"{get_column_letter(len(colunas) + 2)}2")
 
 
 def abrir_arquivo(caminho: Path) -> bool:

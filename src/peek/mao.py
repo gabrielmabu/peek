@@ -134,6 +134,13 @@ class Mao:
             prazo=prazo_ms / 1000 + 10,
         )  # fmt: skip
 
+    def foto_do_monitor(self, numero: int, destino: str) -> dict:
+        return self.chamar("screenshot", destino, "--screen", str(numero))
+
+    def monitores(self) -> list[dict]:
+        dados = self.chamar("list-displays")
+        return dados if isinstance(dados, list) else dados.get("displays", [])
+
     def foto(self, janela_id: str, destino: str) -> dict:
         return self.chamar("screenshot", destino, "--window-id", janela_id)
 
@@ -165,12 +172,14 @@ class Mao:
         self.teclas("home", janela_id, trazer=False)
         self.teclas("shift+end", janela_id, trazer=False)
         if valor:
-            self.chamar(
-                "--headed", "type", ref, "--stdin", entrada=valor, prazo=self.prazo + len(valor) * 0.05
-            )
+            self.chamar("--headed", "type", ref, "--stdin", entrada=valor, prazo=self.prazo + len(valor) * 0.05)
         else:
             self.teclas("delete", janela_id, trazer=False)
         self.teclas("tab", janela_id, trazer=False)
+
+    def focar(self, ref: str, janela_id: str) -> dict:
+        self.trazer_para_frente(janela_id)
+        return self.chamar("--headed", "focus", ref)
 
     def escolher(self, ref: str, opcao: str, com_teclado: bool = False) -> dict:
         return self.chamar(*(["--headed"] if com_teclado else []), "select", "--", ref, opcao)
@@ -189,3 +198,34 @@ class Mao:
 
     def trazer_para_frente(self, janela_id: str) -> dict:
         return self.chamar("--headed", "focus-window", "--window-id", janela_id)
+
+    # --- mouse, janelas e área de transferência ---
+
+    def clicar_no_ponto(self, x: float, y: float, botao: str = "left", vezes: int = 1) -> dict:
+        ponto = f"--xy={round(x)},{round(y)}"
+        return self.chamar("--headed", "mouse-click", ponto, "--button", botao, "--count", str(vezes))
+
+    def arrastar(self, de: tuple[float, float], ate: tuple[float, float]) -> dict:
+        a, b = (f"{round(p[0])},{round(p[1])}" for p in (de, ate))
+        return self.chamar("--headed", "drag", f"--from-xy={a}", f"--to-xy={b}", "--duration", "350")
+
+    def rolar(self, x: float, y: float, linhas: int) -> dict:
+        """Positivo sobe, negativo desce."""
+        return self.chamar("--headed", "mouse-wheel", f"--x={round(x)}", f"--y={round(y)}", f"--dy={linhas}")
+
+    def rolar_area(self, ref: str, direcao: str, quanto: int) -> dict:
+        return self.chamar("scroll", ref, "--direction", direcao, "--amount", str(quanto))
+
+    def copiar_texto(self, texto: str) -> dict:
+        return self.chamar("--headed", "clipboard-set", "--stdin", entrada=texto)
+
+    def janela(self, acao: str, janela_id: str) -> dict:
+        """maximize, minimize ou restore."""
+        return self.chamar(*(["--headed"] if acao == "restore" else []), acao, "--window-id", janela_id)
+
+    def por_em(self, janela_id: str, x: int, y: int, largura: int, altura: int) -> None:
+        self.chamar("move-window", "--window-id", janela_id, f"--x={x}", f"--y={y}")
+        self.chamar("resize-window", "--window-id", janela_id, "--width", str(largura), "--height", str(altura))
+
+    def fechar(self, janela_id: str, programa: str) -> dict:
+        return self.chamar("close-app", "--app", programa, "--window-id", janela_id)

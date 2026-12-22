@@ -123,9 +123,7 @@ def _janelas_do_programa(mao: Mao, perfil: Perfil, pid: int | None) -> list[dict
     if pid is not None:
         donos.add(pid)
     if not donos & {j["pid"] for j in abertas} and executavel:
-        donos |= {
-            j["pid"] for j in abertas if normalizar(PureWindowsPath(j.get("app_name", "")).stem) == executavel
-        }
+        donos |= {j["pid"] for j in abertas if normalizar(PureWindowsPath(j.get("app_name", "")).stem) == executavel}
     return sorted((j for j in abertas if j["pid"] in donos), key=lambda j: not j.get("is_focused"))
 
 
@@ -294,6 +292,4 @@ def _com(procurado: str, textos) -> str:
 def _esvaziou(mao: Mao, tela: Tela, itens: list[Item], perfil: Perfil) -> bool:
     agora = {c.id: c for c in ler_janela(mao, tela.janela, perfil).campos}
     digitados = [i for i in itens if i.valor and i.campo.tipo == "texto"]
-    return bool(digitados) and all(
-        i.campo.id in agora and not agora[i.campo.id].valor.strip() for i in digitados
-    )
+    return bool(digitados) and all(i.campo.id in agora and not agora[i.campo.id].valor.strip() for i in digitados)

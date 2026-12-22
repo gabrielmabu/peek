@@ -12,7 +12,7 @@ import math
 import sys
 import time
 
-from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QEasingCurve, QPoint, QPointF, QPropertyAnimation, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QCursor, QGuiApplication, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QFrame,
@@ -67,9 +67,7 @@ def desenhar(p: QPainter, estado: str, t: float, nivel: float, olhar=(0.0, 0.0))
     piscando = t > 0 and (t % 3.7) < 0.13
     if estado == "pensando":
         olhar = (9, -11)
-    respiro = {"dormindo": math.sin(t * 1.3) * 0.025, "falando": nivel * 0.03}.get(
-        estado, math.sin(t * 2) * 0.012
-    )
+    respiro = {"dormindo": math.sin(t * 1.3) * 0.025, "falando": nivel * 0.03}.get(estado, math.sin(t * 2) * 0.012)
     inclina = {"pensando": 5, "ouvindo": math.sin(t * 1.5) * 3}.get(estado, 0)
 
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -115,9 +113,7 @@ def desenhar(p: QPainter, estado: str, t: float, nivel: float, olhar=(0.0, 0.0))
             p.setPen(traco)
             pensa = estado == "pensando"
             p.drawPath(
-                _arco((112, 161), (121, 159.5), (130, 158))
-                if pensa
-                else _arco((107, 156), (120, 169), (133, 156))
+                _arco((112, 161), (121, 159.5), (130, 158)) if pensa else _arco((107, 156), (120, 169), (133, 156))
             )
     p.restore()
 
@@ -146,6 +142,20 @@ def _flutuar(janela: QWidget, com_foco: bool = False) -> None:
     janela.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
 
 
+class Retrato(QWidget):
+    """O mascote parado, para usar dentro de outra janela."""
+
+    def __init__(self, lado: int, estado: str = "ouvindo"):
+        super().__init__()
+        self.estado = estado
+        self.setFixedSize(lado, lado)
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.scale(self.width() / 240, self.height() / 240)
+        desenhar(p, self.estado, 0, 0.3)
+
+
 class Avatar(QWidget):
     tocado = Signal()
     menu = Signal(QPoint)
@@ -162,6 +172,13 @@ class Avatar(QWidget):
         self.inicio = time.monotonic()
         self.pego: QPoint | None = None
         self.arrastou = False
+        self.casa: QPoint | None = None
+        self.voo = QPropertyAnimation(self, b"pos", self)
+        self.voo.setEasingCurve(QEasingCurve.Type.InOutCubic)
+        self.voo.setDuration(520)
+        self.voo.valueChanged.connect(lambda _: self.mudou_de_lugar.emit())
+        self.volta = QTimer(self, singleShot=True)
+        self.volta.timeout.connect(self.voltar)
         self.relogio = QTimer(self)
         self.relogio.timeout.connect(self._animar)
         self.relogio.start(33)
@@ -173,6 +190,29 @@ class Avatar(QWidget):
     def mudar(self, estado: str) -> None:
         self.estado = estado
         self.relogio.setInterval(66 if estado in ("dormindo", "repouso") else 33)
+
+    def voar(self, alvo: QPointF, segundos: float) -> None:
+        """Pousa perto do ponto, sem cobrir, e volta para casa sozinho."""
+        tela = (QGuiApplication.screenAt(alvo.toPoint()) or QGuiApplication.primaryScreen()).availableGeometry()
+        if self.casa is None:
+            self.casa = self.pos()
+        x = alvo.x() - self.width() - 14
+        if x < tela.left():
+            x = alvo.x() + 24
+        y = max(tela.top(), min(alvo.y() + 4, tela.bottom() - self.height()))
+        self._ir(QPoint(round(x), round(y)))
+        self.volta.start(int(segundos * 1000))
+
+    def voltar(self) -> None:
+        if self.casa is not None and self.pego is None:
+            self._ir(self.casa)
+            self.casa = None
+
+    def _ir(self, destino: QPoint) -> None:
+        self.voo.stop()
+        self.voo.setStartValue(self.pos())
+        self.voo.setEndValue(destino)
+        self.voo.start()
 
     def ouvir_nivel(self, nivel: float) -> None:
         self.alvo = nivel
@@ -210,6 +250,9 @@ class Avatar(QWidget):
         if (destino - self.pos()).manhattanLength() > 6:
             self.arrastou = True
         if self.arrastou:
+            self.voo.stop()
+            self.volta.stop()
+            self.casa = None  # onde a pessoa largar é a nova casa
             self.move(destino)
             self.mudou_de_lugar.emit()
 
@@ -337,7 +380,8 @@ class Balao(QWidget):
         tela = (QGuiApplication.screenAt(a.center()) or QGuiApplication.primaryScreen()).availableGeometry()
         x = max(tela.left() + 8, min(a.center().x() - self.width() // 2, tela.right() - self.width() - 8))
         y = a.top() - self.height() - 6
-        if y < tela.top() + 8:
+        # Quando o mascote está apontando algo, o balão desce para não cobrir o que ele mostra.
+        if y < tela.top() + 8 or getattr(self.avatar, "casa", None) is not None:
             y = min(a.bottom() + 6, tela.bottom() - self.height())
         self.move(x, y)
 

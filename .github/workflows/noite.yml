@@ -1,0 +1,49 @@
+name: Testes da noite
+on:
+  push:
+    branches: [noite]
+permissions:
+  contents: read
+jobs:
+  janelas:
+    runs-on: windows-latest
+    env: { PYTHONUTF8: "1", PYTHONUNBUFFERED: "1" }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.13" }
+      - run: pip install -e ".[assistente,dev]"
+      - run: npm install -g agent-desktop@1.4.1
+      - shell: pwsh
+        run: |
+          $env:FOTOS = "$env:RUNNER_TEMP\fotos"; mkdir $env:FOTOS | Out-Null
+          $env:PEEK_PASTA = "$env:RUNNER_TEMP\peek"; mkdir $env:PEEK_PASTA | Out-Null
+          $falhou = @()
+          pytest -q; if ($LASTEXITCODE) { $falhou += 'pytest' }
+          Write-Output "=== GRADE"
+          $env:SAIDA = "$env:RUNNER_TEMP\grade.json"
+          python tests/e2e/grade.py; if ($LASTEXITCODE) { $falhou += 'grade' }
+          Write-Output "=== MASCOTE"
+          $env:SAIDA = "$env:RUNNER_TEMP\mascote.jsonl"
+          python tests/e2e/mascote_windows.py; if ($LASTEXITCODE) { $falhou += 'mascote' }
+          Write-Output "=== CHROME"
+          python tests/e2e/navegador.py "C:\Program Files\Google\Chrome\Application\chrome.exe"; if ($LASTEXITCODE) { $falhou += 'chrome' }
+          if (Test-Path "$env:FOTOS\navegador.jpg") { Move-Item "$env:FOTOS\navegador.jpg" "$env:FOTOS\chrome.jpg" }
+          Write-Output "=== EDGE"
+          python tests/e2e/navegador.py "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"; if ($LASTEXITCODE) { $falhou += 'edge' }
+          Write-Output "=== FOTOS"
+          python -c "import base64,pathlib,os; [print(f'@@{p.name}@@{i:05d}@@{t[i:i+3000]}') for p in sorted(pathlib.Path(os.environ['FOTOS']).glob('*.jpg')) for t in [base64.b64encode(p.read_bytes()).decode()] for i in range(0,len(t),3000)]"
+          Write-Output "FALHOU: $falhou"
+          if ($falhou) { exit 1 }
+  voz:
+    runs-on: windows-latest
+    env: { PYTHONUTF8: "1", PYTHONUNBUFFERED: "1" }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.13" }
+      - run: pip install -e ".[assistente]"
+      - shell: pwsh
+        run: |
+          $env:PEEK_PASTA = "$env:RUNNER_TEMP\peek"; mkdir $env:PEEK_PASTA | Out-Null
+          python tests/e2e/voz_windows.py
