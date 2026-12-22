@@ -168,6 +168,7 @@ def do_programa():
     usar("ler_tela", janela=j, procurar="")
     r = usar("clicar", janela=j, botao="Exportar")
     if "janela_nova" not in r:
+        time.sleep(2)  # a IA pensa, e o “Salvar como” abre nesse meio-tempo
         r = usar("esperar", segundos=10)
     janelas()
     conferir("a resposta já trouxe o que há no “Salvar como”", "janela_nova" in r)

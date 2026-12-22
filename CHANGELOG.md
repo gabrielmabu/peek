@@ -9,7 +9,8 @@
   tentativa.
 - **Avisa quando nada mudou** depois de um clique, em vez de seguir como se tivesse dado certo.
 - **"Salvar como" e outras janelas que o programa abre por cima** são lidas na hora, também quando quem abre é um site.
-  Enquanto uma delas está aberta, ele não clica na de trás. Se o relatório demora, ele espera e volta assim que ela abre.
+  Enquanto uma delas está aberta, ele não clica na de trás. Se o relatório demora, ele espera e volta assim que ela
+  abre, mesmo que tenha aberto enquanto a IA pensava. Antes, ficava dez segundos parado.
 - **Troca o nome do arquivo** em "Salvar como" escrevendo no campo. Antes, procurava o nome novo na lista dos já usados.
   Numa pasta cheia, os arquivos contavam como campos e escondiam o do nome. Agora vão à parte, e só o nome deles.
 - **Gasta menos com o Gemini.** A tela lida vai inteira uma vez. Das antigas, vai só o que já não está na nova. Um

@@ -995,17 +995,19 @@ class Mesa:
         return {**self._no_navegador(endereco), "salvo": False}
 
     def _esperar(self, segundos: float) -> dict:
-        """Volta antes se abrir uma janela, já com o que há nela, como o “Salvar como” de um relatório demorado."""
-        limite, antes, novas = time.monotonic() + max(0.5, min(10, segundos)), {j["id"] for j in self.mao.janelas()}, []
+        """Volta antes se abrir uma janela, já com o que há nela, como o “Salvar como” de um relatório demorado.
+
+        Nova é a que a IA ainda não conhece: ela pode ter aberto enquanto a IA decidia esperar."""
+        limite, conhecidas, novas = time.monotonic() + max(0.5, min(10, segundos)), set(self.apelidos.values()), []
         while not novas and time.monotonic() < limite and not self.parou():
             time.sleep(0.3)
-            novas = self._novas(abertas := self.mao.janelas(), antes)
+            novas = self._novas(abertas := self.mao.janelas(), conhecidas)
         saida = self._listar_janelas()
         if not novas:
             return saida
         nova = next(j for j in abertas if self._apelido(j["id"]) == novas[0]["id"])
-        conhecidas = [{"id": id_, "pid": pid} for id_, pid in self.donos.items()]
-        quem = next((self._apelido(j["id"]) for j in conhecidas if self._abriu(j, nova)), "")
+        lidas = [{"id": id_, "pid": pid} for id_, pid in self.donos.items()]
+        quem = next((self._apelido(j["id"]) for j in lidas if self._abriu(j, nova)), "")
         return {**saida, "janelas_novas": novas, **(self._ler_a_nova(quem, novas) if quem else {})}
 
     def _lembrar(self, nota: str) -> dict:
