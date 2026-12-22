@@ -131,12 +131,24 @@ def salvar_com_o_nome(dialogo, campos, nome):
     r = usar("preencher", janela=dialogo, campos=[{"campo": campo["id"], "valor": nome}])
     conferir("trocou o nome", all(c["conferido"] for c in r.get("campos") or [{"conferido": False}]))
     salvar = next(b.rotulo for b in f.telas[dialogo].botoes if b.rotulo in ("Save", "Salvar"))
-    usar("clicar", janela=dialogo, botao=salvar)
+    return usar("clicar", janela=dialogo, botao=salvar)
 
 
-def conferir_cartoes():
-    licencas = sum(c.startswith("Usar o mouse") for c in cartoes)
-    conferir("pediu licença uma vez só, e salvar teve cartão", licencas == 1 and any("Clicar em" in c for c in cartoes))
+def nome_que_ja_existe(dialogo, campos, nome):
+    """O Windows pergunta se troca o arquivo, numa janela por cima do “Salvar como”. Aqui a resposta é não."""
+    r = salvar_com_o_nome(dialogo, campos, nome)
+    conferir("a resposta já trouxe a pergunta do Windows", "janela_nova" in r)
+    if "janela_nova" in r:
+        pergunta = r["janela_nova"]["janela"]
+        nao = next((b.rotulo for b in f.telas[pergunta].botoes if b.rotulo in ("No", "Não")), "")
+        conferir("dá para responder que não", bool(nao))
+        usar("clicar", janela=pergunta, botao=nao)
+
+
+def conferir_cartoes(licencas):
+    pedidas = sum(c.startswith("Usar o mouse") for c in cartoes)
+    conferir(f"licenças pedidas: {licencas}", pedidas == licencas)
+    conferir("salvar teve cartão próprio", any(c.startswith("Clicar em") for c in cartoes))
 
 
 def do_programa():
@@ -162,11 +174,16 @@ def do_programa():
         conferir("não mexeu na janela de trás", "por cima" in de_novo.get("erro", ""))
         arquivos = nova["conteudo_da_tela"].get("celulas_de_tabela") or []
         conferir("sabe o que há na pasta", any(a.startswith("vendas 0") for a in arquivos))
-        salvar_com_o_nome(nova["janela"], nova["conteudo_da_tela"]["campos"], "Vendas do programa")
+        nome_que_ja_existe(nova["janela"], nova["conteudo_da_tela"]["campos"], "vendas 001")
+        de_novo = usar("ler_tela", janela=nova["janela"], procurar="")
+        salvar_com_o_nome(nova["janela"], de_novo["conteudo_da_tela"]["campos"], "Vendas do programa")
         esperar(saida.exists)
         salvo = json.loads(saida.read_text(encoding="utf-8")) if saida.exists() else {}
         conferir("salvou com o nome novo", salvo == {"nome": "Vendas do programa.csv"})
-        conferir_cartoes()
+        conferir(
+            "não trocou o que já existia", (pasta / "vendas 001.csv").read_text(encoding="utf-8") == "cliente;valor"
+        )
+        conferir_cartoes(2)  # este programa roda no PowerShell, e janela de terminal pergunta sempre: a do “não” também
 
 
 def exportar(demora):
@@ -210,7 +227,7 @@ def exportar(demora):
     usar("olhar", janela=j)
     foto(f"{demora}-fim")
     conferir("não clicou no que apareceu no lugar", {"tipo": "excluiu"} not in recebidos)
-    conferir_cartoes()
+    conferir_cartoes(1)
 
 
 try:
