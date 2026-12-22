@@ -451,7 +451,9 @@ class Ferramentas(Mesa, Pastas, Ensino):
         return replace(tela, campos=tuple(campos))
 
     def _onde_esta_escrito(self, j: dict, tela: Tela, nome: str) -> Caixa | None:
-        if tela.pagina or self._programa(j) in CONTAM_TUDO or not nome.strip():
+        if tela.pagina:
+            return tela.onde_esta_escrito(nome)
+        if self._programa(j) in CONTAM_TUDO or not nome.strip():
             return None
         return self.letras.onde(j, tela, nome)
 
@@ -513,7 +515,8 @@ class Ferramentas(Mesa, Pastas, Ensino):
             campos.append(ficha)
         serve = lambda t: not filtro or filtro in normalizar(t)  # noqa: E731
         botoes = [b.rotulo[:80] for b in tela.botoes if not b.travado and serve(b.rotulo)]
-        nomes = {c.rotulo for c in tela.campos}  # o nome do campo costuma estar escrito ao lado dele: já foi
+        # O nome do campo costuma estar escrito ao lado dele, e o do menu do site já foi nos botões.
+        nomes = {c.rotulo for c in tela.campos} | {b.rotulo for b in tela.botoes if b.papel == "clicavel"}
         textos = [" ".join(t.split())[:300] for t in tela.textos if serve(t) and limpar_rotulo(t) not in nomes]
         saida = {
             "janela": self._apelido(tela.janela),

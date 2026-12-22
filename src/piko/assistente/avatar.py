@@ -420,21 +420,24 @@ class Balao(QWidget):
     def acompanhar(self, avatar: QWidget | None = None) -> None:
         """Fica acima do mascote, sem sair da tela."""
         self.avatar = avatar or getattr(self, "avatar", None)
-        if not self.avatar:
-            return
-        a = self.avatar.frameGeometry()
-        tela = (QGuiApplication.screenAt(a.center()) or QGuiApplication.primaryScreen()).availableGeometry()
-        x = max(tela.left() + 8, min(a.center().x() - self.width() // 2, tela.right() - self.width() - 8))
-        y = a.top() - self.height() - 6 - self.folga
-        # Quando o mascote está apontando algo, o balão desce para não cobrir o que ele mostra.
-        if y < tela.top() + 8 or getattr(self.avatar, "casa", None) is not None:
-            y = a.bottom() + 6
-            if y + self.height() > tela.bottom():
-                # Nem embaixo cabe: vai para o lado, sem tapar o mascote.
-                y = max(tela.top() + 8, tela.bottom() - self.height() - 8)
-                esquerda = a.left() - self.width() - 10
-                x = esquerda if esquerda >= tela.left() + 8 else min(a.right() + 10, tela.right() - self.width() - 8)
-        self.move(x, y)
+        if self.avatar:
+            perto_do_mascote(self, self.avatar, self.folga)
+
+
+def perto_do_mascote(janela: QWidget, avatar: QWidget, folga: int = 0) -> None:
+    a = avatar.frameGeometry()
+    tela = (QGuiApplication.screenAt(a.center()) or QGuiApplication.primaryScreen()).availableGeometry()
+    x = max(tela.left() + 8, min(a.center().x() - janela.width() // 2, tela.right() - janela.width() - 8))
+    y = a.top() - janela.height() - 6 - folga
+    # Quando o mascote está apontando algo, o balão desce para não cobrir o que ele mostra.
+    if y < tela.top() + 8 or getattr(avatar, "casa", None) is not None:
+        y = a.bottom() + 6
+        if y + janela.height() > tela.bottom():
+            # Nem embaixo cabe: vai para o lado, sem tapar o mascote.
+            y = max(tela.top() + 8, tela.bottom() - janela.height() - 8)
+            esquerda = a.left() - janela.width() - 10
+            x = esquerda if esquerda >= tela.left() + 8 else min(a.right() + 10, tela.right() - janela.width() - 8)
+    janela.move(x, y)
 
 
 class Escrever(QWidget):

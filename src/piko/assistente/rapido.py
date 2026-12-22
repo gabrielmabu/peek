@@ -86,6 +86,62 @@ def alvo_na_tela(texto: str) -> tuple[str, str] | None:
     return None
 
 
+_ORDINAIS = "primeiro segundo terceiro quarto quinto sexto setimo oitavo nono decimo".split()
+_EU_VOU = r"(?:,? ?(?:e|eh|vai ser|agora|entao))?(?: (?:eu )?(?:vou|quero|preciso|tenho que))?"
+_PASSO = re.compile(
+    rf"(?:o |agora o |esse e o |entao )?(?:({'|'.join(_ORDINAIS)}|proximo|novo|outro|ultimo) passo|passo (\w+)){_EU_VOU}"
+    r"(?: (.+))?"
+)
+_APAGA_PASSO = re.compile(
+    r"(?:apaga|apague|tira|tire|remove|desfaz|cancela|esquece)(?: esse| este| o| ultimo| o ultimo)* passo(?: anterior)?"
+    r"|errei (?:esse|este|o|nesse|no)(?: ultimo)? passo"
+)
+
+
+def passo_dito(texto: str) -> tuple[str, int, str] | None:
+    """Enquanto ensina: (“novo” ou “apagar”, o número que ela disse ou 0, o nome do passo).
+
+    “Segundo passo, abrir o Saibweb” -> ("novo", 2, "Abrir o Saibweb")."""
+    limpo = normalizar(texto)
+    if _APAGA_PASSO.fullmatch(limpo):
+        return "apagar", 0, ""
+    if not (m := _PASSO.fullmatch(limpo)):
+        return None
+    ordem, numero, nome = m.groups()
+    qual = _ORDINAIS.index(ordem) + 1 if ordem in _ORDINAIS else 0
+    if numero:
+        qual = int(numero) if numero.isdigit() else _NUMEROS.get(numero, 0)
+        if not qual:
+            return None  # “passo o cursor”: não era o número de um passo
+    nome = _com_acento(texto, nome) if nome else ""
+    return "novo", qual, nome[:1].upper() + nome[1:80]
+
+
+_APELIDO = re.compile(
+    r"quando eu (?:falar|disser|falo|digo|pedir|chamar)(?: de)? (.+?) (?:e|eu quero dizer|quero dizer|significa|quer dizer|"
+    r"(?:eu )?(?:estou|to) falando d[aeo]|me refiro a[o]?)(?: (?:o|a|os|as))? (.+)"
+    r"|(.+?) e (?:o mesmo que|a mesma coisa que|igual a|apelido d[aeo]|outro nome d[aeo]|outro nome para)(?: (?:o|a|os|as))? (.+)"
+)
+
+
+def apelido_dito(texto: str) -> tuple[str, str] | None:
+    """“Quando eu falar base de vendas, é o relatório do Saibweb” -> ("base de vendas", "relatório do Saibweb")."""
+    m = _APELIDO.fullmatch(normalizar(texto)) if "?" not in texto else None
+    if not m:
+        return None
+    apelido, nome = (m[1], m[2]) if m[1] else (m[3], m[4])
+    apelido = re.sub(r"^(o|a|os|as) ", "", apelido)
+    if len(apelido.split()) > 6 or len(nome.split()) > 8:
+        return None
+    meio = [p.strip(' .,!?;:“”"') for p in texto.split()]
+    junto = [normalizar(p) for p in meio]
+    for i in range(len(junto)):  # com os acentos de quem falou
+        if junto[i : i + len(apelido.split())] == apelido.split():
+            apelido = " ".join(meio[i : i + len(apelido.split())])
+            break
+    return apelido, _com_acento(texto, nome)
+
+
 # Ensinar. “Aprende”, “vou te ensinar a…”, “olha como eu faço…”, “deixa eu te mostrar onde fica…”
 _QUERO = r"(?:(?:eu )?(?:vou|quero|posso|deixa eu|deixe eu|deixa que eu) )?"
 _AULA_ONDE = re.compile(

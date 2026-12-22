@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import re
 import sys
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
@@ -52,6 +53,11 @@ class Config:
         """O que vai junto no começo de cada conversa."""
         partes = [self.instrucoes.strip(), Rotina.de(self.rotina).texto(), *(f"- {n}" for n in self.notas)]
         return "\n".join(p for p in partes if p)
+
+    def apelidos(self) -> dict[str, str]:
+        """O que ela chama de outro jeito, tirado das anotações: “SabWeb” é o mesmo que “Saibweb”."""
+        achados = (re.fullmatch(r"“(.+)” é o mesmo que “(.+)”", n) for n in self.notas)
+        return {m[1]: m[2] for m in achados if m}
 
     def salvar(self) -> None:
         texto = json.dumps(asdict(self), indent=2, ensure_ascii=False)

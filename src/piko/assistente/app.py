@@ -37,14 +37,16 @@ from . import modelos, registro
 from .agente import NADA, SEM_NOME, Agente, pergunta
 from .atalho import DoisEsc, escutar_atalho
 from .atencao import HA_FALA, PARAR, Atencao, resposta, tirar_nome
+from .aula import LARGA_ISSO, Aula
 from .avatar import Avatar, Balao, Escrever, atravessar, desenhar
 from .compativel import AUTOMATICO, CAPAZ, FILAS, NVIDIA, AgenteCompativel, Recusado, pedir
 from .config import Config, abrir_com_o_windows, apagar_chave, guardar_chave, ler_chave, ligar_ao_claude
 from .decisao import escolher
 from .ferramentas import Ferramentas
 from .janelas import ESCUTAS, Ajustes, BoasVindas, Escuta, aviso, pedir_texto, sim_ou_nao
+from .painel import Painel
 from .quadro import Quadro
-from .rapido import alvo_na_tela, aula_pedida, interpretar, programa_pedido, so_concorda
+from .rapido import alvo_na_tela, apelido_dito, aula_pedida, interpretar, programa_pedido, so_concorda
 from .registro import dolar
 from .relato import Relato
 from .sugestoes import BomSenso, Observador, Sugestao
@@ -117,20 +119,18 @@ NOMES = {
     "chrome": "Chrome", "msedge": "Edge", "firefox": "Firefox", "excel": "Excel", "winword": "Word",
     "powerpnt": "PowerPoint", "outlook": "Outlook", "olk": "Outlook", "explorer": "Explorador de arquivos",
 }  # fmt: skip
-PRONTO = {"pronto", "acabei", "terminei", "ja acabei", "ja terminei", "e isso", "e so isso", "so isso", "pronto acabei"}
 O_QUE_FALTA = (
     "Acabei de contar o meu dia. Está em <preferencias>. Em uma frase, diga o que você já consegue fazer por mim. "
     "Depois faça uma pergunta só: o que ainda não entendeu ou o que falta para você executar a tarefa que eu mais "
     "repito. Não use ferramenta agora. Quando eu responder, guarde com lembrar o que for regra."
 )
 PAUSA_NO_TOUR = 2500  # milissegundos. Quem conta do próprio trabalho para no meio da frase para pensar
-LARGA_ISSO = {"cancela", "cancelar", "esquece", "deixa pra la", "desisto"}
 CONTINUACAO = 4  # segundos em que o Gemini ainda ouve depois de um pedido, para quem fez uma pausa no meio
 ENQUANTO_ISSO = ("Deixa comigo.", "Um instante.", "Já estou vendo.", "Tá, vou fazer.")
 MESES = "janeiro fevereiro março abril maio junho julho agosto setembro outubro novembro dezembro".split()
 
 
-class Assistente(QObject):
+class Assistente(Aula, QObject):
     """As threads só conversam com a janela por estes sinais."""
 
     parcial = Signal(str)
@@ -148,7 +148,9 @@ class Assistente(QObject):
     fecha_pergunta = Signal()
     pede_lugar = Signal(str, list)
     pede_aula = Signal(str, bool)
-    passos_vistos = Signal(list)
+    passos_vistos = Signal(object)  # (passos, o nome da etapa que vai começar)
+    pede_conferir = Signal(list)
+    licao_andou = Signal(object, int, str)
     sugestao = Signal(object)
     pede_arquivo = Signal()
     faz_na_janela = Signal(str)
@@ -183,7 +185,7 @@ class Assistente(QObject):
         self._voz_vale = "sim"  # sim, enviar ou nada: o que a voz pode autorizar no cartão aberto
         self._arquivo = ""
         self._ponto: tuple[float, float] | None = None  # o lugar que a pessoa mostrou
-        self.ensinando = False
+        self.nome_da_aula = ""  # se ela trocar o nome da tarefa enquanto ensina
         self.ultimo_pedido = self.resposta_anterior = ""
         self.tour: Tour | None = None
         self.do_tour: list[str] = []  # os pedaços da resposta que a pessoa está falando
@@ -192,6 +194,8 @@ class Assistente(QObject):
         self._parar = threading.Event()
 
         self.avatar, self.balao, self.escrever, self.quadro = Avatar(), Balao(), Escrever(), Quadro()
+        self.painel = Painel()
+        self._preparar_aula()
         self.balao.acompanhar(self.avatar)
         self.avatar.tocado.connect(self.tocar)
         self.avatar.menu.connect(self.abrir_menu)
@@ -211,7 +215,7 @@ class Assistente(QObject):
         self.nivel_voz.connect(lambda n: self._nivel(n, "falando"))
         self.pedaco.connect(self._pedaco)
         self.passo.connect(self._passo)
-        self.andamento.connect(lambda t: self.balao.mostrar(ouvido="", texto=t))
+        self.andamento.connect(self._mostrar_andamento)
         self.respondeu.connect(self._respondeu)
         self.falhou.connect(self._falhou)
         self.voz_acabou.connect(self._descansar)
@@ -219,9 +223,7 @@ class Assistente(QObject):
         self.pergunta.connect(self._perguntar)
         self.fecha_pergunta.connect(self._fechar_pergunta)
         self.pede_lugar.connect(self._abrir_mira)
-        self.pede_aula.connect(self._abrir_aula)
         self.sugestao.connect(self._sugerir)
-        self.passos_vistos.connect(lambda passos: self.ensinando and self.balao.detalhar(passos[-7:]))
         self.pede_arquivo.connect(self._escolher)
         self.faz_na_janela.connect(self._na_janela)
         self.chamado.connect(self._atalho)
@@ -446,9 +448,11 @@ class Assistente(QObject):
             f.avisos = Avisos(self.aviso.emit, f._escrito_em, guardar_em, lambda: self.ocupado)
             f.liberados, f.liberar = set(self.config.liberados), self._liberar
             f.falar, f.mostrar_lugar, f.acompanhar = self._falar, self.mostrar_lugar, self.acompanhar
+            f.conferir_aula, f.andou = self.conferir_aula, self.licao_andou.emit
             f.contar = self.relato.ferramenta
             self.ferramentas = f
         self.ferramentas.devagar = self.config.devagar
+        self.ferramentas.licoes.apelidos = self.config.apelidos()
         return self.ferramentas
 
     @staticmethod
@@ -557,7 +561,7 @@ class Assistente(QObject):
     def tocar(self) -> None:
         """Um toque: manda parar se estiver trabalhando ou falando; senão, liga ou desliga o microfone."""
         if self.ensinando:
-            self.decidir("sim")  # “pronto”
+            self._no_painel("sim") if self.olheiro else self.decidir("sim")  # “pronto”
             return
         if self.ocupado or (self.voz and self.voz.falando):
             self.interromper()
@@ -585,7 +589,9 @@ class Assistente(QObject):
             return
         falando = bool(self.voz and self.voz.falando)
         vez_dela = self.conversa and self.atencao.aberta and not falando
-        if self.ensinando or (self.balao.perguntando and self._voz_vale == "nada"):
+        if self.ensinando or self.revisao:  # pediu a aula falando: pode dizer os passos enquanto faz
+            vez_dela = self.conversa and not falando
+        elif self.balao.perguntando and self._voz_vale == "nada":
             vez_dela = False  # esse cartão só aceita clique
         if vez_dela and not self.ouvido.vivo:
             try:
@@ -743,7 +749,7 @@ class Assistente(QObject):
             self.avatar.ouvir_nivel(nivel)
 
     def _parcial(self, texto: str) -> None:
-        if self.balao.perguntando:
+        if self.balao.perguntando or self.ensinando or self.revisao:
             return
         # Conversa alheia não aparece: só mostra o que é com ele.
         if texto != HA_FALA:
@@ -760,9 +766,8 @@ class Assistente(QObject):
             self.balao.mostrar(texto, "", 15)
 
     def _final(self, texto: str, chamou: bool = False) -> None:
-        if self.ensinando:
-            if (dito := normalizar(texto)) in PRONTO or dito in LARGA_ISSO:
-                self.decidir("sim" if dito in PRONTO else "nao")
+        if self.ensinando or self.revisao:
+            self._na_aula(texto)
             return
         if self.tour:
             if chamou or self.atencao.aberta or tirar_nome(texto) is not None:
@@ -804,7 +809,7 @@ class Assistente(QObject):
     def _atalho(self) -> None:
         """O atalho do teclado: a pessoa fala ou escreve, o que for melhor na hora."""
         if self.ensinando:
-            self.decidir("sim")
+            self._no_painel("sim") if self.olheiro else self.decidir("sim")
             return
         if self.ocupado:
             self.interromper()
@@ -886,11 +891,15 @@ class Assistente(QObject):
             return self._dizer(eco) if eco and com_ele else "", "conversa"
         if com_ele and (aula := aula_pedida(pedido)) and (dito := self._aula(*aula, pedido)):
             return dito, "aula"
+        if com_ele and (apelido := apelido_dito(pedido)):
+            return self._apelidar(*apelido), "apelido"
         self.ultimo_pedido = pedido
         if rapido := interpretar(pedido):
             return self._na_hora(*rapido), "sem IA"
-        if com_ele and (licao := self._ferramentas().licoes.igual(pedido)) and not licao.muda:
+        if com_ele and (licao := self._ensinada(pedido)) and not licao.muda:
             return self._repetir(pedido, licao), "como ensinado, sem IA"
+        if com_ele and (nome := programa_pedido(pedido)) and (dito := self._abrir_ensinado(pedido, nome)):
+            return dito, "como ensinado, sem IA"
         if com_ele and (alvo := alvo_na_tela(pedido)) and (dito := self._no_alvo(pedido, *alvo)):
             return dito, "botão na tela"
         if com_ele and (nome := programa_pedido(pedido)) and len(atalhos.achar(nome, exato=True, loja=False)) == 1:
@@ -944,6 +953,35 @@ class Assistente(QObject):
             dito = f"Aprendi. {feito}"
         return self._dizer(dito)
 
+    def _ensinada(self, pedido: str):
+        """A tarefa que ela pediu, com as mesmas palavras ou com outras. Com outras, ele pergunta uma vez e aprende."""
+        f = self._ferramentas()
+        if licao := f.licoes.igual(pedido):
+            return licao
+        if f.licoes.tarefas(pedido) or not (licao := f.licoes.talvez(pedido)):
+            return None
+        f.novo_pedido(pedido)
+        return f.confirmar_tarefa(licao, pedido)
+
+    def _abrir_ensinado(self, pedido: str, nome: str) -> str:
+        """“Abre o Saibweb”, depois de uma aula em que ela o abriu."""
+        f = self._ferramentas()
+        if not (passo := f.licoes.aberto_como(nome)):
+            return ""
+        f.novo_pedido(pedido)
+        try:
+            f.abrir_ensinado(passo)
+        except (NaoDeu, ErroMao, PessoaNoComando) as erro:
+            return self._dizer(f"Não consegui abrir: {erro}.")
+        return self._dizer(f"Abri {passo.alvo}.")
+
+    def _apelidar(self, apelido: str, nome: str) -> str:
+        """“Quando eu falar base de vendas, é o relatório do Saibweb.” Fica nas anotações, onde dá para apagar."""
+        self._guardar_nota(f"“{apelido}” é o mesmo que “{nome}”")
+        if self.agente and not self.agente.historico:
+            self.agente.recomecar()
+        return self._dizer(f"Anotado: quando você falar {apelido}, é {nome}.")
+
     def _repetir(self, pedido: str, licao) -> str:
         """Uma tarefa ensinada em que nada muda: o programa faz sozinho, sem a IA."""
         f = self._ferramentas()
@@ -974,41 +1012,6 @@ class Assistente(QObject):
         self.avatar.mudar("pensando")
         self._decidiu.set()
 
-    def acompanhar(self, titulo: str, olheiro) -> bool:
-        """A pessoa mexe no programa até tocar em Pronto. Falso se ela desistir."""
-        self._sim = False
-        self._decidiu.clear()
-        self.ensinando = True
-        if self.observador:
-            self.observador.desligar()  # os dois olhariam os mesmos cliques
-        self.pede_aula.emit(titulo, bool(olheiro))
-        try:
-            if olheiro:
-                olheiro.contar = lambda passos: self.passos_vistos.emit(
-                    [(f"{i}.", p.descrever_agora()) for i, p in enumerate(passos, 1)]
-                )
-                self._falar("Estou olhando. Faz do seu jeito, e no fim toque em Pronto.")
-                olheiro.comecar()
-            else:
-                self._falar(titulo)
-            self._esperar_a_pessoa()
-        finally:
-            if olheiro:
-                if not olheiro.fila.empty():  # num computador lento, a pessoa acaba antes de ele entender tudo
-                    self._falar("Um instante, estou anotando os passos.")
-                olheiro.terminar()
-            self.ensinando = False
-            if self.observador and self.config.observar:
-                self.observador.ligar()
-        return bool(self._sim)
-
-    def _abrir_aula(self, titulo: str, com_passos: bool) -> None:
-        self._ao_decidir = None  # uma oferta aberta sai da frente
-        self.avatar.mudar("ouvindo")
-        dica = "Ou diga “pronto”" if self.ouvido and self.ouvido.vivo and not self.nuvem else ""
-        passos = [("", "Os passos aparecem aqui enquanto você faz.")] if com_passos else []
-        self.balao.perguntar(titulo, passos, "", dica, ("Cancelar", "Pronto"))
-
     def _esperar_a_pessoa(self) -> None:
         while not self._decidiu.wait(0.1):
             if self._parar.is_set():
@@ -1019,6 +1022,13 @@ class Assistente(QObject):
     def _fechar_pergunta(self) -> None:
         self.quadro.fechar_mira()
         self.balao.fechar_pergunta()
+        if self.painel.modo in ("ensinando", "conferindo"):
+            self._fechar_painel()
+
+    def _mostrar_andamento(self, texto: str) -> None:
+        """Repetindo uma lição, a lista já diz em que passo ele está."""
+        if not (self.painel.modo == "repetindo" and texto.startswith("Passo ")):
+            self.balao.mostrar(ouvido="", texto=texto)
 
     def _no_alvo(self, pedido: str, acao: str, nome: str) -> str:
         """“Onde eu clico?” e “clica em…”: acha o botão sem a IA grande. Vazio quando não dá para ter certeza."""
@@ -1124,12 +1134,17 @@ class Assistente(QObject):
         if self.voz and self.config.falar:
             self.avatar.mudar("falando")
 
+    def _desistiu_do_nome(self) -> None:
+        """A caixa fechou sem texto. Com texto, quem limpa é `_escreveu_nome`, que vem logo depois de ela fechar."""
+        self.nomeando = None
+
     def _acabou(self) -> None:
         self.ocupado = False
         self.demora.stop()
 
     def _respondeu(self, texto: str) -> None:
         self._acabou()
+        self._acabou_a_licao()
         self.resposta_anterior = texto.strip()
         self.atencao.prolongar()
         if self._parar.is_set():
@@ -1148,6 +1163,7 @@ class Assistente(QObject):
 
     def _falhou(self, texto: str) -> None:
         self._acabou()
+        self._acabou_a_licao(texto)
         self.conversa = False
         self._descansar()
         self.balao.mostrar(texto=texto, segundos=15)
@@ -1185,13 +1201,15 @@ class Assistente(QObject):
             self.balao.mostrar(texto="Parando…")
 
     def _vidro(self, sim: bool) -> None:
-        for janela in (self.avatar, self.balao):
+        for janela in (self.avatar, self.balao, self.painel):
             atravessar(janela, sim)
 
     # --- conversa por escrito, no balão ---
 
     def _enviou(self, texto: str) -> None:
-        if self.tour:
+        if self.nomeando is not None:
+            self._escreveu_nome(texto)
+        elif self.tour:
             self._esquecer_pedacos()  # escreveu: vale o que está escrito
             self._responder_tour(texto)
         else:
@@ -1209,6 +1227,10 @@ class Assistente(QObject):
             self.escrever.hide()
 
     def _sem_caixa(self) -> None:
+        self.painel.folga = 0
+        if self.painel.isVisible():
+            self.painel.acompanhar()
+        QTimer.singleShot(0, self, self._desistiu_do_nome)
         self.balao.folga = 0
         if self.balao.isVisible():
             self.balao.acompanhar()
@@ -1434,6 +1456,8 @@ class Assistente(QObject):
         if self.nuvem:
             self.atencao.prolongar(0)
         self.balao.fechar_pergunta()
+        if self.painel.modo == "conferindo":
+            self._fechar_painel()
         self.avatar.mudar("pensando")
         self._decidiu.set()
 

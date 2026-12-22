@@ -1,0 +1,240 @@
+"""Uma tarefa que atravessa vários programas: abrir o Chrome, entrar no sistema, exportar, abrir o arquivo e salvar."""
+
+import datetime as dt
+import threading
+import time
+from types import SimpleNamespace
+
+import pytest
+
+pytest.importorskip("numpy")
+from computador import ENDERECO, Computador, Pessoa  # noqa: E402
+
+from piko.assistente import aprendiz, ensino, lugares  # noqa: E402
+from piko.assistente.ferramentas import Ferramentas  # noqa: E402
+from piko.licoes import Licoes, escrever, etapas, interpretar  # noqa: E402
+
+HOJE = dt.date.today()
+DE, ATE = HOJE.replace(day=1).strftime("%d/%m/%Y"), HOJE.strftime("%d/%m/%Y")
+
+
+@pytest.fixture
+def mesa(tmp_path, monkeypatch):
+    """(computador, ferramentas, cartões, ensinar), onde `ensinar(nome, gestos)` faz uma aula inteira."""
+    monkeypatch.setenv("PIKO_PASTA", str(tmp_path / "piko"))
+    downloads = tmp_path / "Downloads"
+    downloads.mkdir()
+    for nome in ("ASSENTA", "PAUSA", "AVISO"):
+        monkeypatch.setattr(aprendiz, nome, 0.02)
+    monkeypatch.setattr(ensino, "ABRE", 0.6)
+    monkeypatch.setattr(ensino, "ABRE_PROGRAMA", 1.5)
+    monkeypatch.setattr(ensino, "BAIXA", 1.5)
+    monkeypatch.setattr(lugares, "_pastas_provaveis", lambda: [downloads])
+    pc, cartoes = Computador(downloads), []
+
+    def autorizar(titulo, detalhes, sempre=""):
+        cartoes.append(titulo)
+        return autorizar.resposta(titulo) if callable(autorizar.resposta) else autorizar.resposta
+
+    autorizar.resposta = True
+    f = Ferramentas(pc, autorizar)
+    f.vez.esperar = lambda *_: None
+    f.licoes = Licoes(tmp_path / "licoes", prontas=None)
+    f.abrir_endereco, f.abrir_caminho = pc.abrir_endereco, pc.abrir_arquivo
+    monkeypatch.setattr("piko.assistente.ferramentas.NO_WINDOWS", False)
+    monkeypatch.setattr("piko.assistente.ferramentas.digitar", pc.digitar)
+    monkeypatch.setattr("piko.assistente.mesa.ponto_livre", lambda *_: True)
+    monkeypatch.setattr(
+        "piko.assistente.ferramentas.time", SimpleNamespace(sleep=lambda s: None, monotonic=time.monotonic)
+    )
+
+    def ensinar(nome, gestos):
+        pessoa, pronta = Pessoa(pc), threading.Event()
+
+        def espiar(parar, ao_ver, pousar):
+            pessoa.ver = ao_ver
+            pronta.set()
+            parar.wait()
+
+        def acompanhar(titulo, olheiro):
+            pessoa.olheiro = olheiro
+            olheiro.espiar, olheiro.foto = espiar, None
+            olheiro.comecar()
+            pronta.wait()
+            gestos(pessoa)
+            olheiro.terminar()
+            return True
+
+        f.acompanhar = acompanhar
+        return f.ensinar_como(nome)
+
+    f.pc, f.cartoes, f.autorizacao = pc, cartoes, autorizar
+    return f, ensinar
+
+
+def exportar(p):
+    p.abre_o_chrome()
+    p.vai_para(ENDERECO + "/")
+    p.escreve("Usuário", "gabriel")
+    p.escreve("Senha", "segredo")
+    p.clica("Entrar")
+    p.clica("Relatórios")
+    p.clica("Base de vendas")
+    p.escreve("De", DE)
+    p.escreve("Até", ATE)
+    p.clica("Exportar para Excel")
+    p.abre_o_arquivo(sorted(p.pc.downloads.iterdir())[-1])
+    p.muda_a_nota("Produto;Valor\nÁgua 20L;13,00\n")
+    p.aperta("ctrl+s")
+
+
+def resumo(licao):
+    return [(p.acao, p.alvo) for p in licao.passos]
+
+
+def test_cada_programa_site_e_arquivo_vira_um_passo(mesa):
+    f, ensinar = mesa
+    licao = ensinar("exportar a base de vendas", exportar)
+    nomes = [nome for nome, _ in etapas(licao.passos)]
+    assert nomes[:4] == ["Abrir o Chrome", "Abrir o Saibweb", "Entrar no Saibweb", "No Saibweb"], nomes
+    assert nomes[4].startswith("Abrir base_vendas_") and nomes[5].startswith("Em base_vendas_"), nomes
+    assert resumo(licao) == [
+        ("abrir", "Chrome"),
+        ("abrir", "Saibweb"),
+        ("escrever", "Usuário"),
+        ("completar", "escrever num lugar que eu não consigo ler"),  # a senha: ele nem olha o que é
+        ("clicar", "Entrar"),
+        ("clicar", "Relatórios"),
+        ("clicar", "Base de vendas"),
+        ("escrever", "De"),
+        ("escrever", "Até"),
+        ("clicar", "Exportar para Excel"),
+        ("abrir", "base_vendas_20261223.txt"),
+        ("escrever", "Editor de texto"),
+        ("teclas", "ctrl+s"),
+    ], licao.descrever()
+    site, arquivo = licao.passos[1], licao.passos[10]
+    assert site.endereco == ENDERECO + "/" and arquivo.arquivo.endswith("base_vendas*.txt")
+    assert "segredo" not in escrever(licao) and "gabriel" not in escrever(licao)
+    assert interpretar(escrever(licao), "x").passos == licao.passos
+
+
+def outro_dia(f, logado=True):
+    """Tudo fechado, como na manhã seguinte."""
+    f.pc.fechar_tudo()
+    f.pc.logado = logado
+    f.pc.diario.clear()
+    f.cartoes.clear()
+    f.novo_pedido("exportar a base de vendas")
+
+
+NOTA = {"editor de texto": "Produto;Valor\nÁgua 20L;14,00\n"}
+
+
+def test_repete_tudo_com_as_janelas_fechadas(mesa):
+    f, ensinar = mesa
+    licao = ensinar("exportar a base de vendas", exportar)
+    andou = []
+    f.andou = lambda licao, i, estado: andou.append((i, estado))
+    outro_dia(f)
+    saida = f.repetir(licao, NOTA)
+    assert saida["feito"] and f.pc.exportados == [(DE, ATE)] * 2
+    novo = sorted(f.pc.downloads.iterdir())[-1]
+    assert novo.name == "base_vendas_20261224.txt" and "14,00" in novo.read_text(encoding="utf-8")  # o de agora
+    assert "13,00" in (f.pc.downloads / "base_vendas_20261223.txt").read_text(encoding="utf-8")
+    assert ("site", ENDERECO + "/") in f.pc.diario and ("abrir", "chrome") in f.pc.diario
+    assert f.cartoes == ["Apertar ctrl+s em base_vendas_20261224.txt - Bloco de Notas?"]  # só o que grava pergunta
+    assert andou[0] == (0, "agora") and andou[-1] == (len(licao.passos), "pronto")
+
+
+def test_com_tudo_aberto_so_traz_para_a_frente(mesa):
+    f, ensinar = mesa
+    licao = ensinar("exportar a base de vendas", exportar)
+    f.pc.diario.clear()
+    f.pc.ir_para(ENDERECO + "/")
+    f.novo_pedido("exportar a base de vendas")
+    licao = interpretar(escrever(licao).replace(f'"{ENDERECO}/"', f'"{ENDERECO}/inicio"'), "x")  # a página de agora
+    f.repetir(licao, NOTA)
+    assert not [x for x in f.pc.diario if x[0] in ("abrir", "site")]
+
+
+def test_sessao_vencida_espera_a_pessoa_entrar(mesa):
+    f, ensinar = mesa
+    licao = ensinar("exportar a base de vendas", exportar)
+    outro_dia(f, logado=False)
+    falas = []
+
+    def falar(texto):
+        falas.append(texto)
+        f.pc.senha = "segredo"
+        threading.Timer(0.4, lambda: f.pc.acionar("Entrar")).start()
+
+    f.falar = falar
+    f.repetir(licao, NOTA)
+    assert "Entre com a sua senha" in falas[0] and len(f.pc.exportados) == 2
+    assert not any("Usuário" in x or "segredo" in x for x in f.pc.diario)  # no login, quem escreve é ela
+
+
+def test_arquivo_que_nao_chega_para_e_explica(mesa):
+    f, ensinar = mesa
+    licao = ensinar("exportar a base de vendas", exportar)
+    outro_dia(f)
+    acionar = f.pc.acionar
+    f.pc.acionar = lambda nome: None if nome.startswith("Exportar") else acionar(nome)
+    with pytest.raises(ensino.NaoDeu, match=r"passo 11 de 13.*não chegou.*base_vendas\*\.txt"):
+        f.repetir(licao, NOTA)
+
+
+def test_o_caminho_pela_busca_nao_vira_passo(mesa):
+    """Ela procura o sistema no Google e clica no resultado. Outro dia, basta abrir o sistema."""
+    f, ensinar = mesa
+    f.pc.logado = True
+
+    def gestos(p):
+        p.abre_o_chrome()
+        p.vai_para("https://www.google.com.br/search?q=saibweb")
+        p.clica("Saibweb | Sistema de gestão")
+        p.clica("Relatórios")
+
+    licao = ensinar("abrir os relatórios", gestos)
+    assert resumo(licao) == [("abrir", "Chrome"), ("abrir", "Saibweb"), ("clicar", "Relatórios")]
+
+
+def test_janela_por_onde_ela_so_passou_nao_vira_passo(mesa):
+    f, ensinar = mesa
+    f.pc.logado = True
+    f.pc.nova("Conversa com Ana", "whatsapp")
+    f.pc.abrir_chrome()
+    f.pc.ir_para(ENDERECO + "/")
+    chrome = f.pc.frente
+
+    def gestos(p):
+        p.pc.frente = "w-1"  # olhou uma mensagem e voltou
+        p.espera()
+        p.pc.frente = chrome
+        p.espera()
+        p.clica("Base de vendas")
+
+    licao = ensinar("ver as vendas", gestos)
+    assert resumo(licao) == [("abrir", "Saibweb"), ("clicar", "Base de vendas")]  # o site ela pode fechar um dia
+
+
+def test_ela_apaga_da_nome_e_separa_os_passos(mesa):
+    f, ensinar = mesa
+    f.pc.logado = True
+
+    def gestos(p):
+        p.abre_o_chrome()
+        p.vai_para(ENDERECO + "/")
+        p.clica("Cadastros")  # sem querer
+        vista = p.olheiro.passos
+        p.olheiro.pedir("apagar", len(vista) - 1, vista[-1])
+        p.olheiro.pedir("novo", "Escolher o relatório")
+        p.espera(0.1)
+        p.clica("Base de vendas")
+        p.olheiro.pedir("nome", 1, "Entrar no meu ERP")
+        p.espera(0.1)
+
+    licao = ensinar("ver as vendas", gestos)
+    assert [p.alvo for p in licao.passos] == ["Chrome", "Saibweb", "Base de vendas"]
+    assert [nome for nome, _ in etapas(licao.passos)] == ["Abrir o Chrome", "Entrar no meu ERP", "Escolher o relatório"]

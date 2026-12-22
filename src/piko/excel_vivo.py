@@ -21,6 +21,7 @@ from .relatorio import _celula
 
 GRAFICOS = {"colunas": 51, "barras": 57, "linhas": 4, "pizza": 5}
 MAX_CELULAS = 3000
+MAX_RETRATO = 20_000  # células, para comparar a planilha de antes com a de depois
 MAX_COLUNAS = 100
 LARGURA_MAXIMA = 60  # de coluna, para um texto longo não empurrar o resto para fora da tela
 
@@ -193,6 +194,25 @@ class Excel:
             "area_usada": _endereco(usada),
             "valores": tabela,
             "cortado": cortado,
+        }
+
+    def retrato(self) -> dict:
+        """As células em uso, para comparar depois. Sem insistir: com o Excel ocupado, quem chama tenta mais tarde."""
+        usada = self.folha.UsedRange
+        l1, c1, l2, c2 = self._cantos(usada)
+        colunas = min(c2 - c1 + 1, MAX_COLUNAS)
+        linhas = min(l2 - l1 + 1, MAX_RETRATO // colunas)
+        faixa = self._bloco(l1, c1, l1 + linhas - 1, c1 + colunas - 1)
+        ler = lambda valor: tuple(tuple(_texto(v) for v in linha) for linha in _tabela(valor))  # noqa: E731
+        return {
+            "arquivo": self.app.ActiveWorkbook.Name,
+            "nome": self.folha.Name,
+            "linha": l1,
+            "coluna": c1,
+            "textos": ler(faixa.Value),
+            "formulas": ler(faixa.FormulaR1C1),
+            "como_escritas": ler(faixa.Formula),
+            "ao_todo": l2 - l1 + 1,
         }
 
     @com_paciencia

@@ -32,8 +32,9 @@ class PessoaNoComando(Exception):
 
 @dataclass(frozen=True)
 class Gesto:
-    """O que a pessoa fez: clique, direito, teclas, foco (entrou num campo), digitou (nunca o quê) ou campo (saiu dele
-    com outro texto). E um que é do programa: preenchido, quando ele mexe no campo em que ela está."""
+    """O que a pessoa fez: clique, direito, teclas, foco (entrou num campo), digitou (nunca o quê), campo (saiu dele com
+    outro texto) ou fora (clicou na barra de tarefas, na área de trabalho ou no menu Iniciar). E um que é do programa:
+    preenchido, quando ele mexe no campo em que ela está."""
 
     tipo: str
     janela: str  # id da janela, como no agent-desktop
@@ -564,7 +565,10 @@ if NO_WINDOWS:
                     campo.contar(hora)
                     antes = pouso.achado(onde, hora)
                     raiz = antes[0] if antes else _u.GetAncestor(_u.WindowFromPoint(ponto) or frente, 2)
-                    if raiz and (pid := _dono(raiz)) != os.getpid() and not _do_windows(raiz):
+                    pid = _dono(raiz) if raiz else os.getpid()
+                    if pid != os.getpid() and _do_windows(raiz):
+                        ao_ver(Gesto("fora", f"w-{raiz}", *onde, hora=hora))
+                    elif pid != os.getpid():
                         ali = antes[1] if antes else leitor.nome(*onde)
                         clique = Gesto("clique", f"w-{raiz}", *onde, ali.nome, ali.papel, hora=hora, pid=pid)
                         ao_ver(replace(clique, marcado=ali.marcado))

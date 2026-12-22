@@ -397,7 +397,9 @@ def test_sugestao_espera_a_pessoa_parar_e_nao_insiste(app, monkeypatch):
 
 class FerramentasFalsas:
     def __init__(self):
-        self.ultimo_alvo, self.aulas = None, []
+        from piko.licoes import Licoes
+
+        self.ultimo_alvo, self.aulas, self.licoes = None, [], Licoes(prontas=None)
 
     def novo_pedido(self, texto):
         pass
@@ -502,7 +504,6 @@ def test_okay_solto_nao_vai_para_a_ia(app):
             return "Pronto."
 
     app.ferramentas = FerramentasFalsas()
-    app.ferramentas.licoes = type("L", (), {"igual": lambda self, pedido: None})()
     app.agente = IA()
     assert app._atender("Okay.", True) == ("", "conversa") and app._atender("Valeu, Piko!", True)[0] == "De nada!"
     app.resposta_anterior = "Achei a Ana Prado. É essa?"
@@ -513,7 +514,6 @@ def test_abre_pelo_atalho_sem_a_ia(app, monkeypatch):
     from piko import atalhos
 
     app.ferramentas = FerramentasFalsas()
-    app.ferramentas.licoes = type("L", (), {"igual": lambda self, pedido: None})()
     app.agente = type("IA", (), {"modelo": "m", "conversar": lambda self, pedido: "pela IA"})()
     monkeypatch.setattr(app, "_na_hora", lambda acao, valor: f"{acao} {valor}")
     achados = {"Sistema de Pedidos": "p.lnk"}

@@ -341,7 +341,11 @@ def test_tarefa_que_passa_por_dois_programas(sala):
         p.clica("Baixar")
 
     licao = ensinar("atualizar as metas", gestos)
-    assert licao.programa == "erp" and [p.programa for p in licao.passos] == ["", "excel", ""]
+    assert licao.programa == "erp" and [(p.acao, p.programa) for p in licao.passos] == [
+        ("clicar", ""), ("abrir", "excel"), ("teclas", "excel"), ("abrir", ""), ("clicar", ""),
+    ]  # fmt: skip
+    etapas = [p.etapa for p in licao.passos]
+    assert etapas == ["No Erp", "Abrir Metas", "Em Metas", "Voltar para o Erp", "No Erp"]
     assert interpretar(escrever(licao), "x").passos == licao.passos
     erp.cliques.clear()
     f.novo_pedido("Atualiza as metas")
