@@ -11,6 +11,7 @@ import datetime as dt
 import json
 import logging
 import os
+import re
 import time
 from collections.abc import Callable
 from dataclasses import replace
@@ -191,6 +192,9 @@ for _e in ESQUEMAS:
 NOMES = {e["name"] for e in ESQUEMAS}
 
 
+LANCAR = re.compile(r"\b(?:lanc|preench|cadastr|registr)(?:a|ar|e|er|o|ue)\b")  # pedidos que começam pela tela
+
+
 class Ferramentas(Mesa, Pastas):
     def __init__(
         self,
@@ -215,6 +219,20 @@ class Ferramentas(Mesa, Pastas):
         super().novo_pedido(texto)
         self.leituras.clear()
         self.pendentes.clear()
+
+    def adiantar(self, pedido: str) -> str:
+        """A leitura da janela da frente, quando o pedido é de preencher: a IA pediria isso na primeira volta."""
+        if not LANCAR.search(" ".join(normalizar(pedido).split()[:12])):
+            return ""
+        try:
+            frente = next((j for j in self._listar_janelas()["janelas"] if j["em_uso"]), None)
+        except Exception:  # é só um adianto
+            return ""
+        if not frente:
+            return ""
+        saida, erro = self.usar("ler_tela", {"janela": frente["id"]})
+        tela = self.telas.get(frente["id"])
+        return "" if erro or not tela or sum(not c.travado for c in tela.campos) < 3 else saida
 
     def usar(self, nome: str, dados: dict) -> tuple[str, bool]:
         """Devolve (resposta em JSON, deu erro?). Uma imagem, se houver, fica em `self.imagem`."""
@@ -602,7 +620,7 @@ class Ferramentas(Mesa, Pastas):
             faltou, releu = self.pendentes.get(j["id"], (set(), True))
             nomes = ", ".join(sorted(n or "campo sem nome" for n in faltou))
             if not releu:
-                raise NaoDeu(f"não cliquei em {alvo.rotulo}: {nomes} não ficou como você pediu. Corrija antes")
+                raise NaoDeu(f"não cliquei em {alvo.rotulo}: não confirmei {nomes}. Leia a tela e corrija antes")
             # O que aparece no cartão vem da tela agora, não do que a IA contou.
             resumo = ([("Não confirmei", nomes)] if faltou else []) + self._resumo(j["id"], tela)
             if not self.autorizar(f"Clicar em “{alvo.rotulo}” em {tela.titulo}?", resumo):

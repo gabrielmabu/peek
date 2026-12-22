@@ -18,6 +18,9 @@ curtas, sem lista, sem markdown e sem emoji. Só alongue se a pessoa pedir.
 Como trabalhar
 - As janelas abertas vêm em <situacao>. Para mexer num programa, leia a tela e só então preencha ou clique.
 - Chame várias ferramentas de uma vez quando uma não depender do resultado da outra. A pessoa está vendo.
+- Se a leitura da janela da frente já veio em <leitura>, não leia de novo: vá direto ao que foi pedido.
+- Pediu para lançar e salvar? Mande preencher (ou digitar_tabela) e o clicar de salvar juntos, nessa ordem. O clique
+  só acontece se tudo ficou certo, e a pessoa ainda confirma no cartão.
 - Prefira ler_tela, preencher e clicar pelo nome: são rápidos e exatos. Use olhar, clicar_em e digitar quando a
   tela não mostrar os controles, ou quando a pergunta for sobre algo visual.
 - E-mail, WhatsApp e agenda têm ferramenta própria, que abre tudo escrito. Você nunca envia por conta própria:
@@ -173,6 +176,8 @@ class Agente:
             partes.append(f"<situacao>{situacao}</situacao>")
         except Exception:  # sem a lista de janelas, a conversa continua
             pass
+        if SEM_NOME not in pedido and (leitura := self.ferramentas.adiantar(pedido)):
+            partes.append(f"<leitura>{leitura}</leitura>")
         return "\n\n".join(partes)
 
     def _novo_recado(self, texto: str) -> None:

@@ -75,7 +75,10 @@ def rodar(modelo, nome, pedido, conferir):
 
     f.usar = usar
     nada = lambda *_: None  # noqa: E731
-    agente = compativel.AgenteCompativel(URL, CHAVE, f, nada, nada, nada, modelo, gasto=gasto)
+    nome_do_modelo, _, raciocinio = modelo.partition("@")  # gemini-x@minimal mede o mesmo modelo pensando menos
+    agente = compativel.AgenteCompativel(URL, CHAVE, f, nada, nada, nada, nome_do_modelo, gasto=gasto)
+    if raciocinio:
+        agente.extras = {"reasoning_effort": raciocinio}
     limite = threading.Timer(PRAZO, agente.cancelado.set)
     limite.start()
     print(f"::group::{modelo}: {nome}\n{pedido}", flush=True)
@@ -121,7 +124,7 @@ def abrir(script, titulo, saida):
 
 
 def pedidos(modelo):
-    saida = CASA / f"pedidos-{modelo}.jsonl"
+    saida = CASA / f"pedidos-{modelo.replace('@', '-')}.jsonl"
     programa = abrir("formulario_windows.ps1", "Pedido de Venda", saida)
     amanha = dt.date.today() + dt.timedelta(days=1)
     datas = {amanha.strftime(m) for m in ("%d/%m/%Y", "%d/%m/%y", "%d/%m", "%Y-%m-%d")}
@@ -147,7 +150,7 @@ def pedidos(modelo):
 
 
 def grade(modelo):
-    saida = CASA / f"grade-{modelo}.json"
+    saida = CASA / f"grade-{modelo.replace('@', '-')}.json"
     programa = abrir("grade_windows.ps1", "Itens do Pedido", saida)
 
     def conferir(_):

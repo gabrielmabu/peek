@@ -1,4 +1,5 @@
 import json
+import threading
 
 import pytest
 from arvores import arvore, campo, no, texto
@@ -299,3 +300,51 @@ def test_nao_salva_com_campo_que_nao_ficou_certo():
     f.usar("preencher", {"janela": "j1", "campos": campos})
     f.usar("clicar", {"janela": "j1", "botao": "Salvar"})
     assert len(mao.cliques) == 2 and "Não confirmei" not in dict(pedidos[1][1])
+
+
+def test_pedido_de_lancar_ja_leva_a_tela():
+    mao, f, _ = preparar()
+    mao.valores = {"Cliente": "", "Quantidade": "", "Entrega": ""}
+    janelas = mao.janelas
+    mao.janelas = lambda: [{**j, "is_focused": True} for j in janelas()]
+    f.novo_pedido("x")
+    assert "Quantidade" in f.adiantar("Lança 50 galões pro Mercado São João")
+    assert f.adiantar("Que horas são?") == "" and f.adiantar("Abre o WhatsApp") == ""
+    del mao.valores["Entrega"], mao.valores["Quantidade"]  # um campo só não é tela de cadastro
+    assert f.adiantar("Lança 50 galões pro Mercado São João") == ""
+
+
+def test_conexao_fica_aberta_e_se_refaz():
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    from peek.assistente import compativel
+
+    conexoes = []
+
+    class H(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def setup(self):
+            super().setup()
+            conexoes.append(self.connection)
+
+        def do_POST(self):
+            self.rfile.read(int(self.headers["content-length"]))
+            self.send_response(400 if self.path == "/ruim" else 200)
+            self.send_header("content-length", "2")
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+        def log_message(self, *_):
+            pass
+
+    servidor = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=servidor.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{servidor.server_port}"
+    assert compativel.pedir(f"{base}/a", "", {}) == {} == compativel.pedir(f"{base}/a", "", {})
+    with pytest.raises(compativel.Recusado):
+        compativel.pedir(f"{base}/ruim", "", {})
+    assert len(conexoes) == 1
+    conexoes[0].shutdown(2)  # o servidor desligou a conexão parada
+    assert compativel.pedir(f"{base}/a", "", {}) == {} and len(conexoes) == 2
+    servidor.shutdown()

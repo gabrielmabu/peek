@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
+import http.client
+import io
 import json
 import re
+import ssl
+import threading
+import time
 import urllib.error
 import urllib.request
+from functools import cache
+from urllib.parse import urlsplit
 
 from .agente import INSTRUCAO, Agente, separar_frases
 from .ferramentas import ESQUEMAS
@@ -73,6 +80,78 @@ def _espera(erro: urllib.error.HTTPError, detalhe: str) -> float:
         return 10 if erro.code == 429 else 3
 
 
+@cache
+def _certificados() -> ssl.SSLContext:
+    return ssl.create_default_context()  # no Windows, os mesmos em que o computador confia
+
+
+class Linhas:
+    """Conexões que ficam abertas entre um pedido e outro. Abrir uma nova custa três idas e voltas até o servidor."""
+
+    PARADA = 90  # segundos sem uso. Depois disso o servidor pode já ter desligado
+
+    def __init__(self):
+        self.livres: dict[tuple, list[tuple[float, http.client.HTTPConnection]]] = {}
+        self.trava = threading.Lock()
+
+    def _pegar(self, chave: tuple) -> http.client.HTTPConnection | None:
+        with self.trava:
+            while guardadas := self.livres.get(chave):
+                desde, linha = guardadas.pop()
+                if time.monotonic() - desde < self.PARADA:
+                    return linha
+                linha.close()
+        return None
+
+    def mandar(self, pedido: urllib.request.Request, prazo: float) -> bytes:
+        partes = urlsplit(pedido.full_url)
+        chave = (partes.scheme, partes.hostname, partes.port)
+        caminho = partes.path + (f"?{partes.query}" if partes.query else "")
+        linha = self._pegar(chave)
+        while True:
+            usada = linha is not None
+            if not usada:
+                extra = {"context": _certificados()} if partes.scheme == "https" else {}
+                tipo = http.client.HTTPSConnection if extra else http.client.HTTPConnection
+                linha = tipo(partes.hostname, partes.port, timeout=prazo, **extra)
+            elif linha.sock:
+                linha.sock.settimeout(prazo)
+            try:
+                linha.request(pedido.get_method(), caminho, pedido.data, dict(pedido.header_items()))
+                resposta = linha.getresponse()
+                corpo = resposta.read()
+            except TimeoutError:
+                linha.close()
+                raise
+            except (OSError, http.client.HTTPException) as erro:
+                linha.close()
+                if usada:  # o servidor desligou enquanto ela estava parada: tenta uma vez numa nova
+                    linha = None
+                    continue
+                raise OSError(str(erro)) from erro
+            if resposta.will_close:
+                linha.close()
+            else:
+                with self.trava:
+                    self.livres.setdefault(chave, []).append((time.monotonic(), linha))
+            if resposta.status >= 300:
+                raise urllib.error.HTTPError(
+                    pedido.full_url, resposta.status, resposta.reason, resposta.headers, io.BytesIO(corpo)
+                )
+            return corpo
+
+
+LINHAS = Linhas()
+
+
+def _mandar(pedido: urllib.request.Request, prazo: float) -> bytes:
+    partes = urlsplit(pedido.full_url)
+    if partes.scheme in urllib.request.getproxies() and not urllib.request.proxy_bypass(partes.hostname):
+        with urllib.request.urlopen(pedido, timeout=prazo) as r:  # rede de empresa com proxy: vai pelo caminho dela
+            return r.read()
+    return LINHAS.mandar(pedido, prazo)
+
+
 def pedir(url: str, chave: str, corpo: dict | None = None, prazo: float = 180, google: bool = False) -> dict:
     """POST com corpo, GET sem. Os erros já saem explicados. `google`: a API própria do Gemini, com outro cabeçalho."""
     endereco = re.match(r"(https?)://([^/:]+)", url)
@@ -85,8 +164,7 @@ def pedir(url: str, chave: str, corpo: dict | None = None, prazo: float = 180, g
     elif chave:
         pedido.add_header("authorization", f"Bearer {chave}")
     try:
-        with urllib.request.urlopen(pedido, timeout=prazo) as r:
-            return json.load(r)
+        return json.loads(_mandar(pedido, prazo))
     except urllib.error.HTTPError as erro:
         motivos = {
             400: "o modelo recusou o pedido",
@@ -103,7 +181,7 @@ def pedir(url: str, chave: str, corpo: dict | None = None, prazo: float = 180, g
         if erro.code in (429, 500, 502, 503, 504):
             raise Ocupado(texto, _espera(erro, detalhe)) from None
         raise Recusado(texto, erro.code) from None
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
         raise RuntimeError("não consegui falar com o modelo. Confira a internet ou se ele está ligado") from None
 
 

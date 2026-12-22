@@ -8,6 +8,7 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable
+from concurrent.futures import Future
 
 import numpy as np
 
@@ -109,6 +110,11 @@ class Ouvido:
         ajuste.silero_vad.max_speech_duration = 25
         ajuste.sample_rate = TAXA
         self.vad = sherpa_onnx.VoiceActivityDetector(ajuste, buffer_size_in_seconds=60)
+        self.pausa = None  # percebe a pausa antes: a transcrição já vai saindo enquanto se confirma que a frase acabou
+        if not self.local:
+            ajuste.silero_vad.min_silence_duration = 0.4
+            self.pausa = sherpa_onnx.VoiceActivityDetector(ajuste, buffer_size_in_seconds=60)
+        self.adiantada: Future | None = None
         self.transcritor, self.parcial, self.final = transcritor, parcial, final
         self.nivel, self.falando, self.interromper = nivel, falando, interromper
         self.eco, self.mudo, self.falhou = eco, mudo, falhou
@@ -172,6 +178,9 @@ class Ouvido:
             quadro = self.fila.get()
             if quadro is None:  # desligou: a próxima vez começa do zero
                 self.vad.reset()
+                if self.pausa:
+                    self.pausa.reset()
+                self.adiantada = None
                 self.fala = []
                 self.antes.clear()
                 continue
@@ -203,6 +212,8 @@ class Ouvido:
                     self.parcial(texto)
         else:
             self.antes.append(quadro)
+        if self.pausa:
+            self._adiantar(quadro)
         while not self.vad.empty():
             trecho = np.array(self.vad.front.samples, dtype=np.float32)
             self.vad.pop()
@@ -210,17 +221,41 @@ class Ouvido:
             if self.fala:
                 trecho = np.concatenate(self.fala)
             self.transcrevendo = time.monotonic()
+            adiantada, self.adiantada = self.adiantada, None
             self.fala = []
             self.antes.clear()
             try:
-                self._terminar(trecho)
+                self._terminar(trecho, adiantada)
             finally:
                 self.transcrevendo = 0.0
 
-    def _terminar(self, trecho: np.ndarray) -> None:
-        vez = self.vez
+    def _adiantar(self, quadro: np.ndarray) -> None:
+        self.pausa.accept_waveform(quadro)
+        if self.pausa.is_speech_detected():
+            self.adiantada = None  # a pessoa continuou: o que foi transcrito está pela metade
+        pausou = False
+        while not self.pausa.empty():
+            self.pausa.pop()
+            pausou = True
+        if pausou and self.fala:
+            self.adiantada = Future()
+            args = (self.adiantada, np.concatenate(self.fala))
+            threading.Thread(target=self._transcrever_ja, args=args, daemon=True, name="transcricao").start()
+
+    def _transcrever_ja(self, promessa: Future, trecho: np.ndarray) -> None:
         try:
-            texto = self.transcritor.transcrever(trecho)
+            promessa.set_result(self.transcritor.transcrever(trecho))
+        except Exception as erro:
+            promessa.set_exception(erro)
+
+    def _terminar(self, trecho: np.ndarray, adiantada: Future | None = None) -> None:
+        vez = self.vez
+        texto = ""
+        if adiantada:
+            with contextlib.suppress(Exception):  # não deu: vai pelo caminho normal, que explica o erro
+                texto = adiantada.result(30)
+        try:
+            texto = texto or self.transcritor.transcrever(trecho)
         except RuntimeError as erro:
             self.falhou(str(erro))
             return

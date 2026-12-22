@@ -163,3 +163,50 @@ def test_gasto_separa_o_que_tem_preco(tmp_path, monkeypatch):
     assert Gastos().hoje() == "Hoje: cerca de US$ 0,25"
     g.somar(MODELOS[0], {"entrada": 2_500, "saida": 100})
     assert Gastos().hoje() == "Hoje: cerca de US$ 0,25 e 2 mil tokens de outro modelo"
+
+
+def test_transcreve_adiantado_e_descarta_se_a_pessoa_continuar():
+    pytest.importorskip("sherpa_onnx")
+    from peek.assistente.som import Ouvido
+
+    class Pausa:
+        """Um detector que obedece ao teste: (está falando?, percebeu a pausa?)."""
+
+        agora = (True, False)
+
+        def accept_waveform(self, _):
+            self.fim = self.agora[1]
+
+        def is_speech_detected(self):
+            return self.agora[0]
+
+        def empty(self):
+            return not self.fim
+
+        def pop(self):
+            self.fim = False
+
+    enviados, finais = [], []
+
+    class T:
+        local = False
+
+        def transcrever(self, amostras):
+            enviados.append(len(amostras))
+            return f"texto {len(amostras)}"
+
+    o = Ouvido.__new__(Ouvido)
+    o.pausa, o.adiantada, o.transcritor, o.vez, o.local = Pausa(), None, T(), 0, False
+    o.final = lambda texto, chamou: finais.append(texto)
+    quadro = np.zeros(160, np.float32)
+    o.fala = [quadro] * 10
+    o.pausa.agora = (False, True)
+    o._adiantar(quadro)
+    assert o.adiantada.result(5) == "texto 1600"
+    o._terminar(np.zeros(3000, np.float32), o.adiantada)
+    assert finais == ["texto 1600"] and enviados == [1600]  # um envio só
+    o.pausa.agora = (True, False)
+    o._adiantar(quadro)
+    assert o.adiantada is None
+    o._terminar(np.zeros(3000, np.float32), o.adiantada)
+    assert finais[-1] == "texto 3000"

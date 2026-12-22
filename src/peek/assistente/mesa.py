@@ -620,6 +620,8 @@ class Mesa:
                     )
         self.vez.terminei()
         saida = self._depois(janela, set(tela.textos), {k["id"] for k in self.mao.janelas()}, tela)
+        if not inicio:  # um salvar no mesmo lote espera a IA olhar
+            self.pendentes[j["id"]] = ({"a tabela digitada"}, False)
         return {
             **saida,
             "linhas_digitadas": total,
