@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 RAIZ = Path(__file__).parent.parent
 sys.path[:0] = [str(RAIZ / "tests"), str(RAIZ / "src")]
@@ -29,6 +30,8 @@ destino.mkdir(parents=True, exist_ok=True)
 u = ctypes.windll.user32
 u.SystemParametersInfoW(20, 0, "", 3)  # sem papel de parede
 u.SetSysColors(1, (ctypes.c_int * 1)(1), (ctypes.c_uint * 1)(0xF5D9CF))  # cor lisa, em BGR
+for barulho in ("explorer.exe", "SystemPropertiesPerformance.exe"):  # só o que interessa na gravação
+    subprocess.run(["taskkill", "/F", "/IM", barulho], check=False, capture_output=True)
 mao = Mao()
 saida = destino / "pedido.jsonl"
 formulario = str(RAIZ / "tests" / "e2e" / "formulario_windows.ps1")
@@ -47,7 +50,7 @@ app = QApplication([])
 app.setQuitOnLastWindowClosed(False)
 tela = app.primaryScreen()
 dpr = tela.devicePixelRatio()
-mao.por_em(alvo["id"], round(150 * dpr), round(70 * dpr), round(600 * dpr), round(390 * dpr))
+mao.por_em(alvo["id"], round(130 * dpr), round(56 * dpr), round(600 * dpr), round(370 * dpr))
 mao.trazer_para_frente(alvo["id"])
 
 
@@ -71,10 +74,12 @@ def roteiro(n, corpo):
 
 url, _ = servir(roteiro)
 a = Assistente(cliente=anthropic.Anthropic(api_key="teste", base_url=url))
-a.config.x, a.config.y = 800, 420
+a.config.x, a.config.y = 850, 400
 a.mostrar()
 a.balao.hide()
 a.config.devagar = True
+a.ouvido = SimpleNamespace(vivo=True, desligar=lambda: None)  # acordado, sem microfone na máquina de teste
+a.avatar.mudar("repouso")
 f = a._ferramentas()
 f._listar_janelas()
 ID = f._apelido(alvo["id"])
@@ -126,7 +131,7 @@ def fim(_):
 a.pergunta.connect(cartao)
 a.respondeu.connect(fim)
 a.falhou.connect(lambda t: (print("FALHOU", t), app.exit(1)))
-u.SetPhysicalCursorPos(round(760 * dpr), round(330 * dpr))
+u.SetPhysicalCursorPos(round(790 * dpr), round(300 * dpr))
 relogio = QTimer()
 relogio.timeout.connect(quadro)
 relogio.start(100)

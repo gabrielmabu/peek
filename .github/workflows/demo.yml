@@ -17,7 +17,7 @@ jobs:
       - shell: pwsh
         run: |
           $env:PEEK_PASTA = "$env:RUNNER_TEMP\peek"; mkdir $env:PEEK_PASTA | Out-Null
-          Set-DisplayResolution -Width 1920 -Height 1080 -Force; Start-Sleep 2
+          Set-DisplayResolution -Width 1600 -Height 900 -Force; Start-Sleep 2
           python tests/e2e/escala_windows.py 150; Start-Sleep 2
           python docs/gravar_demo.py "$env:RUNNER_TEMP\quadros"
           Get-Content "$env:RUNNER_TEMP\quadros\quadros.json"
@@ -25,7 +25,7 @@ jobs:
           import base64, io, pathlib, os
           from PIL import Image
           for p in sorted(pathlib.Path(os.environ['RUNNER_TEMP'], 'quadros').glob('q*.jpg')):
-              s = io.BytesIO(); i = Image.open(p); i.crop((0, 0, i.width, i.height - 72)).resize((1280, 672), Image.LANCZOS).save(s, 'JPEG', quality=80)
+              s = io.BytesIO(); i = Image.open(p); i.resize((1200, 675), Image.LANCZOS).save(s, 'JPEG', quality=80)
               t = base64.b64encode(s.getvalue()).decode()
               for k in range(0, len(t), 30000): print(f'@@{p.name}@@{k:07d}@@{t[k:k+30000]}')
           "

@@ -382,6 +382,10 @@ class Balao(QWidget):
         self.hide()
 
     def _abrir(self) -> None:
+        # O Qt guarda a altura antiga até a próxima volta: sem isto, o texto de duas linhas aparecia cortado.
+        for layout in (self.dentro, self.layout()):
+            layout.invalidate()
+            layout.activate()
         altura = self.layout().totalHeightForWidth(self.width())
         self.setFixedHeight(max(44, altura if altura > 0 else self.sizeHint().height()))
         self.show()

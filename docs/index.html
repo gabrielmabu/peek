@@ -1,0 +1,390 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Peek: fale o que precisa e ele usa o computador</title>
+<meta name="description" content="Assistente de voz aberto e em português para Windows. Abre, preenche, clica e escreve nos programas que você já usa, e pergunta antes de salvar ou enviar.">
+<meta property="og:title" content="Peek: fale o que precisa e ele usa o computador">
+<meta property="og:description" content="Assistente de voz aberto e em português para Windows.">
+<meta property="og:image" content="https://gabrielmabu.github.io/peek/imagens/capa.png">
+<meta name="theme-color" content="#6A4DFF">
+<link rel="icon" href="imagens/icone.png">
+<style>
+@font-face { font-family: Gabarito; src: url(fontes/gabarito-latin-wght-normal.woff2) format("woff2"); font-weight: 400 900; font-display: swap; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: Gabarito; src: url(fontes/gabarito-latin-ext-wght-normal.woff2) format("woff2"); font-weight: 400 900; font-display: swap; unicode-range: U+0100-02BA, U+1E00-1E9F, U+20A0-20AB; }
+:root {
+  --violeta: #6A4DFF; --limao: #C9F24D; --noite: #17132B; --lilas: #EDE9FF; --papel: #fff; --apagado: #514A78;
+  --borda: 24px;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--lilas); color: var(--noite); font: 450 1.125rem/1.55 Gabarito, "Trebuchet MS", sans-serif; }
+h1, h2, p, ul, ol, table, figure { margin: 0; }
+h1, h2 { font-weight: 800; letter-spacing: -.022em; text-wrap: balance; }
+h2 { font-size: clamp(2rem, 4.4vw, 3.1rem); line-height: 1.04; }
+a { color: inherit; text-underline-offset: .18em; }
+:focus-visible { outline: 3px solid var(--violeta); outline-offset: 3px; border-radius: 6px; }
+.largo { width: min(1160px, 100% - 2 * var(--borda)); margin-inline: auto; }
+.pular { position: absolute; left: -999px; } .pular:focus { left: 12px; top: 12px; background: #fff; padding: 8px 14px; z-index: 9; }
+
+/* Abertura: a página é o próprio mascote. O corpo dele é um balão de fala, e o texto é o que ele diz. */
+.abertura { background: var(--violeta); color: #fff; padding-bottom: 92px; overflow: hidden; }
+.topo { display: flex; justify-content: space-between; align-items: center; padding: 20px 0; font-weight: 600; }
+.topo b { font-size: 1.6rem; font-weight: 850; letter-spacing: -.03em; }
+.topo nav { display: flex; gap: 26px; }
+.topo :focus-visible { outline-color: var(--limao); }
+.corpo { --alto: 60px; position: relative; margin-top: 104px; background: var(--limao); color: var(--noite); border-radius: 84px; padding: var(--alto) 64px 72px; display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 32px; align-items: center; }
+.corpo h1 { font-size: clamp(2.7rem, 6.1vw, 5.1rem); line-height: .97; }
+.corpo p { margin-top: 24px; max-width: 34em; font-size: 1.25rem; line-height: 1.5; }
+.rabo { position: absolute; left: 66px; bottom: -61px; width: 120px; height: 90px; fill: var(--limao); }
+.rosto { position: relative; align-self: stretch; min-height: 300px; }
+.rosto svg { position: absolute; left: 50%; transform: translateX(-50%); overflow: visible; }
+#rosto { top: 12%; width: min(430px, 112%); }
+.rosto .orelhas { width: min(400px, 104%); bottom: calc(100% + var(--alto) - 26px); }
+.acoes { display: flex; flex-wrap: wrap; gap: 14px 26px; align-items: center; margin-top: 34px; font-weight: 650; }
+.botao { display: inline-block; background: var(--noite); color: #fff; text-decoration: none; padding: 15px 28px; border-radius: 999px; font-size: 1.15rem; }
+.botao:hover { background: #2E2750; }
+.nota { font-size: 1rem !important; margin-top: 22px !important; }
+
+section { padding: 104px 0 0; }
+
+/* Demonstração */
+.mesa { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 36px; margin-top: 34px; align-items: start; }
+.falas { display: grid; gap: 12px; }
+.falas button { font: inherit; font-weight: 600; line-height: 1.3; text-align: left; color: inherit; background: var(--papel); border: 0; border-radius: 22px 22px 22px 5px; padding: 16px 20px; cursor: pointer; }
+.falas button:hover { background: #fff; box-shadow: inset 0 0 0 3px var(--violeta); }
+.falas button[aria-pressed=true] { background: var(--violeta); color: #fff; }
+.falas p { font-size: .98rem; color: var(--apagado); padding: 6px 4px 0; }
+.palco { position: relative; height: 500px; background: #CFC6FF; border-radius: 28px; overflow: hidden; }
+.programa { position: absolute; left: 7%; top: 34px; width: min(480px, 86%); background: #F0F0F0; border: 1px solid #8d8aa5; box-shadow: 0 18px 40px rgba(60, 40, 150, .25); font: 14px/1.3 "Segoe UI", Tahoma, sans-serif; color: #111; }
+.programa[hidden] { display: none; }
+.programa header { background: #fff; padding: 8px 12px; display: flex; justify-content: space-between; }
+.programa header span { letter-spacing: .5em; margin-right: -.5em; }
+.formulario { padding: 18px 18px 22px; display: grid; grid-template-columns: 120px 1fr; gap: 12px 8px; align-items: center; }
+.campo { background: #fff; border: 1px solid #7a7a7a; height: 25px; padding: 3px 5px; white-space: nowrap; overflow: hidden; }
+.campo.agora { outline: 2px solid var(--violeta); }
+.programa .salvar { justify-self: start; font: inherit; padding: 4px 26px; background: #E1E1E1; border: 1px solid #adadad; }
+.conversa { padding: 16px; height: 232px; display: flex; flex-direction: column; gap: 8px; justify-content: flex-end; background: #FAF9FF; }
+.conversa p { background: #fff; border: 1px solid #ddd8f3; border-radius: 10px; padding: 7px 11px; max-width: 78%; align-self: flex-start; }
+.conversa p.minha { background: #DDF7D0; align-self: flex-end; }
+.escrita { margin: 0; padding: 12px 14px; background: #fff; border-top: 1px solid #ddd8f3; min-height: 44px; }
+.circulo { position: absolute; border: 5px solid var(--limao); border-radius: 50%; box-shadow: 0 0 0 2px rgba(23, 19, 43, .55), inset 0 0 0 2px rgba(23, 19, 43, .55); opacity: 0; transform: scale(.6); transition: opacity .2s, transform .35s cubic-bezier(.2, 1.4, .4, 1); pointer-events: none; }
+.circulo.ver { opacity: 1; transform: none; }
+.boneco { position: absolute; left: 0; top: 0; width: 118px; transition: transform .55s cubic-bezier(.65, 0, .35, 1); }
+.boneco svg { display: block; width: 100%; overflow: visible; }
+.balao { position: absolute; left: 0; top: 0; width: 318px; max-width: calc(100% - 20px); background: var(--noite); color: #fff; border-radius: 18px; padding: 13px 18px; font-size: 1rem; line-height: 1.35; transition: transform .55s cubic-bezier(.65, 0, .35, 1), opacity .2s; }
+.balao:empty { opacity: 0; }
+.balao small { display: block; color: #C6C0E3; font-size: .95rem; }
+.balao dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 14px; margin: 10px 0 14px; } .balao dt { color: #C6C0E3; } .balao dd { margin: 0; }
+.balao div { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.balao button { font: inherit; font-weight: 650; border: 0; border-radius: 999px; padding: 9px 0; cursor: pointer; background: #2E2750; color: #fff; }
+.balao button + button { background: var(--limao); color: var(--noite); }
+.balao :focus-visible { outline-color: var(--limao); }
+
+/* O que dá para pedir */
+.pedidos { margin-top: 30px; padding: 0; list-style: none; }
+.pedidos li { display: grid; grid-template-columns: 200px minmax(0, 1.25fr) minmax(0, 1fr); gap: 8px 32px; padding: 24px 0; border-top: 2px solid #CFC6FF; align-items: baseline; }
+.pedidos b { font-weight: 650; color: var(--violeta); }
+.pedidos q { font-size: 1.55rem; line-height: 1.18; font-weight: 700; letter-spacing: -.012em; quotes: "“" "”"; text-wrap: balance; }
+
+/* Quem manda */
+.mando { background: var(--papel); margin-top: 104px; padding: 88px 0; }
+.mando .largo { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 40px 80px; align-items: center; }
+.mando ul { margin-top: 26px; padding: 0; list-style: none; display: grid; gap: 15px; max-width: 37em; }
+.mando li { padding-left: 26px; position: relative; }
+.mando li::before { content: ""; position: absolute; left: 0; top: .5em; width: 13px; height: 11px; background: var(--limao); border-radius: 50% 50% 50% 12%; box-shadow: 0 0 0 2px var(--noite); }
+.mando figure { border-radius: 24px; overflow: hidden; background: #CFD9F5; }
+.mando img { display: block; width: 100%; height: auto; }
+
+table { border-collapse: collapse; width: 100%; margin-top: 28px; }
+th, td { text-align: left; vertical-align: top; padding: 15px 24px 15px 0; border-top: 2px solid #CFC6FF; }
+thead th { font-weight: 550; color: var(--apagado); border: 0; padding-bottom: 8px; }
+tbody th { font-weight: 700; }
+.rolar { overflow-x: auto; }
+.texto { max-width: 40em; margin-top: 20px; } .texto + .texto { margin-top: 14px; }
+
+.passos { margin: 32px 0 0; padding: 0; list-style: none; counter-reset: p; display: grid; grid-template-columns: repeat(3, 1fr); gap: 40px; }
+.passos li { counter-increment: p; }
+.passos li::before { content: counter(p); display: block; font-weight: 850; font-size: 3.6rem; line-height: 1; color: var(--violeta); margin-bottom: 10px; }
+.passos b { font-weight: 700; }
+
+footer { margin-top: 112px; background: var(--violeta); color: #fff; padding: 52px 0 56px; }
+footer .largo { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 18px 40px; }
+footer :focus-visible { outline-color: var(--limao); }
+
+@media (max-width: 900px) {
+  :root { --borda: 18px; }
+  section { padding-top: 76px; }
+  .abertura { padding-bottom: 72px; }
+  .topo nav a:first-child { display: none; }
+  .corpo { grid-template-columns: 1fr; border-radius: 56px; --alto: 34px; padding: 34px 26px 44px; margin-top: 74px; gap: 14px; }
+  .rosto { order: -1; min-height: 140px; } #rosto { width: 212px; top: 0; } .rosto .orelhas { width: 214px; bottom: calc(100% + var(--alto) - 14px); }
+  .rabo { left: 40px; width: 90px; bottom: -46px; height: 68px; }
+  .mesa, .mando .largo { grid-template-columns: 1fr; }
+  .palco { height: 650px; }
+  .pedidos li { grid-template-columns: 1fr; }
+  .passos { grid-template-columns: 1fr; gap: 28px; }
+  .mando { margin-top: 76px; padding: 64px 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .boneco, .balao, .circulo { transition: none; }
+}
+</style>
+</head>
+<body>
+<a class="pular" href="#conteudo">Ir para o conteúdo</a>
+<header class="abertura">
+  <div class="largo">
+    <div class="topo"><b>Peek</b><nav><a href="#pedir">O que ele faz</a><a href="#instalar">Instalar</a><a href="https://github.com/gabrielmabu/peek">GitHub</a></nav></div>
+    <div class="corpo">
+      <div>
+        <h1>Fale o que precisa. Eu uso o computador.</h1>
+        <p>Sou o Peek. Abro, preencho, clico e escrevo nos programas que você já tem no Windows. E pergunto antes de salvar, enviar ou apagar.</p>
+        <div class="acoes"><a class="botao" href="https://github.com/gabrielmabu/peek/releases/latest">Baixar para Windows</a><a href="#demonstracao">Ver uma demonstração</a></div>
+        <p class="nota">Grátis, de código aberto e em português.</p>
+      </div>
+      <div class="rosto" aria-hidden="true">
+        <svg viewBox="0 0 240 84" class="orelhas">
+          <g fill="#C9F24D"><path d="M-18 14C-36-20-27-55 0-70 27-55 36-20 18 14Z" transform="translate(58 78) rotate(-16) scale(1.1)"/><path d="M-18 14C-36-20-27-55 0-70 27-55 36-20 18 14Z" transform="translate(182 78) rotate(16) scale(1.1)"/></g>
+          <g fill="#6A4DFF"><path d="M-8 4C-18-18-14-40 0-51 14-40 18-18 8 4Z" transform="translate(58 78) rotate(-16) scale(1.1)"/><path d="M-8 4C-18-18-14-40 0-51 14-40 18-18 8 4Z" transform="translate(182 78) rotate(16) scale(1.1)"/></g>
+        </svg>
+        <svg viewBox="0 0 240 150" id="rosto">
+          <g id="olhos"><g fill="#17132B"><ellipse cx="80" cy="56" rx="19" ry="29"/><ellipse cx="160" cy="56" rx="19" ry="29"/></g><g fill="#fff"><circle cx="87" cy="45" r="6"/><circle cx="167" cy="45" r="6"/></g></g>
+          <path d="M97 112Q120 134 143 112" fill="none" stroke="#17132B" stroke-width="9" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <svg class="rabo" viewBox="0 0 120 90" aria-hidden="true"><path d="M30 0C44 30 32 62 0 90 48 90 92 60 118 0Z"/></svg>
+    </div>
+  </div>
+</header>
+
+<main id="conteudo">
+<section id="demonstracao"><div class="largo">
+  <h2>Toque num pedido e veja</h2>
+  <div class="mesa">
+    <div class="falas">
+      <button data-cena="pedido">Lança 50 galões pro Mercado São João, entrega amanhã</button>
+      <button data-cena="mensagem">Avisa a Ana que o pedido saiu</button>
+      <button data-cena="mostrar">Onde eu mudo a data de entrega?</button>
+      <p>Aqui é uma simulação. No seu computador ele faz isso nos programas de verdade.</p>
+    </div>
+    <div class="palco" id="palco">
+      <div class="programa" id="erp"><header>Pedido de venda <span aria-hidden="true">–□×</span></header>
+        <div class="formulario">
+          <span>Cliente</span><div class="campo" id="f-cliente"></div>
+          <span>Produto</span><div class="campo" id="f-produto"></div>
+          <span>Quantidade</span><div class="campo" id="f-quantidade"></div>
+          <span>Data de entrega</span><div class="campo" id="f-entrega"></div>
+          <span></span><div class="salvar" id="f-salvar">Salvar</div>
+          <span id="f-aviso" style="grid-column: 1 / -1">Pronto</span>
+        </div></div>
+      <div class="programa" id="chat" hidden><header>Ana, Mercado São João <span aria-hidden="true">–□×</span></header>
+        <div class="conversa" id="c-conversa"><p>Oi! O pedido de hoje já saiu?</p></div>
+        <p class="escrita" id="c-escrita"></p></div>
+      <div class="circulo" id="circulo"></div>
+      <div class="boneco" id="boneco"></div>
+      <div class="balao" id="balao" aria-live="polite"></div>
+    </div>
+  </div>
+</div></section>
+
+<section id="pedir"><div class="largo">
+  <h2>O que dá para pedir</h2>
+  <ul class="pedidos">
+    <li><b>Sistema da empresa</b><q>Preenche esse pedido e me mostra antes de salvar</q><span>Lê os campos da janela, preenche e confere um por um. Digita também a grade de itens, linha por linha.</span></li>
+    <li><b>Excel</b><q>Faz um relatório de vendas por vendedor, com gráfico</q><span>As contas são feitas por código, com todas as linhas. O arquivo original fica como estava.</span></li>
+    <li><b>WhatsApp e Instagram</b><q>Responde pra Ana que a entrega é às nove</q><span>Abre a conversa no navegador e escreve. O envio espera o seu sim.</span></li>
+    <li><b>E-mail e agenda</b><q>Escreve um e-mail pro Paulo confirmando a visita de sexta</q><span>Abre o Gmail, o Outlook ou a agenda com tudo escrito.</span></li>
+    <li><b>Qualquer tela</b><q>O que é isto aqui?</q><span>Olha a janela e explica, ou voa até o botão e mostra onde clicar.</span></li>
+  </ul>
+</div></section>
+
+<div class="mando" id="controle"><div class="largo">
+  <div>
+    <h2>Quem manda é você</h2>
+    <ul>
+      <li>Salvar, enviar, comprar e apagar abrem um cartão com o que está na tela. Sem o seu sim, nada disso acontece.</li>
+      <li>Clicou ou digitou no meio do trabalho? Ele para e olha a tela de novo.</li>
+      <li>Diga “para”, toque no mascote ou aperte Esc duas vezes para interromper.</li>
+      <li>Senhas, gerenciadores de senha e sites de banco ficam fora do alcance dele.</li>
+      <li>A sua voz vira texto no próprio computador. O som não sai dele e não é gravado.</li>
+      <li>Para a IA vão o pedido, o texto da janela em uso e, se você deixar, uma imagem dela.</li>
+    </ul>
+  </div>
+  <figure><img src="imagens/cartao.png" width="760" height="760" alt="O mascote aponta o botão Salvar de um pedido preenchido e um cartão pergunta se pode clicar" loading="lazy"></figure>
+</div></div>
+
+<section><div class="largo">
+  <h2>Você escolhe a IA</h2>
+  <div class="rolar"><table>
+    <thead><tr><th>Opção</th><th>Custo</th><th>Bom para</th></tr></thead>
+    <tbody>
+      <tr><th>Claude, com chave da API</th><td>Pago por uso</td><td>Pedidos com várias etapas. É o padrão.</td></tr>
+      <tr><th>Gemini, com chave da API</th><td>Grátis com limite, ou pago por uso</td><td>Experimentar sem gastar. No grátis, o Google pode usar os dados.</td></tr>
+      <tr><th>Aplicativo do Claude</th><td>Incluído no seu plano</td><td>Quem já assina. Você pede no aplicativo, e o Peek executa.</td></tr>
+      <tr><th>Modelo no seu computador</th><td>Grátis</td><td>Dados que não podem sair. Pede um computador potente.</td></tr>
+    </tbody>
+  </table></div>
+</div></section>
+
+<section><div class="largo">
+  <h2>E o Skydive, da OpenAI?</h2>
+  <p class="texto">O Skydive acompanha a tela como um vídeo ao vivo e conversa quase sem intervalo. O Peek não chega a isso: ele lê os controles das janelas e olha uma imagem quando precisa.</p>
+  <p class="texto">Em troca, o código é aberto, a voz é processada no seu computador, você escolhe a IA e dá para adaptar aos programas da sua empresa.</p>
+</div></section>
+
+<section id="instalar"><div class="largo">
+  <h2>Comece em três passos</h2>
+  <ol class="passos">
+    <li><b>Baixe e instale.</b> O Windows ainda não conhece o Peek e mostra um aviso. Clique em “Mais informações” e em “Executar assim mesmo”. Não precisa de senha de administrador.</li>
+    <li><b>Escolha a IA.</b> Cole a sua chave no próprio aplicativo. Ela fica guardada no cofre do Windows.</li>
+    <li><b>Chame pelo nome.</b> Toque no mascote para ligar o microfone. Na primeira vez ele baixa a voz, cerca de 620 MB. Depois, é só dizer “Peek” e o pedido.</li>
+  </ol>
+  <div class="acoes"><a class="botao" href="https://github.com/gabrielmabu/peek/releases/latest">Baixar para Windows</a><a href="https://github.com/gabrielmabu/peek">Ver o código no GitHub</a></div>
+</div></section>
+</main>
+
+<footer><div class="largo"><span>Peek é um projeto aberto de Gabriel Burgo, sob licença MIT.</span><a href="https://github.com/gabrielmabu/peek/issues">Contar um problema ou uma ideia</a></div></footer>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const calmo = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// --- O rosto da abertura segue o cursor e pisca ---
+{
+  const olhos = $("olhos"), rosto = $("rosto");
+  let x = 0, y = 0;
+  const por = (pisca) => olhos.setAttribute("transform", `translate(${x} ${y})` + (pisca ? " translate(0 56) scale(1 .08) translate(0 -56)" : ""));
+  addEventListener("pointermove", (e) => {
+    const c = rosto.getBoundingClientRect();
+    const dx = e.clientX - (c.left + c.width / 2), dy = e.clientY - (c.top + c.height / 3), d = Math.hypot(dx, dy) || 1;
+    const forca = Math.min(1, d / 240);
+    x = dx / d * 13 * forca; y = dy / d * 11 * forca; por(false);
+  }, { passive: true });
+  if (!calmo) setInterval(() => { por(true); setTimeout(() => por(false), 120); }, 4300);
+}
+
+// --- O mascote, com as mesmas formas e poses do programa ---
+const FORMA = {
+  orelha: "M-18 14C-36-20-27-55 0-70 27-55 36-20 18 14Z", miolo: "M-8 4C-18-18-14-40 0-51 14-40 18-18 8 4Z",
+  corpo: "M120 62C166 62 198 92 198 132 198 172 166 200 122 200 108 200 96 197 86 192 76 202 62 208 46 208 56 198 58 186 54 172 46 160 42 147 42 132 42 92 74 62 120 62Z",
+};
+const boneco = { estado: "repouso", x: 0, y: 0 };
+function desenhar(t) {
+  const b = Math.sin(t * 1.8) * 3, n = .35 + .35 * Math.abs(Math.sin(t * 7)), e = boneco.estado;
+  const [l, r, s] = { repouso: [-36 + b, 36 - b, 1], ouvindo: [-15 - n * 5, 15 + n * 5, 1 + n * .18], pensando: [-14 + b, 66 + b * 2, 1], falando: [-30 - n * 12, 30 + n * 12, 1] }[e];
+  const pisca = t > 0 && t % 3.7 < .13, [ox, oy] = e === "pensando" ? [9, -11] : [0, 0], alto = pisca ? 2 : e === "ouvindo" ? 17 : 14;
+  const orelha = (x, g) => `<g transform="translate(${x} 84) rotate(${g}) scale(${s})"><path d="${FORMA.orelha}" fill="#C9F24D"/><path d="${FORMA.miolo}" fill="#6A4DFF"/></g>`;
+  const olho = (x) => `<ellipse cx="${x + ox}" cy="${128 + oy}" rx="11" ry="${alto}" fill="#17132B"/>` + (pisca ? "" : `<circle cx="${x + 4 + ox}" cy="${122 + oy}" r="3.6" fill="#fff"/>`);
+  const boca = e === "falando" ? `<ellipse cx="120" cy="162" rx="13" ry="${3 + n * 13}" fill="#17132B"/>`
+    : `<path d="${e === "pensando" ? "M112 161Q121 159.5 130 158" : "M107 156Q120 169 133 156"}" fill="none" stroke="#17132B" stroke-width="6" stroke-linecap="round"/>`;
+  $("boneco").innerHTML = `<svg viewBox="20 -6 200 220" role="img" aria-label="Mascote do Peek"><g transform="translate(0 ${Math.sin(t * 2) * 4})">${orelha(82, l)}${orelha(158, r)}<path d="${FORMA.corpo}" fill="#C9F24D"/>${olho(93)}${olho(147)}${boca}</g></svg>`;
+}
+let visivel = false;
+new IntersectionObserver(([v]) => { const antes = visivel; visivel = v.isIntersecting; if (visivel && !antes && !calmo) requestAnimationFrame(quadro); }).observe($("palco"));
+function quadro(ms) { if (!visivel) return; desenhar(ms / 1000); requestAnimationFrame(quadro); }
+
+// --- O palco ---
+const palco = $("palco"), balao = $("balao"), circulo = $("circulo");
+function arrumar() {
+  const w = palco.clientWidth, h = palco.clientHeight;
+  $("boneco").style.transform = `translate(${boneco.x}px, ${boneco.y}px)`;
+  const largura = balao.offsetWidth, altura = balao.offsetHeight;
+  let x = Math.max(10, Math.min(w - largura - 10, boneco.x + 59 - largura / 2)), y = boneco.y - altura - 4;
+  if (boneco.apontando || y < 8) {
+    y = boneco.y + 126;
+    // Não cabe embaixo: o cartão vai para o lado e deixa o mascote e o alvo à vista.
+    if (y + altura > h - 10 && w > 700) { x = w - largura - 10; y = Math.max(10, h - altura - 26); }
+    y = Math.min(h - altura - 10, y);
+  }
+  balao.style.transform = `translate(${x}px, ${y}px)`;
+}
+function casa() { boneco.apontando = false; boneco.x = palco.clientWidth - 142; boneco.y = palco.clientHeight - 150; arrumar(); }
+function estado(e) { boneco.estado = e; if (calmo) desenhar(0); }
+function dizer(texto, ouvido = "") {
+  balao.replaceChildren();
+  if (ouvido) { const s = document.createElement("small"); s.textContent = ouvido; balao.append(s); }
+  balao.append(texto); arrumar();
+}
+function apontar(alvo) {
+  // Num campo comprido, o círculo marca só o começo, onde está o valor.
+  const p = palco.getBoundingClientRect(), a = alvo.getBoundingClientRect(), largo = Math.min(a.width, 96), raio = largo / 2 + 9;
+  const cx = a.left - p.left + largo / 2, cy = a.top - p.top + a.height / 2;
+  Object.assign(circulo.style, { left: `${cx - raio}px`, top: `${cy - raio}px`, width: `${raio * 2}px`, height: `${raio * 2}px` });
+  circulo.classList.add("ver");
+  boneco.apontando = true;
+  boneco.x = Math.max(4, cx - raio - 96); boneco.y = Math.min(palco.clientHeight - 130, cy + 8); arrumar();
+}
+
+let vez = 0;
+class Trocou extends Error {}
+const pausa = (ms) => { const minha = vez; return new Promise((ok, nao) => setTimeout(() => (minha === vez ? ok() : nao(new Trocou())), calmo ? Math.min(ms, 500) : ms)); };
+async function escrever(alvo, texto) {
+  alvo.classList.add("agora");
+  for (let i = 1; i <= texto.length; i++) { alvo.textContent = texto.slice(0, i); if (!calmo) await pausa(24); }
+  alvo.classList.remove("agora");
+}
+function perguntar(titulo, linhas) {
+  balao.replaceChildren(titulo);
+  const dl = document.createElement("dl"), fila = document.createElement("div");
+  for (const [a, b] of linhas) { const dt = document.createElement("dt"), dd = document.createElement("dd"); dt.textContent = a; dd.textContent = b; dl.append(dt, dd); }
+  const minha = vez;
+  const resposta = new Promise((ok) => ["Não", "Sim, pode"].forEach((nome, i) => {
+    const b = document.createElement("button"); b.textContent = nome; b.onclick = () => minha === vez && ok(i === 1); fila.append(b);
+  }));
+  balao.append(dl, fila); estado("ouvindo"); arrumar();
+  return resposta;
+}
+const amanha = () => { const d = new Date(); d.setDate(d.getDate() + 1); return d.toLocaleDateString("pt-BR"); };
+function limpar(janela) {
+  circulo.classList.remove("ver");
+  $("erp").hidden = janela !== "erp"; $("chat").hidden = janela !== "chat";
+  for (const c of document.querySelectorAll(".campo")) { c.textContent = ""; c.classList.remove("agora"); }
+  $("f-aviso").textContent = "Pronto"; $("c-escrita").textContent = "";
+  for (const p of document.querySelectorAll(".minha")) p.remove();
+}
+async function ouvir(frase) {
+  casa(); estado("ouvindo");
+  const palavras = `Peek, ${frase[0].toLowerCase()}${frase.slice(1)}`.split(" ");
+  for (let i = 1; i <= palavras.length; i++) { dizer("", palavras.slice(0, i).join(" ")); await pausa(130); }
+  estado("pensando"); await pausa(650);
+}
+const CENAS = {
+  async pedido(frase) {
+    limpar("erp"); await ouvir(frase); dizer("Preenchendo…", frase);
+    for (const [id, v] of [["cliente", "Mercado São João"], ["produto", "Água 20L"], ["quantidade", "50"], ["entrega", amanha()]]) await escrever($(`f-${id}`), v);
+    apontar($("f-salvar"));
+    const sim = await perguntar("Clicar em “Salvar” em Pedido de venda?", [["Cliente", "Mercado São João"], ["Produto", "Água 20L"], ["Quantidade", "50"], ["Entrega", amanha()]]);
+    circulo.classList.remove("ver"); estado("falando");
+    if (sim) { $("f-aviso").textContent = "Pedido 1048 salvo com sucesso"; dizer("Pronto! Pedido de 50 galões salvo."); } else dizer("Tudo bem, não salvei. O que eu mudo?");
+    await pausa(2600); estado("repouso"); casa();
+  },
+  async mensagem(frase) {
+    limpar("chat"); await ouvir(frase); dizer("Escrevendo…", frase);
+    const texto = "Oi, Ana! Saiu agora há pouco. Chega ainda hoje.";
+    await escrever($("c-escrita"), texto);
+    const sim = await perguntar("Apertar Enter para enviar?", [["Conversa", "Ana"], ["Mensagem", texto]]);
+    estado("falando");
+    if (sim) { const p = document.createElement("p"); p.className = "minha"; p.textContent = texto; $("c-conversa").append(p); $("c-escrita").textContent = ""; dizer("Enviei pra Ana."); } else dizer("Não enviei. Deixei escrito pra você ajustar.");
+    await pausa(2600); estado("repouso"); casa();
+  },
+  async mostrar(frase) {
+    limpar("erp"); $("f-cliente").textContent = "Mercado São João"; $("f-produto").textContent = "Água 20L"; $("f-quantidade").textContent = "50"; $("f-entrega").textContent = amanha();
+    await ouvir(frase); estado("falando"); apontar($("f-entrega"));
+    dizer("É aqui. Clique, escreva a data nova e depois salve.");
+    await pausa(5200); circulo.classList.remove("ver"); estado("repouso"); casa(); dizer("");
+  },
+};
+for (const botao of document.querySelectorAll("[data-cena]")) botao.onclick = async () => {
+  vez++;
+  document.querySelectorAll("[data-cena]").forEach((b) => b.setAttribute("aria-pressed", b === botao));
+  try { await CENAS[botao.dataset.cena](botao.textContent); botao.setAttribute("aria-pressed", "false"); } catch (e) { if (!(e instanceof Trocou)) throw e; }
+};
+desenhar(0); casa(); dizer("Oi! Escolha um pedido.");
+addEventListener("resize", () => (boneco.apontando ? arrumar() : casa()));
+</script>
+</body>
+</html>

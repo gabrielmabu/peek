@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -14,6 +15,7 @@ from claude_falso import servir  # noqa: E402
 from PySide6.QtCore import QPoint, QTimer  # noqa: E402
 from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
 
+from peek import teclado  # noqa: E402
 from peek.assistente.app import Assistente  # noqa: E402
 from peek.mao import Mao  # noqa: E402
 from peek.teclado import janela_da_frente  # noqa: E402
@@ -40,6 +42,7 @@ def campos(corpo):
 def roteiro(n, corpo):
     usa = lambda nome, **i: {"type": "tool_use", "name": nome, "input": i}  # noqa: E731
     if n == 1:
+        print("PEDIDO:", corpo["messages"][0]["content"][:120], flush=True)
         assert "Pedido de Venda" in corpo["messages"][0]["content"], "a lista de janelas não foi no pedido"
         return [usa("ler_tela", janela="j1", procurar="")] if ID == "j1" else [usa("ler_tela", janela=ID, procurar="")]
     if n == 2:
@@ -116,7 +119,27 @@ def tour():
 a.pergunta.connect(cartao)
 a.respondeu.connect(fim)
 a.falhou.connect(lambda t: (print("FALHOU:", t), app.exit(1)))
-QTimer.singleShot(800, lambda: a.pedir("lança cinquenta galões pro Mercado São João"))
+
+
+def chamar_pelo_atalho():
+    """Como a pessoa faz: Ctrl+Alt+P, escreve e aperta Enter."""
+    import ctypes
+
+    u = ctypes.windll.user32
+    for tecla, soltar in ((0x11, 0), (0x12, 0), (0x50, 0), (0x50, 2), (0x12, 2), (0x11, 2)):
+        u.keybd_event(tecla, 0, soltar, 0)
+        time.sleep(0.03)
+    time.sleep(0.7)
+    fatos["caixa_abriu"] = a.escrever.isVisible()
+    fatos["frente_ao_escrever"] = janela_da_frente()
+    if fatos["frente_ao_escrever"] == os.getpid():
+        teclado.digitar("lança cinquenta galões pro Mercado São João", os.getpid())
+        teclado.tecla("enter", os.getpid())
+    else:
+        app.exit(3)
+
+
+QTimer.singleShot(800, lambda: threading.Thread(target=chamar_pelo_atalho, daemon=True).start())
 QTimer.singleShot(60000, lambda: (print("DEMOROU"), app.exit(2)))
 codigo = app.exec()
 subprocess.run(["taskkill", "/F", "/T", "/PID", str(programa.pid)], check=False, capture_output=True)
