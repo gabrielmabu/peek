@@ -144,7 +144,7 @@ nuvem.TranscritorGemini.__init__.__defaults__ = (
 def claude(n, corpo):
     marca("IA recebeu", str(corpo["messages"][-1]["content"])[:90])
     time.sleep(7 if n == 1 else 1)  # trabalho demorado: a sala não pode ser ouvida
-    return [{"type": "text", "text": "Pronto, lancei. Quer que eu avise alguém?" if n == 1 else "Avisei."}]
+    return [{"type": "text", "text": "São 50 galões, para amanhã. Quer que eu avise alguém?" if n == 1 else "Avisei."}]
 
 
 class MaoFalsa:
