@@ -71,6 +71,8 @@ class AgenteCompativel(Agente):
         if not re.match(r"https://|http://(localhost|127\.0\.0\.1)[:/]", url + "/"):
             raise RuntimeError("O endereço do modelo precisa ser https, ou http só neste computador.")
         self.url, self.chave = url.rstrip("/") + "/chat/completions", chave
+        # O Gemini pensa bastante por padrão. Aqui a pessoa está esperando na frente da tela.
+        self.extras = {"reasoning_effort": "low"} if "generativelanguage.googleapis.com" in url else {}
 
     def _turno(self):
         corpo = {
@@ -78,7 +80,13 @@ class AgenteCompativel(Agente):
             "messages": [{"role": "system", "content": INSTRUCAO}, *self.historico],
             "tools": FERRAMENTAS,
         }
-        resposta = pedir(self.url, self.chave, corpo)
+        try:
+            resposta = pedir(self.url, self.chave, {**corpo, **self.extras})
+        except RuntimeError as erro:
+            if not (self.extras and "recusou" in str(erro)):
+                raise
+            self.extras = {}  # esse modelo não aceita o ajuste: segue sem ele
+            resposta = pedir(self.url, self.chave, corpo)
         try:
             mensagem = resposta["choices"][0]["message"]
         except (KeyError, IndexError, TypeError):

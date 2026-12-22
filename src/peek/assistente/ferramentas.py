@@ -26,7 +26,7 @@ from ..teclado import NO_WINDOWS, PessoaNoComando, digitar
 from ..tela import Botao, Campo, Tela, TelaMudou
 from ..texto import normalizar
 from . import mesa, receitas
-from .mesa import TECLAS_COM_LICENCA, Coberto, Mesa
+from .mesa import TECLAS_COM_LICENCA, TECLAS_F, TERMINAIS, Coberto, Mesa
 
 # Só navegação. O resto pede licença para a janela, e o que grava ou envia pede sempre.
 LIVRES = {
@@ -288,7 +288,7 @@ class Ferramentas(Mesa):
                 "minimizada": bool(j.get("minimized")),
             }
             for j in self.mao.janelas()
-            if j.get("title") and not j["title"].startswith("Peek")
+            if j.get("title") and not self._nossa(j)
         ]
         return {"janelas": janelas[:25], "perfis": self._perfis()}
 
@@ -509,7 +509,7 @@ class Ferramentas(Mesa):
         tela = self._ler(j["id"])
         teclas = teclas.lower().replace(" ", "")
         if teclas not in TECLAS_LIVRES:
-            if teclas in TECLAS_COM_LICENCA:
+            if self._basta_a_licenca(j, tela, teclas):
                 self._licenca(j)
             elif not self.autorizar(f"Apertar {teclas} em {tela.titulo}?", self._resumo(j["id"], tela)):
                 raise NaoDeu("a pessoa não autorizou essas teclas")
@@ -519,6 +519,17 @@ class Ferramentas(Mesa):
         self.vez.terminei()
         return self._depois(janela, set(tela.textos), ids, tela)
 
+    def _basta_a_licenca(self, j: dict, tela: Tela, teclas: str) -> bool:
+        """Teclas de efeito conhecido. O que pode gravar, enviar ou executar pede cartão próprio."""
+        programa = self._programa(j)
+        if teclas not in TECLAS_COM_LICENCA or programa in TERMINAIS:
+            return False
+        if teclas in TECLAS_F:
+            return tela.pagina or programa == "excel"
+        if teclas == "space":  # num botão, espaço é um clique
+            return bool(tela.foco) and not self._num_botao(tela)
+        return True
+
     def _depois(self, janela: str, antes: set[str], ids: set[str], tela_antes: Tela | None = None) -> dict:
         """O que mudou na tela, para a IA não precisar pedir outra leitura."""
         time.sleep(0.4)
@@ -526,7 +537,7 @@ class Ferramentas(Mesa):
         novas = [
             {"id": self._apelido(j["id"]), "titulo": j.get("title", "")}
             for j in abertas
-            if j["id"] not in ids and j.get("title") and not j["title"].startswith("Peek")
+            if j["id"] not in ids and j.get("title") and not self._nossa(j)
         ]
         if self._real(janela) not in {j["id"] for j in abertas}:
             return {"feito": True, "janela_fechou": True, "janelas_novas": novas}
