@@ -101,6 +101,22 @@ def janelas():
         print("travada" if bloqueada(k["id"]) else "livre", "na frente" if k.get("is_focused") else "", flush=True)
 
 
+def por_dentro(janela):
+    """Como o Windows descreve os campos do “Salvar como”, para saber o que mudou se um dia ele mudar."""
+
+    def visitar(no):
+        if no.get("role") in ("combobox", "textfield"):
+            print(
+                "  nó",
+                {k: v for k, v in no.items() if k not in ("children", "bounds", "available_actions")},
+                flush=True,
+            )
+        for filho in no.get("children") or []:
+            visitar(filho)
+
+    visitar(f.mao.arvore(f.apelidos[janela]).get("tree") or {})
+
+
 def foto(nome):
     if os.environ.get("FOTOS") and f.imagem:
         Path(os.environ["FOTOS"], f"exportar-{nome}.jpg").write_bytes(base64.b64decode(f.imagem))
@@ -142,9 +158,11 @@ def exportar(demora):
         r = usar("clicar_em", janela=j, **meio, descricao="Excel", tipo="simples")
         conferir("não clicou através do “Salvar como”", "por cima" in r.get("erro", "") and "janela_nova" in r)
 
+    por_dentro(dialogo)
     campos = r["janela_nova"]["conteudo_da_tela"]["campos"]
+    print("  campos:", campos, "botões:", [b.rotulo for b in f.telas[dialogo].botoes][:40], flush=True)
     campo = next((c for c in campos if re.search("file name|nome", c["nome"], re.I)), None)
-    conferir("achou o campo do nome", bool(campo))
+    conferir("achou o campo do nome, e ele aceita texto", bool(campo) and campo["tipo"] == "texto")
     r = usar("preencher", janela=dialogo, campos=[{"campo": campo["id"], "valor": nome}])
     conferir("trocou o nome", all(c["conferido"] for c in r.get("campos") or [{"conferido": False}]))
     salvar = next(b.rotulo for b in f.telas[dialogo].botoes if b.rotulo in ("Save", "Salvar"))

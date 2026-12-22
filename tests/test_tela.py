@@ -123,3 +123,20 @@ def test_janela_minimizada():
 )
 def test_limpar_rotulo(bruto, limpo):
     assert limpar_rotulo(bruto) == limpo
+
+
+def test_nome_do_arquivo_no_salvar_como_aceita_o_que_a_pessoa_disser():
+    """No Windows ele é uma lista com os nomes usados antes. O Piko procurava o nome novo nela e não achava."""
+
+    def lista(nome, codigo, valor, x):
+        texto = campo(nome, x, 10, f"@s:dentro-{codigo}", valor, native_id={"value": "1001"})
+        return campo(
+            nome, x, 10, f"@s:{codigo}", valor, papel="combobox", children=[texto], native_id={"value": codigo}
+        )
+
+    tela = ler(
+        arvore(lista("File name:", "FileNameControlHost", "relatorio.csv", 10), lista("Vendedor", "77", "Ana", 300))
+    )
+    nome, vendedor = tela.campos
+    assert (nome.tipo, nome.rotulo, nome.valor) == ("texto", "File name", "relatorio.csv")
+    assert nome.ref == "@s:dentro-FileNameControlHost" and vendedor.tipo == "lista"  # a do sistema continua fechada

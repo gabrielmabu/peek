@@ -13,6 +13,8 @@ from dataclasses import dataclass, field, replace
 
 from .texto import contem, normalizar
 
+# “Nome” em “Salvar como” e em “Abrir”, do Windows: é uma lista dos nomes já usados, mas aceita qualquer outro.
+NOME_DO_ARQUIVO = {"FileNameControlHost", "1148"}
 TIPOS = {
     "textfield": "texto",
     "incrementor": "texto",
@@ -264,6 +266,8 @@ def ler(dados: dict, rotulos: list[str] | None = None, escritos: Sequence[tuple[
         if papel in ("table", "grid") and (area := _caixa(no)):
             tabelas.append(area)
         tipo = TIPOS.get(papel)
+        if tipo == "lista" and (no.get("native_id") or {}).get("value") in NOME_DO_ARQUIVO:
+            tipo = "texto"
         if tipo:
             vistos += 1
             fora += "offscreen" in estados
@@ -278,8 +282,8 @@ def ler(dados: dict, rotulos: list[str] | None = None, escritos: Sequence[tuple[
                 if not valor.strip(" \ufffc"):  # o navegador no Linux não diz o valor, só marca a opção
                     marcadas = [d["name"] for d in _descendentes(no) if d.get("name") and _escolhida(d)]
                     valor = marcadas[0] if len(marcadas) == 1 else ""
-            elif papel == "incrementor":
-                # O campo numérico com setinhas costuma guardar a caixa de texto dentro dele.
+            elif papel in ("incrementor", "combobox"):
+                # O campo numérico com setinhas costuma guardar a caixa de texto dentro dele. O nome do arquivo também.
                 dentro = next((d for d in _descendentes(no) if d.get("role") == "textfield" and d.get("ref_id")), None)
                 if dentro:
                     ref, valor = dentro["ref_id"], dentro.get("value") or valor

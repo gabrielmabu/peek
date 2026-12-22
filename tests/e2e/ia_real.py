@@ -1,7 +1,8 @@
 """Mede o Piko com uma IA de verdade, em programas de verdade e com dados inventados. Gasta a chave: só roda à mão.
 
 Uso: GEMINI_API_KEY=... python tests/e2e/ia_real.py MODELO [MODELO...]
-"Gemini" mede a escolha automática. "gemini-x@minimal" mede um modelo num nível de raciocínio.
+"Gemini" mede a escolha automática, e "capaz" a de "Gemini, mais capaz". "gemini-x@minimal" mede um modelo num nível de
+raciocínio.
 
 Outro serviço, com o mesmo formato: IA_URL e IA_CHAVE. "modelo@direto" pede para responder sem raciocinar antes.
 CASOS=prova compara muitos modelos em segundos, num programa simulado e em qualquer sistema.
@@ -101,6 +102,9 @@ def rodar(modelo, nome, pedido, conferir, alvo=None, ajustar=lambda f: None, mao
     f.usar = usar
     nada = lambda *_: None  # noqa: E731
     nome_do_modelo, _, raciocinio = modelo.partition("@")  # gemini-x@minimal mede o mesmo modelo pensando menos
+    nome_do_modelo = {"capaz": compativel.CAPAZ}.get(
+        nome_do_modelo, nome_do_modelo
+    )  # pela linha de comando, sem espaço
     agente = compativel.AgenteCompativel(URL, CHAVE, f, nada, nada, nada, nome_do_modelo, gasto=gasto)
     if agente.guardado:  # como no uso normal, em que a mesma cópia serve para vários pedidos
         vars(agente.guardado).update(COPIAS)

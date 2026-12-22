@@ -417,6 +417,18 @@ def test_pronto_por_voz_ou_toque_termina_a_aula(app):
     app.ensinando = False
 
 
+def test_escolher_o_gemini_mais_capaz_vale_e_fica_marcado(app, monkeypatch):
+    from piko.assistente import app as modulo
+    from piko.assistente.config import Config
+
+    monkeypatch.setattr(modulo, "ler_chave", lambda conta="": "k")
+    monkeypatch.setattr(app, "_testar_chave", lambda: None)
+    for modelo, no_menu in ((modulo.AUTOMATICO, "Gemini, econômico"), (modulo.CAPAZ, "Gemini, mais capaz e mais caro")):
+        app.usar_gemini(modelo)
+        opcoes = next(m for m in app._menu().findChildren(modulo.QMenu) if m.title() == "Modelo").actions()
+        assert [a.text() for a in opcoes if a.isChecked()] == [no_menu] and Config.ler().modelo == modelo
+
+
 def test_passou_do_limite_do_dia_ele_pergunta(app, monkeypatch):
     from piko.assistente import app as modulo
 
