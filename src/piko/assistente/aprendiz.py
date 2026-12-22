@@ -74,7 +74,9 @@ class Olheiro:
         self.base: dict[str, dict[str, str]] = {}  # os valores que já foram contados
         self.tocados: dict[str, set[str]] = {}  # campos em que a pessoa entrou
         self.fotos: dict[str, object] = {}
-        self.leituras: deque[tuple[float, dict, Tela, object]] = deque(maxlen=8)  # (hora em que acabou, janela, …)
+        # (começou, acabou, janela, tela, foto). Ler demora, e o que ela faz no meio pode estar ou não na leitura.
+        self.leituras: deque[tuple[float, float, dict, Tela, object]] = deque(maxlen=8)
+        self.comecou_em: dict[str, float] = {}
         self.lida_em: dict[str, float] = {}  # a hora do que está em `vistas`
         self.contada_em: dict[str, float] = {}  # a hora do que está em `base`
         self.frente = ""
@@ -130,10 +132,12 @@ class Olheiro:
             j = next((j for j in self.mao.janelas() if j.get("is_focused")), None)
             if not j or not self.pode(j):
                 return ""
+            comecou = time.monotonic()
             tela = self.ler(j["id"])
         except Exception:  # fechou, travou ou ainda está abrindo: a próxima leitura resolve
             return ""
-        agora = self.lida_em[j["id"]] = time.monotonic()
+        self.comecou_em[j["id"]], agora = comecou, time.monotonic()
+        self.lida_em[j["id"]] = agora
         self.janelas[j["id"]], self.vistas[j["id"]], self.frente = j, tela, j["id"]
         if j["id"] not in self.base:
             self.base[j["id"]], self.contada_em[j["id"]] = _valores(tela), agora
@@ -144,17 +148,18 @@ class Olheiro:
                 self.fotos[j["id"]] = self.foto(j)
             except Exception:
                 self.fotos.pop(j["id"], None)
-        self.leituras.append((agora, j, tela, self.fotos.get(j["id"])))
+        self.leituras.append((comecou, agora, j, tela, self.fotos.get(j["id"])))
         LOG.debug("%.2f leu %s, com valor: %s", agora, j["id"], [c.rotulo for c in tela.campos if c.valor])
         return j["id"]
 
     def _voltar(self, hora: float) -> None:
         """A leitura que acabou depois do gesto já pode mostrar o efeito dele: vale a anterior."""
-        for quando, j, tela, foto in list(self.leituras):
-            if quando > hora:
+        for comecou, acabou, j, tela, foto in list(self.leituras):
+            if acabou > hora:
                 break
             id_ = self.frente = j["id"]
-            self.janelas[id_], self.vistas[id_], self.lida_em[id_] = j, tela, quando
+            self.janelas[id_], self.vistas[id_] = j, tela
+            self.comecou_em[id_], self.lida_em[id_] = comecou, acabou
             if foto is not None:
                 self.fotos[id_] = foto
 
@@ -195,10 +200,12 @@ class Olheiro:
         if not j or not self.pode(j):
             return
         try:
+            comecou = time.monotonic()
             tela = self.ler(id_)
         except Exception:  # fechou com o próprio clique. O nome que o Windows deu na hora ainda vale
             return
         self.janelas[id_], self.vistas[id_], self.lida_em[id_] = j, tela, time.monotonic()
+        self.comecou_em[id_] = comecou
         if id_ not in self.base:
             self.base[id_], self.contada_em[id_] = _valores(tela), self.lida_em[id_]
 
@@ -285,9 +292,9 @@ class Olheiro:
     def _o_que_escreveu(self, id_: str) -> dict[str, str]:
         """Quem digita rápido chega ao gesto seguinte antes de ele reler. Nos campos em que ela mexeu, a leitura de
         depois ainda serve: o que ela escreveu continua lá."""
-        if self.escreveu != id_ or self.lida_em[id_] >= self.escreveu_em:
+        if self.escreveu != id_ or self.comecou_em[id_] >= self.escreveu_em:
             return {}
-        tela = next((t for quando, j, t, _ in self.leituras if j["id"] == id_ and quando >= self.escreveu_em), None)
+        tela = next((x[3] for x in self.leituras if x[2]["id"] == id_ and x[0] >= self.escreveu_em), None)
         if not tela:
             try:
                 tela = self.ler(id_)

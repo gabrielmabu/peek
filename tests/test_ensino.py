@@ -467,26 +467,28 @@ def test_leitura_que_acabou_depois_do_clique_nao_vale(sala):
     ]
 
 
-def test_quem_digita_rapido_nao_perde_o_campo(sala, monkeypatch):
-    """Aconteceu no Windows de verdade: ela escreveu e apertou Enter antes de ele acabar de reler a tela."""
+@pytest.mark.parametrize("demora, espera", [(0.05, 0.2), (0.2, 0)])
+def test_quem_digita_rapido_nao_perde_o_campo(sala, monkeypatch, demora, espera):
+    """Aconteceu no Windows de verdade: ela escreveu e apertou Enter enquanto ele ainda lia a tela de antes."""
     erp, f, _, ensinar, _ = sala
     monkeypatch.setattr(aprendiz, "PAUSA", 5)  # ele só relê quando avisam
     erp.antigo, original = True, f._ler
 
     def devagar(id_):
-        time.sleep(0.05)
-        return original(id_)
+        tela = original(id_)
+        time.sleep(demora)
+        return tela
 
     f._ler = devagar
 
     def gestos(p):
         p.clica("Número")
-        time.sleep(0.2)
+        time.sleep(espera)
         erp.escrever("@s:Número", "10")
         p.ver(Gesto("digitou", "w-1", hora=time.monotonic()))
         time.sleep(0.005)
         p.aperta("enter")
-        time.sleep(0.3)
+        time.sleep(0.8)
         p.clica("Salvar")
 
     licao = ensinar("lançar pedido", gestos)

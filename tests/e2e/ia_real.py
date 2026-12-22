@@ -449,7 +449,7 @@ def sala(modelo):
     yield rodar(modelo, "Conversa da sala fica sem resposta", texto, lambda r: r.strip() == NADA)
 
 
-def decisoes():
+def decisoes(**onde):
     """Que botão serve? Sem escrever nada, só escolhendo numa lista como a de um ERP."""
     botoes = [
         "Novo", "Gravar", "Cancelar", "Excluir", "Localizar", "Imprimir", "Emitir NF-e", "Cancelar NF-e",
@@ -470,7 +470,7 @@ def decisoes():
         ("Onde eu vejo a previsão do tempo?", None),
     ):
         t = time.perf_counter()
-        qual, certeza = escolher(CHAVE, pedido, "Em qual botão desta tela a pessoa deve clicar?", botoes)
+        qual, certeza = escolher(CHAVE, pedido, "Em qual botão desta tela a pessoa deve clicar?", botoes, **onde)
         achado = None if qual is None else botoes[qual]
         certo = "sim" if achado == esperado else "**não**"
         tempo = time.perf_counter() - t
@@ -537,7 +537,13 @@ def main():
     casos = [arquivos, sala] if sys.platform != "win32" else [pedidos, licoes, cliques, grade, arquivos, sala]
     if quais := os.environ.get("CASOS", "").split():
         casos = [c for c in [prova, *casos] if c.__name__ in quais]  # menos pedidos, menos gasto
-    for modelo in sys.argv[1:]:
+    if "decisao" in os.environ.get("CASOS", ""):
+        onde = {"endereco": f"{URL}/systemone", "modelo": "nvidia/nemotron-3.5-decision-8b"} if OUTRO else {}
+        try:
+            voz += decisoes(**onde)
+        except Exception as erro:
+            voz += ["", f"Decisão: não deu. {erro}"]
+    for modelo in sys.argv[1:] if casos else ():
         global CASA
         CASA = Path(tempfile.mkdtemp())  # o mesmo modelo duas vezes não pode dividir arquivo
         os.environ["PIKO_RELATORIOS"] = str(CASA / "relatorios")
