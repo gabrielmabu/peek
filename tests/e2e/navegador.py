@@ -15,8 +15,8 @@ from pathlib import Path
 
 AQUI = Path(__file__).parent
 sys.path.insert(0, str(AQUI.parent.parent / "src"))
-from peek.assistente.ferramentas import Ferramentas  # noqa: E402
-from peek.mao import Mao  # noqa: E402
+from piko.assistente.ferramentas import Ferramentas  # noqa: E402
+from piko.mao import Mao  # noqa: E402
 
 recebidos, cartoes = [], []
 
@@ -100,7 +100,7 @@ def esperar(condicao, segundos=8):
 def achar_janela():
     for _ in range(60):
         for j in json.loads(f.usar("listar_janelas", {})[0])["janelas"]:
-            if "Peek Teste Web" in j["titulo"]:
+            if "Piko Teste Web" in j["titulo"]:
                 return j["id"]
         time.sleep(1)
 

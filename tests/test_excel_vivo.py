@@ -5,8 +5,8 @@ from decimal import Decimal
 
 import pytest
 
-from peek import excel_vivo
-from peek.excel_vivo import Excel, ExcelIndisponivel, _formula, _para_excel, _texto
+from piko import excel_vivo
+from piko.excel_vivo import Excel, ExcelIndisponivel, _formula, _para_excel, _texto
 
 
 def test_formula_perigosa_vira_texto():

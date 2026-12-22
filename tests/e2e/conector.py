@@ -1,4 +1,4 @@
-"""Conversa com o Peek como o aplicativo do Claude faz: MCP pela entrada e saída padrão."""
+"""Conversa com o Piko como o aplicativo do Claude faz: MCP pela entrada e saída padrão."""
 
 import json
 import os
@@ -10,7 +10,7 @@ from mcp.client.stdio import stdio_client
 
 
 async def principal():
-    comando = os.environ.get("PEEK_CONECTOR", "").split() or [sys.executable, "-m", "peek", "conector"]
+    comando = os.environ.get("PIKO_CONECTOR", "").split() or [sys.executable, "-m", "piko", "conector"]
     p = StdioServerParameters(command=comando[0], args=comando[1:], env=dict(os.environ))
     async with stdio_client(p) as (r, w), ClientSession(r, w) as s:
         await s.initialize()

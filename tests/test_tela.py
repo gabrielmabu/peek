@@ -1,7 +1,7 @@
 import pytest
 from arvores import arvore, campo, no, texto
 
-from peek.tela import TelaMudou, ler, limpar_rotulo
+from piko.tela import TelaMudou, ler, limpar_rotulo
 
 
 def nomes(dados, **opcoes):

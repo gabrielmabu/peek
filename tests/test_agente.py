@@ -12,9 +12,9 @@ sys.path.insert(0, str(Path(__file__).parent))
 from claude_falso import servir
 from test_assistente import preparar
 
-from peek.assistente import agente, compativel
-from peek.assistente.agente import Agente
-from peek.assistente.compativel import AgenteCompativel
+from piko.assistente import agente, compativel
+from piko.assistente.agente import Agente
+from piko.assistente.compativel import AgenteCompativel
 
 GEMINI = "https://generativelanguage.googleapis.com/v1beta/openai"
 

@@ -52,13 +52,13 @@ def roteiro(n, corpo):
     return [{"type": "text", "text": "Pronto, pedido salvo."}]
 
 
-os.environ["PEEK_COMPOSITOR"] = "1"
+os.environ["PIKO_COMPOSITOR"] = "1"
 import anthropic  # noqa: E402
 from PySide6.QtCore import QTimer  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from peek.assistente.app import Assistente  # noqa: E402
-from peek.assistente.som import Ouvido, Transcritor, Voz  # noqa: E402
+from piko.assistente.app import Assistente  # noqa: E402
+from piko.assistente.som import Ouvido, Transcritor, Voz  # noqa: E402
 
 form = subprocess.Popen(["/usr/bin/python3.12", str(AQUI / "formulario_gtk.py"), str(SAIDA), "--sem-rotulo"])
 time.sleep(2)
@@ -111,7 +111,7 @@ def falar():
     import threading
 
     def roda():
-        amostras, taxa = voz.gerar("Píqui, lança cinquenta galões de água pro Mercado Bom Preço, entrega amanhã.")
+        amostras, taxa = voz.gerar("Píko, lança cinquenta galões de água pro Mercado Bom Preço, entrega amanhã.")
         n = int(len(amostras) * 16000 / taxa)
         fala = np.interp(np.arange(n) * taxa / 16000, np.arange(len(amostras)), amostras).astype(np.float32)
         audio = np.concatenate([np.zeros(8000, np.float32), fala, np.zeros(16000, np.float32)])

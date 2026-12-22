@@ -1,14 +1,14 @@
 <p align="center"><img src="docs/imagens/icone.png" width="120" alt=""></p>
-<h1 align="center">Peek</h1>
+<h1 align="center">Piko</h1>
 <p align="center">Fale o que precisa. Ele usa o computador.<br>Assistente de voz aberto e em português para Windows.</p>
-<p align="center"><a href="https://github.com/gabrielmabu/peek/releases/latest"><b>Baixar para Windows</b></a> · <a href="https://gabrielmabu.github.io/peek/">Página do projeto</a></p>
+<p align="center"><a href="https://github.com/gabrielmabu/peek/releases/latest"><b>Baixar para Windows</b></a> · <a href="https://gabrielmabu.github.io/piko/">Página do projeto</a></p>
 
-![O Peek ouve um pedido, preenche a tela de vendas, mostra o cartão de autorização e salva](docs/imagens/demo.gif)
+![O Piko ouve um pedido, preenche a tela de vendas, mostra o cartão de autorização e salva](docs/imagens/demo.gif)
 
 *Gravado num Windows de verdade. O pedido falado e as respostas da IA foram simulados; a leitura da tela, o
 preenchimento e os cliques são reais.*
 
-O Peek é um mascote que mora na sua tela. Você fala, e ele abre, lê, preenche, clica e escreve nos programas que já
+O Piko é um mascote que mora na sua tela. Você fala, e ele abre, lê, preenche, clica e escreve nos programas que já
 estão no computador. Antes de salvar, enviar, comprar ou apagar, ele mostra um cartão e espera o seu sim.
 
 > **Versão experimental (0.3).** Comece por um ambiente de teste do seu sistema, com dados que possam ser corrigidos.
@@ -17,7 +17,7 @@ estão no computador. Antes de salvar, enviar, comprar ou apagar, ele mostra um 
 
 | Onde | Exemplo |
 | --- | --- |
-| Sistema da empresa, instalado ou no navegador | "Peek, lança 50 galões pro Mercado São João, entrega amanhã" |
+| Sistema da empresa, instalado ou no navegador | "Piko, lança 50 galões pro Mercado São João, entrega amanhã" |
 | Grade de itens do pedido | "Digita esses três produtos na tabela" |
 | Programas, pelo nome do atalho | "Abre o sistema de pedidos" |
 | Excel aberto | "Soma a coluna C e faz um gráfico por mês" |
@@ -34,12 +34,12 @@ Ele também guarda preferências ("lembra que o Mercado Bom é o cliente 1050") 
 
 ## Instalar
 
-1. Baixe o **Peek-instalador.exe** em [Releases](https://github.com/gabrielmabu/peek/releases/latest) e abra.
+1. Baixe o **Piko-instalador.exe** em [Releases](https://github.com/gabrielmabu/peek/releases/latest) e abra.
    O programa ainda não é assinado, então o Windows avisa: **Mais informações > Executar assim mesmo**. Não pede senha
    de administrador.
 2. Escolha a IA e cole a sua chave na janela que abre. Ela fica no cofre do Windows.
 3. Toque no mascote e escolha quem vai transformar a sua fala em texto (tabela abaixo).
-4. Diga **"Peek"** e o pedido. Com o Gemini ouvindo, toque nele e fale. O atalho **Ctrl+Alt+P** serve para os dois:
+4. Diga **"Piko"** e o pedido. Com o Gemini ouvindo, toque nele e fale. O atalho **Ctrl+Alt+P** serve para os dois:
    fale sem dizer o nome, ou escreva na caixa que abre.
 
 Precisa de Windows 10 ou 11 de 64 bits.
@@ -60,11 +60,11 @@ escuta no computador, você tem 12 segundos depois da resposta para continuar se
 | --- | --- | --- |
 | Claude, com chave da API | por uso | padrão; [platform.claude.com](https://platform.claude.com) |
 | Gemini, com chave da API | grátis com limite, ou por uso | no grátis, o Google pode usar e ler os dados |
-| Aplicativo do Claude | incluído no seu plano | o pedido é feito no aplicativo, e o Peek executa |
+| Aplicativo do Claude | incluído no seu plano | o pedido é feito no aplicativo, e o Piko executa |
 | Modelo no próprio computador (Ollama) | grátis | precisa de um computador potente e de um modelo que use ferramentas |
 
-O Peek não entra com o login do Claude por conta própria: a Anthropic não permite isso em programas de terceiros. Para
-usar o seu plano, feche o aplicativo do Claude por completo, escolha essa opção no Peek e abra o Claude de novo.
+O Piko não entra com o login do Claude por conta própria: a Anthropic não permite isso em programas de terceiros. Para
+usar o seu plano, feche o aplicativo do Claude por completo, escolha essa opção no Piko e abra o Claude de novo.
 
 ## Quem manda é você
 
@@ -85,7 +85,7 @@ usar o seu plano, feche o aplicativo do Claude por completo, escolha essa opçã
 | Fica aqui | Vai para a IA que você escolheu |
 | --- | --- |
 | O som do microfone, que não é gravado. Se você escolher o Gemini para ouvir, o que falar depois do toque vai para o Google | O texto do pedido |
-| O que for dito sem chamar o Peek | O texto das janelas que ele ler para atender, e os títulos das abertas |
+| O que for dito sem chamar o Piko | O texto das janelas que ele ler para atender, e os títulos das abertas |
 | A chave, no cofre do Windows | Uma imagem da janela, só se você autorizar |
 | O conteúdo das notas em XML: as contas são feitas aqui | Nome, pasta e data dos arquivos que ele procurar. O conteúdo, só se você autorizar |
 | O que os avisos vigiam | |
@@ -94,40 +94,40 @@ Numa empresa, combine antes com a TI e avise quem trabalha perto do microfone.
 
 ## Como funciona
 
-A maior parte do trabalho não usa imagem. O Peek lê os botões e campos pela acessibilidade do Windows, a mesma usada
+A maior parte do trabalho não usa imagem. O Piko lê os botões e campos pela acessibilidade do Windows, a mesma usada
 por leitores de tela, com o [agent-desktop](https://github.com/vercel-labs/agent-desktop). A IA escolhe o que fazer
 entre 38 ferramentas, e o código confere data, número, CPF e CNPJ, escreve e relê cada campo. Quando a tela é só
 desenho, ele pede uma imagem dela.
 
 ```
-src/peek/                 leitura da tela, preenchimento, Excel, planilhas
-src/peek/assistente/      mascote, voz, conversa com a IA, permissões
+src/piko/                 leitura da tela, preenchimento, Excel, planilhas
+src/piko/assistente/      mascote, voz, conversa com a IA, permissões
 tests/e2e/                testes com programas de verdade, no Windows e no Linux
 ```
 
-### Peek e Skydive
+### Piko e Skydive
 
-O [Skydive](https://openai.com), da OpenAI, acompanha a tela como vídeo ao vivo e conversa quase sem intervalo. O Peek
+O [Skydive](https://openai.com), da OpenAI, acompanha a tela como vídeo ao vivo e conversa quase sem intervalo. O Piko
 não chega a isso. Em troca, o código é aberto, a voz pode ser processada no seu computador, você escolhe a IA, não há
 limite de horas por semana e dá para adaptar aos programas da sua empresa.
 
 ## Lançar uma planilha inteira
 
 Com um perfil do programa, a IA nem é usada. O código lança linha por linha, confere e guarda um diário, para não
-repetir pedido se a luz cair no meio. No terminal, com o `peek-terminal.exe` da pasta do programa:
+repetir pedido se a luz cair no meio. No terminal, com o `piko-terminal.exe` da pasta do programa:
 
 ```
-peek-terminal diagnostico
-peek-terminal novo pedidos --janela "Pedido de Venda"
-peek-terminal planilha pedidos pedidos.xlsx
+piko-terminal diagnostico
+piko-terminal novo pedidos --janela "Pedido de Venda"
+piko-terminal planilha pedidos pedidos.xlsx
 ```
 
-- **Campos sem nome:** `peek-terminal mapear pedidos` numera os campos numa foto, e você dá nome a eles uma vez.
+- **Campos sem nome:** `piko-terminal mapear pedidos` numera os campos numa foto, e você dá nome a eles uma vez.
 - **Só calcula ao sair do campo:** troque `modo = "direto"` por `modo = "teclado"` no perfil.
 
 ## O que já foi testado
 
-A cada mudança, o GitHub roda o Peek num Windows de verdade: formulário e grade de Windows Forms, Bloco de Notas,
+A cada mudança, o GitHub roda o Piko num Windows de verdade: formulário e grade de Windows Forms, Bloco de Notas,
 pastas e arquivos, avisos, Chrome e Edge com uma página que imita ERP, conversa e planilha, janela de confirmação, tela
 em 150% e instalador. As respostas da IA e a transcrição do Gemini são simuladas nesses testes.
 
@@ -137,7 +137,7 @@ mercado. Se você testar, [conte como foi](https://github.com/gabrielmabu/peek/i
 ## Limites de hoje
 
 - Programa que desenha a própria tela ou roda por acesso remoto só funciona por imagem, que é mais lento.
-- Se o sistema roda como administrador, o Peek precisa rodar também.
+- Se o sistema roda como administrador, o Piko precisa rodar também.
 - A voz às vezes troca uma palavra. Confira nomes e números no cartão.
 - Só há versão para Windows. No Linux, ele serve para desenvolver.
 
@@ -148,7 +148,7 @@ Precisa de Python 3.11 ou mais novo e de Node.js.
 ```
 npm install -g agent-desktop@1.4.1
 pip install -e ".[assistente,dev]"
-peek
+piko
 pytest
 ```
 

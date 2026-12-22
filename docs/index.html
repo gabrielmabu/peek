@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Peek: fale o que precisa e ele usa o computador</title>
+<title>Piko: fale o que precisa e ele usa o computador</title>
 <meta name="description" content="Assistente de voz aberto e em português para Windows. Abre, preenche, clica e escreve nos programas que você já usa, e pergunta antes de salvar ou enviar.">
-<meta property="og:title" content="Peek: fale o que precisa e ele usa o computador">
+<meta property="og:title" content="Piko: fale o que precisa e ele usa o computador">
 <meta property="og:description" content="Assistente de voz aberto e em português para Windows.">
-<meta property="og:image" content="https://gabrielmabu.github.io/peek/imagens/capa.png">
+<meta property="og:image" content="https://gabrielmabu.github.io/piko/imagens/capa.png">
 <meta name="theme-color" content="#6A4DFF">
 <link rel="icon" href="imagens/icone.png">
 <style>
@@ -140,11 +140,11 @@ footer :focus-visible { outline-color: var(--limao); }
 <a class="pular" href="#conteudo">Ir para o conteúdo</a>
 <header class="abertura">
   <div class="largo">
-    <div class="topo"><b>Peek</b><nav><a href="#pedir">O que ele faz</a><a href="#instalar">Instalar</a><a href="https://github.com/gabrielmabu/peek">GitHub</a></nav></div>
+    <div class="topo"><b>Piko</b><nav><a href="#pedir">O que ele faz</a><a href="#instalar">Instalar</a><a href="https://github.com/gabrielmabu/peek">GitHub</a></nav></div>
     <div class="corpo">
       <div>
         <h1>Fale o que precisa. Eu uso o computador.</h1>
-        <p>Sou o Peek. Abro, preencho, clico e escrevo nos programas que você já tem no Windows. E pergunto antes de salvar, enviar ou apagar.</p>
+        <p>Sou o Piko. Abro, preencho, clico e escrevo nos programas que você já tem no Windows. E pergunto antes de salvar, enviar ou apagar.</p>
         <div class="acoes"><a class="botao" href="https://github.com/gabrielmabu/peek/releases/latest">Baixar para Windows</a><a href="#demonstracao">Ver uma demonstração</a></div>
         <p class="nota">Grátis, de código aberto e em português.</p>
       </div>
@@ -233,7 +233,7 @@ footer :focus-visible { outline-color: var(--limao); }
     <tbody>
       <tr><th>Claude, com chave da API</th><td>Pago por uso</td><td>Pedidos com várias etapas. É o padrão.</td></tr>
       <tr><th>Gemini, com chave da API</th><td>Grátis com limite, ou pago por uso</td><td>Experimentar sem gastar. No grátis, o Google pode usar os dados.</td></tr>
-      <tr><th>Aplicativo do Claude</th><td>Incluído no seu plano</td><td>Quem já assina. Você pede no aplicativo, e o Peek executa.</td></tr>
+      <tr><th>Aplicativo do Claude</th><td>Incluído no seu plano</td><td>Quem já assina. Você pede no aplicativo, e o Piko executa.</td></tr>
       <tr><th>Modelo no seu computador</th><td>Grátis</td><td>Dados que não podem sair. Pede um computador potente.</td></tr>
     </tbody>
   </table></div>
@@ -241,22 +241,22 @@ footer :focus-visible { outline-color: var(--limao); }
 
 <section><div class="largo">
   <h2>E o Skydive, da OpenAI?</h2>
-  <p class="texto">O Skydive acompanha a tela como um vídeo ao vivo e conversa quase sem intervalo. O Peek não chega a isso: ele lê os controles das janelas e olha uma imagem quando precisa.</p>
+  <p class="texto">O Skydive acompanha a tela como um vídeo ao vivo e conversa quase sem intervalo. O Piko não chega a isso: ele lê os controles das janelas e olha uma imagem quando precisa.</p>
   <p class="texto">Em troca, o código é aberto, a voz pode ser processada no seu computador, você escolhe a IA, não há limite de horas por semana e dá para adaptar aos programas da sua empresa.</p>
 </div></section>
 
 <section id="instalar"><div class="largo">
   <h2>Comece em três passos</h2>
   <ol class="passos">
-    <li><b>Baixe e instale.</b> O Windows ainda não conhece o Peek e mostra um aviso. Clique em “Mais informações” e em “Executar assim mesmo”. Não precisa de senha de administrador.</li>
+    <li><b>Baixe e instale.</b> O Windows ainda não conhece o Piko e mostra um aviso. Clique em “Mais informações” e em “Executar assim mesmo”. Não precisa de senha de administrador.</li>
     <li><b>Escolha a IA.</b> Cole a sua chave no próprio aplicativo. Ela fica guardada no cofre do Windows.</li>
-    <li><b>Fale com ele.</b> Toque no mascote e escolha quem ouve. O próprio computador atende pelo nome “Peek” e baixa 620 MB na primeira vez. O Gemini começa em segundos e ouve só depois do toque.</li>
+    <li><b>Fale com ele.</b> Toque no mascote e escolha quem ouve. O próprio computador atende pelo nome “Piko” e baixa 620 MB na primeira vez. O Gemini começa em segundos e ouve só depois do toque.</li>
   </ol>
   <div class="acoes"><a class="botao" href="https://github.com/gabrielmabu/peek/releases/latest">Baixar para Windows</a><a href="https://github.com/gabrielmabu/peek">Ver o código no GitHub</a></div>
 </div></section>
 </main>
 
-<footer><div class="largo"><span>Peek é um projeto aberto de Gabriel Burgo, sob licença MIT.</span><a href="https://github.com/gabrielmabu/peek/issues">Contar um problema ou uma ideia</a></div></footer>
+<footer><div class="largo"><span>Piko é um projeto aberto de Gabriel Burgo, sob licença MIT.</span><a href="https://github.com/gabrielmabu/peek/issues">Contar um problema ou uma ideia</a></div></footer>
 
 <script>
 "use strict";
@@ -291,7 +291,7 @@ function desenhar(t) {
   const olho = (x) => `<ellipse cx="${x + ox}" cy="${128 + oy}" rx="11" ry="${alto}" fill="#17132B"/>` + (pisca ? "" : `<circle cx="${x + 4 + ox}" cy="${122 + oy}" r="3.6" fill="#fff"/>`);
   const boca = e === "falando" ? `<ellipse cx="120" cy="162" rx="13" ry="${3 + n * 13}" fill="#17132B"/>`
     : `<path d="${e === "pensando" ? "M112 161Q121 159.5 130 158" : "M107 156Q120 169 133 156"}" fill="none" stroke="#17132B" stroke-width="6" stroke-linecap="round"/>`;
-  $("boneco").innerHTML = `<svg viewBox="20 -6 200 220" role="img" aria-label="Mascote do Peek"><g transform="translate(0 ${Math.sin(t * 2) * 4})">${orelha(82, l)}${orelha(158, r)}<path d="${FORMA.corpo}" fill="#C9F24D"/>${olho(93)}${olho(147)}${boca}</g></svg>`;
+  $("boneco").innerHTML = `<svg viewBox="20 -6 200 220" role="img" aria-label="Mascote do Piko"><g transform="translate(0 ${Math.sin(t * 2) * 4})">${orelha(82, l)}${orelha(158, r)}<path d="${FORMA.corpo}" fill="#C9F24D"/>${olho(93)}${olho(147)}${boca}</g></svg>`;
 }
 let visivel = false;
 new IntersectionObserver(([v]) => { const antes = visivel; visivel = v.isIntersecting; if (visivel && !antes && !calmo) requestAnimationFrame(quadro); }).observe($("palco"));
@@ -358,7 +358,7 @@ function limpar(janela) {
 }
 async function ouvir(frase) {
   casa(); estado("ouvindo");
-  const palavras = `Peek, ${frase[0].toLowerCase()}${frase.slice(1)}`.split(" ");
+  const palavras = `Piko, ${frase[0].toLowerCase()}${frase.slice(1)}`.split(" ");
   for (let i = 1; i <= palavras.length; i++) { dizer("", palavras.slice(0, i).join(" ")); await pausa(130); }
   estado("pensando"); await pausa(650);
 }

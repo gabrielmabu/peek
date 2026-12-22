@@ -1,4 +1,4 @@
-# Contribuir com o Peek
+# Contribuir com o Piko
 
 O jeito mais útil de ajudar é testar com o seu programa e contar o que aconteceu. Abra uma
 [issue](https://github.com/gabrielmabu/peek/issues) com o nome do programa, o que você pediu, o que ele fez e o texto de

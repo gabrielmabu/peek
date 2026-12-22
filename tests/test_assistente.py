@@ -4,9 +4,9 @@ import threading
 import pytest
 from arvores import arvore, campo, no, texto
 
-from peek.assistente.agente import separar_frases
-from peek.assistente.atencao import Atencao, resposta, tirar_nome
-from peek.assistente.ferramentas import ESQUEMAS, Ferramentas
+from piko.assistente.agente import separar_frases
+from piko.assistente.atencao import Atencao, resposta, tirar_nome
+from piko.assistente.ferramentas import ESQUEMAS, Ferramentas
 
 
 class MaoFalsa:
@@ -35,7 +35,7 @@ class MaoFalsa:
 
 @pytest.fixture(autouse=True)
 def pasta(tmp_path, monkeypatch):
-    monkeypatch.setenv("PEEK_PASTA", str(tmp_path))
+    monkeypatch.setenv("PIKO_PASTA", str(tmp_path))
 
 
 def preparar(resposta_da_pessoa=False):
@@ -111,11 +111,11 @@ def test_so_atende_pelo_nome_e_depois_fica_atento():
     agora = [100.0]
     a = Atencao(relogio=lambda: agora[0])
     assert a.filtrar("O cliente está a pique de desistir") is None
-    assert a.filtrar("Piki, abre a tela de pedidos.") == "abre a tela de pedidos."
+    assert a.filtrar("Pico, abre a tela de pedidos.") == "abre a tela de pedidos."
     assert a.filtrar("Entrega amanhã") == "Entrega amanhã"
     agora[0] += 13
     assert a.filtrar("Vamos almoçar") is None
-    assert a.filtrar("Hey Picky!") == ""
+    assert a.filtrar("Hey Piko!") == ""
 
 
 def test_nome_percebido_so_na_segunda_escuta():
@@ -126,14 +126,21 @@ def test_nome_percebido_so_na_segunda_escuta():
 
 def test_nome_mal_transcrito_ainda_vale():
     for ouvido in (
-        "PeakyAbra o Excel",
-        "P Key, abra o Excel",
-        "Piquin abra o Excel",
-        "Oi, Pique. abra o Excel",
-        "Fique, abra o Excel",
+        "PicoAbra o Excel",
+        "Pi Co, abra o Excel",
+        "Pico abra o Excel",
+        "Oi, Pico. abra o Excel",
+        "Picco, abra o Excel",
     ):
         assert (tirar_nome(ouvido) or "").lower() == "abra o excel", ouvido
-    for outro in ("Fique tranquilo", "WhatsApp caiu de novo", "O que você acha", "Pequeno atraso", "P de pato"):
+    for outro in (
+        "Pico de vendas foi em março",
+        "O pico foi ontem",
+        "Picolé de limão",
+        "WhatsApp caiu de novo",
+        "O que você acha",
+        "P de pato",
+    ):
         assert tirar_nome(outro) is None, outro
 
 
@@ -160,7 +167,7 @@ def test_conversa_com_outro_modelo_usa_as_mesmas_regras():
     import threading
     from http.server import BaseHTTPRequestHandler, HTTPServer
 
-    from peek.assistente.compativel import AgenteCompativel
+    from piko.assistente.compativel import AgenteCompativel
 
     mao, f, pedidos = preparar(resposta_da_pessoa=False)
     chamada = {
@@ -198,7 +205,7 @@ def test_conversa_com_outro_modelo_usa_as_mesmas_regras():
 
 
 def test_gemini_segue_sem_o_ajuste_que_o_modelo_recusar(monkeypatch):
-    from peek.assistente import compativel
+    from piko.assistente import compativel
 
     corpos = []
 
@@ -219,13 +226,13 @@ def test_gemini_segue_sem_o_ajuste_que_o_modelo_recusar(monkeypatch):
 
 
 def test_ligar_ao_claude_preserva_o_que_ja_existe(tmp_path):
-    from peek.assistente.config import desligar_do_claude, ligar_ao_claude
+    from piko.assistente.config import desligar_do_claude, ligar_ao_claude
 
     arquivo = tmp_path / "claude_desktop_config.json"
     arquivo.write_text('{"tema": 1, "mcpServers": {"outro": {"command": "x"}}}', encoding="utf-8")
     ligar_ao_claude([arquivo])
     dados = json.loads(arquivo.read_text(encoding="utf-8"))
-    assert dados["tema"] == 1 and set(dados["mcpServers"]) == {"outro", "peek"}
+    assert dados["tema"] == 1 and set(dados["mcpServers"]) == {"outro", "piko"}
     assert desligar_do_claude([arquivo]) and not desligar_do_claude([arquivo])
     assert json.loads(arquivo.read_text(encoding="utf-8")) == {"tema": 1, "mcpServers": {"outro": {"command": "x"}}}
     arquivo.write_text("{quebrado", encoding="utf-8")
@@ -235,7 +242,7 @@ def test_ligar_ao_claude_preserva_o_que_ja_existe(tmp_path):
 
 
 def test_ligar_ao_claude_acha_a_pasta_do_instalador_novo(tmp_path, monkeypatch):
-    from peek.assistente.config import desligar_do_claude, ligar_ao_claude
+    from piko.assistente.config import desligar_do_claude, ligar_ao_claude
 
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "Local"))
     monkeypatch.setenv("APPDATA", str(tmp_path / "Roaming"))
@@ -244,19 +251,19 @@ def test_ligar_ao_claude_acha_a_pasta_do_instalador_novo(tmp_path, monkeypatch):
     # Instalado e nunca aberto: a pasta do pacote existe, a configuração ainda não.
     (tmp_path / "Local" / "Packages" / "Claude_pzs8sxrjxfjjc").mkdir(parents=True)
     (novo,) = ligar_ao_claude()
-    assert "Claude_pzs8sxrjxfjjc" in str(novo) and "peek" in json.loads(novo.read_text(encoding="utf-8"))["mcpServers"]
+    assert "Claude_pzs8sxrjxfjjc" in str(novo) and "piko" in json.loads(novo.read_text(encoding="utf-8"))["mcpServers"]
     # Com os dois lugares, vale nos dois, e desinstalar limpa os dois.
     (tmp_path / "Roaming" / "Claude").mkdir(parents=True)
     ambos = ligar_ao_claude()
     assert len(ambos) == 2 and desligar_do_claude()
-    assert all("peek" not in json.loads(a.read_text(encoding="utf-8"))["mcpServers"] for a in ambos)
+    assert all("piko" not in json.loads(a.read_text(encoding="utf-8"))["mcpServers"] for a in ambos)
 
 
 def test_download_da_voz_continua_de_onde_parou(tmp_path):
     import threading
     from http.server import BaseHTTPRequestHandler, HTTPServer
 
-    from peek.assistente import modelos
+    from piko.assistente import modelos
 
     conteudo, pedidos = bytes(range(256)) * 9000, []
 
@@ -317,7 +324,7 @@ def test_pedido_de_lancar_ja_leva_a_tela():
 def test_conexao_fica_aberta_e_se_refaz():
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-    from peek.assistente import compativel
+    from piko.assistente import compativel
 
     conexoes = []
 

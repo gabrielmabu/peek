@@ -9,14 +9,14 @@ from pathlib import Path
 
 AQUI = Path(__file__).parent
 sys.path[:0] = [str(AQUI.parent.parent / "src")]
-from peek.cerebro import SemIA, ligar_colunas  # noqa: E402
-from peek.diario import Diario  # noqa: E402
-from peek.executor import abrir, ler_janela, pronta  # noqa: E402
-from peek.mao import Mao  # noqa: E402
-from peek.perfil import interpretar  # noqa: E402
-from peek.planilha import lancar, ler_planilha  # noqa: E402
+from piko.cerebro import SemIA, ligar_colunas  # noqa: E402
+from piko.diario import Diario  # noqa: E402
+from piko.executor import abrir, ler_janela, pronta  # noqa: E402
+from piko.mao import Mao  # noqa: E402
+from piko.perfil import interpretar  # noqa: E402
+from piko.planilha import lancar, ler_planilha  # noqa: E402
 
-saida, pasta = Path(os.environ["SAIDA"]), Path(os.environ["PEEK_PASTA"])
+saida, pasta = Path(os.environ["SAIDA"]), Path(os.environ["PIKO_PASTA"])
 if sys.platform == "win32":
     # A janela é aberta aqui: o teste é de preencher e salvar.
     formulario = str(AQUI / "formulario_windows.ps1")

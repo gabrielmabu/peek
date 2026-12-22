@@ -13,10 +13,10 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
-from peek.assistente import modelos  # noqa: E402
-from peek.assistente.atencao import Atencao  # noqa: E402
-from peek.assistente.nuvem import TranscritorGemini  # noqa: E402
-from peek.assistente.som import Eco, Ouvido, Transcritor, Voz  # noqa: E402
+from piko.assistente import modelos  # noqa: E402
+from piko.assistente.atencao import Atencao  # noqa: E402
+from piko.assistente.nuvem import TranscritorGemini  # noqa: E402
+from piko.assistente.som import Eco, Ouvido, Transcritor, Voz  # noqa: E402
 
 t = time.perf_counter()
 modelos.baixar(lambda _: None)
@@ -28,11 +28,11 @@ print("cancelamento de eco:", eco.ativo)
 transcritor = Transcritor()
 ouvido = Ouvido(transcritor, parciais.append, lambda *fala: ouviu.append(fala), eco=eco)
 frases = [
-    "Píqui, lança cinquenta galões de água pro Mercado Bom Preço, entrega amanhã.",
-    "Píqui, abre o Excel e faz um gráfico das vendas por mês.",
-    "Píqui, manda um e-mail pra Ana dizendo que o pedido saiu hoje.",
-    "Píqui, onde eu clico pra emitir a nota?",
-    "Oi Píqui, que horas são?",
+    "Píko, lança cinquenta galões de água pro Mercado Bom Preço, entrega amanhã.",
+    "Píko, abre o Excel e faz um gráfico das vendas por mês.",
+    "Píko, manda um e-mail pra Ana dizendo que o pedido saiu hoje.",
+    "Píko, onde eu clico pra emitir a nota?",
+    "Oi Píko, que horas são?",
 ]
 
 

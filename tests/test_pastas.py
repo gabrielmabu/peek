@@ -6,17 +6,17 @@ import pytest
 from test_documento import nfe, pdf_de_texto
 from test_mesa import MaoDeMesa
 
-from peek import arquivos
-from peek.assistente import mesa, pastas
-from peek.assistente.ferramentas import ESQUEMAS, ESTRITAS, Ferramentas
-from peek.assistente.pastas import _trechos
-from peek.texto import normalizar
+from piko import arquivos
+from piko.assistente import mesa, pastas
+from piko.assistente.ferramentas import ESQUEMAS, ESTRITAS, Ferramentas
+from piko.assistente.pastas import _trechos
+from piko.texto import normalizar
 
 
 @pytest.fixture
 def bancada(tmp_path, monkeypatch):
-    monkeypatch.setenv("PEEK_PASTA", str(tmp_path / "dados"))
-    monkeypatch.setenv("PEEK_RELATORIOS", str(tmp_path / "relatorios"))
+    monkeypatch.setenv("PIKO_PASTA", str(tmp_path / "dados"))
+    monkeypatch.setenv("PIKO_RELATORIOS", str(tmp_path / "relatorios"))
     monkeypatch.setattr(mesa.time, "sleep", lambda _: None)
     monkeypatch.setattr(arquivos, "PULAR", arquivos.PULAR - {"appdata"})  # no Windows, a pasta dos testes fica lá
     casa = tmp_path / "casa"

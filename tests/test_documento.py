@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from peek import documento, notas, relatorio
-from peek.documento import DocumentoIlegivel, ler
+from piko import documento, notas, relatorio
+from piko.documento import DocumentoIlegivel, ler
 
 NFE = """<?xml version="1.0" encoding="UTF-8"?>
 <nfeProc xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00"><NFe><infNFe Id="NFe{chave}" versao="4.00">
@@ -135,7 +135,7 @@ def test_nota_fiscal_em_texto(tmp_path):
 
 def test_pasta_de_notas_vira_planilha(tmp_path, monkeypatch):
     openpyxl = pytest.importorskip("openpyxl")
-    monkeypatch.setenv("PEEK_RELATORIOS", str(tmp_path / "saida"))
+    monkeypatch.setenv("PIKO_RELATORIOS", str(tmp_path / "saida"))
     pasta = tmp_path / "notas"
     (pasta / "dezembro").mkdir(parents=True)
     for nome, bruto in {

@@ -7,13 +7,13 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from arvores import arvore, campo, no, texto
 
-from peek.assistente import mesa, receitas
-from peek.assistente.agente import Agente
-from peek.assistente.atalho import DoisEsc
-from peek.assistente.ferramentas import ESQUEMAS, Ferramentas
-from peek.assistente.rapido import interpretar
-from peek.teclado import PessoaNoComando, Vez
-from peek.visao import Foto
+from piko.assistente import mesa, receitas
+from piko.assistente.agente import Agente
+from piko.assistente.atalho import DoisEsc
+from piko.assistente.ferramentas import ESQUEMAS, Ferramentas
+from piko.assistente.rapido import interpretar
+from piko.teclado import PessoaNoComando, Vez
+from piko.visao import Foto
 
 BARRA = "Barra de endereço e de pesquisa"
 CAIXA = {"x": 100, "y": 50, "width": 800, "height": 600}
@@ -74,7 +74,7 @@ class MaoDeMesa:
 
 @pytest.fixture
 def bancada(tmp_path, monkeypatch):
-    monkeypatch.setenv("PEEK_PASTA", str(tmp_path))
+    monkeypatch.setenv("PIKO_PASTA", str(tmp_path))
     monkeypatch.setattr(mesa.time, "sleep", lambda _: None)
 
     def montar(respostas=(), **mao):
@@ -185,13 +185,13 @@ def test_tabela_no_terminal_e_comando_e_abre_cartao(bancada):
     assert not feitos(m, "copiar_texto", "digitar", "tecla")
 
 
-def test_site_chamado_peek_aparece_e_o_mascote_nao(bancada):
+def test_site_chamado_piko_aparece_e_o_mascote_nao(bancada):
     import os
 
-    m, f, _ = bancada(titulo="Peek: fale o que precisa - Google Chrome")
+    m, f, _ = bancada(titulo="Piko: fale o que precisa - Google Chrome")
     assert len(json.loads(f.usar("listar_janelas", {})[0])["janelas"]) == 1
     um = m.janelas()[0]
-    m.janelas = lambda: [{**um, "pid": os.getpid(), "title": "Peek"}, {**um, "app_name": "Peek.exe"}]
+    m.janelas = lambda: [{**um, "pid": os.getpid(), "title": "Piko"}, {**um, "app_name": "Piko.exe"}]
     assert json.loads(f.usar("listar_janelas", {})[0])["janelas"] == []
 
 

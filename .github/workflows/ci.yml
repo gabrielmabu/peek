@@ -57,8 +57,8 @@ jobs:
           $falhou = @()
           function Testar($nome, $argumentos) {
             Write-Output "::group::$nome"
-            $env:PEEK_PASTA = "$env:RUNNER_TEMP\$nome"; mkdir $env:PEEK_PASTA | Out-Null
-            $env:SAIDA = "$env:PEEK_PASTA\saida.jsonl"
+            $env:PIKO_PASTA = "$env:RUNNER_TEMP\$nome"; mkdir $env:PIKO_PASTA | Out-Null
+            $env:SAIDA = "$env:PIKO_PASTA\saida.jsonl"
             python @argumentos | Out-Host
             if ($LASTEXITCODE) { $script:falhou += $nome }
             Write-Output "::endgroup::"
@@ -86,11 +86,11 @@ jobs:
         with: { python-version: "3.13" }
       - run: pip install -e ".[assistente]"
       - uses: actions/cache@v4
-        with: { path: voz, key: "voz-${{ hashFiles('src/peek/assistente/modelos.py') }}" }
+        with: { path: voz, key: "voz-${{ hashFiles('src/piko/assistente/modelos.py') }}" }
       - run: python tests/e2e/voz_windows.py
-        env: { PEEK_PASTA: "${{ github.workspace }}/voz" }
+        env: { PIKO_PASTA: "${{ github.workspace }}/voz" }
       - run: python tests/e2e/conversa_gemini.py
-        env: { PEEK_PASTA: "${{ github.workspace }}/voz" }
+        env: { PIKO_PASTA: "${{ github.workspace }}/voz" }
 
   instalador:
     needs: [testes, programas, voz]
@@ -107,39 +107,39 @@ jobs:
         shell: pwsh
         run: |
           $env:AGENT_DESKTOP = "$PWD\ferramenta\node_modules\agent-desktop\bin"
-          pyinstaller instalador/peek.spec --noconfirm --log-level WARN; if ($LASTEXITCODE) { exit 1 }
-          Copy-Item LICENSE, LICENCAS.md dist\Peek
-          $env:VERSAO = python -c "import peek; print(peek.__version__)"
-          iscc /Q instalador\peek.iss; if ($LASTEXITCODE) { exit 1 }
-          Compress-Archive dist\Peek Peek-portatil.zip
-          Get-FileHash Peek-instalador.exe, Peek-portatil.zip | Format-List
+          pyinstaller instalador/piko.spec --noconfirm --log-level WARN; if ($LASTEXITCODE) { exit 1 }
+          Copy-Item LICENSE, LICENCAS.md dist\Piko
+          $env:VERSAO = python -c "import piko; print(piko.__version__)"
+          iscc /Q instalador\piko.iss; if ($LASTEXITCODE) { exit 1 }
+          Compress-Archive dist\Piko Piko-portatil.zip
+          Get-FileHash Piko-instalador.exe, Piko-portatil.zip | Format-List
       - name: Instala, abre, conversa com o conector e desinstala
         shell: pwsh
         run: |
-          Start-Process .\Peek-instalador.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
-          $casa = "$env:LOCALAPPDATA\Programs\Peek"
-          $partes = & "$casa\peek-terminal.exe" diagnostico; if ($LASTEXITCODE) { exit 1 }
+          Start-Process .\Piko-instalador.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
+          $casa = "$env:LOCALAPPDATA\Programs\Piko"
+          $partes = & "$casa\piko-terminal.exe" diagnostico; if ($LASTEXITCODE) { exit 1 }
           $partes | Out-Host
           if ($partes -match 'FALTA') { Write-Error "Falta uma parte no programa montado"; exit 1 }
           pip install -q mcp
-          $env:PEEK_CONECTOR = "$casa\peek-terminal.exe conector".Replace('\', '/')
-          $env:PEEK_RELATORIOS = "$env:RUNNER_TEMP\relatorios"
+          $env:PIKO_CONECTOR = "$casa\piko-terminal.exe conector".Replace('\', '/')
+          $env:PIKO_RELATORIOS = "$env:RUNNER_TEMP\relatorios"
           python tests/e2e/conector.py; if ($LASTEXITCODE) { exit 1 }
-          $app = Start-Process "$casa\Peek.exe" -PassThru
+          $app = Start-Process "$casa\Piko.exe" -PassThru
           Start-Sleep 12
-          if ($app.HasExited) { Write-Error "O Peek fechou sozinho"; exit 1 }
+          if ($app.HasExited) { Write-Error "O Piko fechou sozinho"; exit 1 }
           Start-Process "$casa\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
           Start-Sleep 4
-          if (Test-Path "$casa\Peek.exe") { Write-Error "A desinstalação deixou o programa"; exit 1 }
+          if (Test-Path "$casa\Piko.exe") { Write-Error "A desinstalação deixou o programa"; exit 1 }
       - uses: actions/upload-artifact@v4
-        with: { name: Peek-instalador, path: Peek-instalador.exe }
+        with: { name: Piko-instalador, path: Piko-instalador.exe }
       - uses: actions/upload-artifact@v4
-        with: { name: Peek-portatil, path: Peek-portatil.zip }
+        with: { name: Piko-portatil, path: Piko-portatil.zip }
       - if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         run: |
           gh release view $env:GITHUB_REF_NAME
           if ($LASTEXITCODE) { gh release create $env:GITHUB_REF_NAME --generate-notes }
-          gh release upload $env:GITHUB_REF_NAME Peek-instalador.exe Peek-portatil.zip --clobber
+          gh release upload $env:GITHUB_REF_NAME Piko-instalador.exe Piko-portatil.zip --clobber
           exit $LASTEXITCODE
         env: { GH_TOKEN: "${{ github.token }}" }

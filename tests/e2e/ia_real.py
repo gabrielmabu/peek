@@ -1,4 +1,4 @@
-"""Mede o Peek com uma IA de verdade, em programas de verdade e com dados inventados. Gasta a chave: só roda à mão.
+"""Mede o Piko com uma IA de verdade, em programas de verdade e com dados inventados. Gasta a chave: só roda à mão.
 
 Uso: GEMINI_API_KEY=... python tests/e2e/ia_real.py MODELO [MODELO...]
 """
@@ -19,16 +19,16 @@ AQUI = Path(__file__).parent
 sys.path[:0] = [str(AQUI.parent.parent / "src"), str(AQUI.parent)]
 from test_documento import pdf_de_texto  # noqa: E402
 
-from peek.assistente import compativel  # noqa: E402
-from peek.assistente.agente import NADA, SEM_NOME  # noqa: E402
-from peek.assistente.ferramentas import Ferramentas  # noqa: E402
-from peek.mao import Mao  # noqa: E402
+from piko.assistente import compativel  # noqa: E402
+from piko.assistente.agente import NADA, SEM_NOME  # noqa: E402
+from piko.assistente.ferramentas import Ferramentas  # noqa: E402
+from piko.mao import Mao  # noqa: E402
 
 CHAVE = os.environ.get("GEMINI_API_KEY", "").strip()
 URL = os.environ.get("IA_URL", "https://generativelanguage.googleapis.com/v1beta/openai")
 PRAZO = 240  # segundos por pedido
 CASA = Path(tempfile.mkdtemp())
-os.environ["PEEK_RELATORIOS"] = str(CASA / "relatorios")
+os.environ["PIKO_RELATORIOS"] = str(CASA / "relatorios")
 idas: list[float] = []  # segundos de cada resposta da IA
 pedir = compativel.pedir
 
@@ -43,7 +43,7 @@ def cronometrado(*a, **k):
 compativel.pedir = cronometrado
 
 
-def rodar(modelo, nome, pedido, conferir):
+def rodar(modelo, nome, pedido, conferir, alvo=None):
     """Um pedido completo, com memória limpa. Todo cartão recebe sim, porque os dados são inventados."""
     idas.clear()
     cartoes, passos, uso = [], [], {"entrada": 0, "saida": 0}
@@ -60,6 +60,17 @@ def rodar(modelo, nome, pedido, conferir):
 
     f = Ferramentas(Mao(), autorizar, avisar=lambda t: print("  aviso:", t, flush=True))
     f.pode_ver = lambda: True
+    agiu = []  # quando mostrou ou clicou, e onde
+    if alvo is not None:
+        alvo.clear()
+
+        def marcar(x, y):
+            agiu.append(time.perf_counter() - inicio)
+            alvo["ponto"] = (x, y)
+
+        mostrar, clicar = f.quadro.mostrar, f.mao.clicar_no_ponto
+        f.quadro.mostrar = lambda formas, s=20: (marcar(*formas[0]["pontos"][:2]), mostrar(formas, s))[1]
+        f.mao.clicar_no_ponto = lambda x, y, *a: (marcar(x, y), clicar(x, y, *a))[1]
     original = f.usar
 
     def usar(ferramenta, dados):
@@ -98,7 +109,7 @@ def rodar(modelo, nome, pedido, conferir):
         "modelo": modelo,
         "nome": nome,
         "certo": certo,
-        "cartao": cartoes[0] if cartoes else None,
+        "cartao": agiu[0] if agiu else cartoes[0] if cartoes else None,
         "total": total,
         "idas": len(idas),
         "ida": statistics.median(idas) if idas else 0.0,
@@ -145,6 +156,42 @@ def pedidos(modelo):
 
             texto = f"Lança {quantidade} galões de água de 20 litros pro {cliente}, entrega amanhã, e salva."
             yield rodar(modelo, "Lançar um pedido", texto, conferir)
+    finally:
+        programa.kill()
+
+
+def cliques(modelo):
+    """Decisões pequenas, que a pessoa espera na hora. No painel, só dá para saber pela imagem."""
+    programa = abrir("formulario_windows.ps1", "Pedido de Venda", CASA / "cliques.jsonl")
+    alvo = {}
+
+    def salvar(_):
+        x, y = alvo["ponto"]
+        tela = Ferramentas(Mao(), lambda *_: True)
+        janela = next(j["id"] for j in tela._listar_janelas()["janelas"] if j["titulo"] == "Pedido de Venda")
+        c = tela._ler(tela._real(janela)).botao("Salvar").caixa
+        return c.x <= x <= c.direita and c.y <= y <= c.base
+
+    try:
+        yield rodar(modelo, "Onde eu clico? (lendo a tela)", "Onde eu clico pra gravar esse pedido?", salvar, alvo)
+    finally:
+        programa.kill()
+    lugar = CASA / f"painel-{modelo.replace('@', '-')}.json"
+    programa = abrir("painel_windows.ps1", "Painel de Vendas", lugar)
+
+    def certo(nome):
+        def conferir(_):
+            x, y, largura, altura = json.loads(lugar.read_text(encoding="utf-8-sig"))[nome]
+            print("ALVO:", nome, (x, y, largura, altura), alvo)
+            px, py = alvo["ponto"]
+            return x <= px <= x + largura and y <= py <= y + altura
+
+        return conferir
+
+    try:
+        texto = "No Painel de Vendas, onde eu clico pra exportar?"
+        yield rodar(modelo, "Onde eu clico? (pela imagem)", texto, certo("Exportar"), alvo)
+        yield rodar(modelo, "Clica ali (pela imagem)", "No Painel de Vendas, clica em Filtrar.", certo("Filtrar"), alvo)
     finally:
         programa.kill()
 
@@ -215,16 +262,16 @@ def fala():
     """Voz gerada aqui, transcrita pelo Gemini."""
     import numpy as np
 
-    from peek.assistente import modelos
-    from peek.assistente.nuvem import TranscritorGemini
-    from peek.assistente.som import Voz
+    from piko.assistente import modelos
+    from piko.assistente.nuvem import TranscritorGemini
+    from piko.assistente.som import Voz
 
     modelos.baixar(quais=[modelos.FALAR])
     voz, ouvinte = Voz(0, lambda _: None, lambda: None, None), TranscritorGemini(CHAVE)
     ouvinte.conferir()
     linhas = ["", "| Fala | O Gemini entendeu | Modelo | Tempo |", "| --- | --- | --- | --- |"]
     for frase in (
-        "Peek, abre o Excel.",
+        "Piko, abre o Excel.",
         "Lança cinquenta galões pro Mercado São João, entrega amanhã.",
         "Me avisa quando a nota for autorizada.",
     ):
@@ -243,7 +290,7 @@ def tabela(medidas):
         return "" if n is None else f"{n:.1f} s".replace(".", ",")
 
     linhas = [
-        "| Modelo | Pedido | Certo | Até o cartão | Total | Respostas da IA | Cada resposta | Na tela | Tokens |",
+        "| Modelo | Pedido | Certo | Até agir | Total | Respostas da IA | Cada resposta | Na tela | Tokens |",
         "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for m in medidas:
@@ -259,7 +306,10 @@ def main():
         print("::error::Falta o segredo GEMINI_API_KEY em Settings > Secrets and variables > Actions")
         return 1
     medidas, voz = [], []
-    casos = [arquivos, sala] if sys.platform != "win32" else [pedidos, grade, arquivos, sala]
+    if "IA_URL" not in os.environ:
+        lista = pedir("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000", CHAVE, google=True)
+        print("MODELOS:", *(m["name"].removeprefix("models/") for m in lista["models"]))
+    casos = [arquivos, sala] if sys.platform != "win32" else [pedidos, cliques, grade, arquivos, sala]
     for modelo in sys.argv[1:]:
         for caso in casos:
             try:
@@ -271,7 +321,7 @@ def main():
             voz = fala()
         except Exception as erro:
             voz = ["", f"Transcrição: não deu. {erro}"]
-    resumo = "\n".join(["## Peek com IA de verdade", "", *tabela(medidas), *voz])
+    resumo = "\n".join(["## Piko com IA de verdade", "", *tabela(medidas), *voz])
     print(resumo, flush=True)
     if destino := os.environ.get("GITHUB_STEP_SUMMARY"):
         Path(destino).write_text(resumo + "\n", encoding="utf-8")

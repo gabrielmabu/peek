@@ -11,9 +11,9 @@ AQUI = Path(__file__).parent
 sys.path[:0] = [str(AQUI.parent.parent / "src"), str(AQUI.parent)]
 from test_documento import nfe, pdf_de_texto  # noqa: E402
 
-from peek import arquivos  # noqa: E402
-from peek.assistente.ferramentas import Ferramentas  # noqa: E402
-from peek.mao import Mao  # noqa: E402
+from piko import arquivos  # noqa: E402
+from piko.assistente.ferramentas import Ferramentas  # noqa: E402
+from piko.mao import Mao  # noqa: E402
 
 cartoes, problemas, tocou = [], [], []
 
@@ -62,10 +62,10 @@ documentos, baixados = pastas["Documentos"], pastas["Downloads"]
 for caminho, conteudo in {
     documentos / "Contratos" / "Contrato Crystal 2026.txt": "Contrato de água mineral, prazo de um ano".encode(),
     documentos / "Contratos" / "Contrato Crystal 2026.pdf": pdf_de_texto("Contrato de fornecimento de água mineral"),
-    baixados / "Peek teste" / "nota 1.xml": nfe(1),
-    baixados / "Peek teste" / "nota 2.xml": nfe(2),
-    baixados / "Peek teste" / "foto da praia.jpg": b"x",
-    baixados / "Peek teste" / "limpar.bat": b"echo nunca > %USERPROFILE%\\peek-executou.txt",
+    baixados / "Piko teste" / "nota 1.xml": nfe(1),
+    baixados / "Piko teste" / "nota 2.xml": nfe(2),
+    baixados / "Piko teste" / "foto da praia.jpg": b"x",
+    baixados / "Piko teste" / "limpar.bat": b"echo nunca > %USERPROFILE%\\piko-executou.txt",
 }.items():
     caminho.parent.mkdir(parents=True, exist_ok=True)
     caminho.write_bytes(conteudo)
@@ -103,19 +103,19 @@ conferir(
     "leu o PDF", "água mineral" in json.dumps(r, ensure_ascii=False) and cartoes[-1][0] == "Posso ler este arquivo?"
 )
 
-_, pasta = procurar("peek teste", "downloads", "pasta")
-_, codigos = procurar(onde=pasta["Peek teste"])
+_, pasta = procurar("piko teste", "downloads", "pasta")
+_, codigos = procurar(onde=pasta["Piko teste"])
 conferir("listou a pasta", len(codigos) == 4)
 r = usar("abrir_arquivo", arquivo=codigos["limpar.bat"], como="abrir")
-conferir("não executou o .bat", "erro" in r and not (Path.home() / "peek-executou.txt").exists())
+conferir("não executou o .bat", "erro" in r and not (Path.home() / "piko-executou.txt").exists())
 print("  programas:", {e: arquivos.tem_programa(e) for e in (".txt", ".jpg", ".html", ".xlsx", ".pdf", ".zzz")})
 conferir("sabe o que tem programa para abrir", arquivos.tem_programa(".txt") and not arquivos.tem_programa(".zzz"))
-r = usar("planilha_de_notas", arquivo=pasta["Peek teste"], por_item=True)
+r = usar("planilha_de_notas", arquivo=pasta["Piko teste"], por_item=True)
 conferir("juntou as notas", r.get("notas") == 2 and r.get("valor_total") == "1370,00")
 
 plano = [{"arquivo": codigos[f"nota {n}.xml"], "pasta": "Notas/2026", "nome": f"NF {n}"} for n in (1, 2)]
 plano.append({"arquivo": codigos["foto da praia.jpg"], "pasta": "Imagens", "nome": ""})
-teste = baixados / "Peek teste"
+teste = baixados / "Piko teste"
 aberto = open(teste / "nota 2.xml", "rb")  # noqa: SIM115 -- aberto em outro programa: o Windows não deixa mover
 r = usar("organizar_arquivos", mudancas=plano, desfazer=False)
 conferir("moveu o que dava e contou o resto", r.get("mudaram") == 2 and "nota 2.xml" in str(r.get("problemas")))

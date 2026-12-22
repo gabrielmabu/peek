@@ -476,7 +476,7 @@ class Aplicativo(Objeto):
 
 
 def ligar(monkeypatch, app):
-    """O mesmo objeto que o Peek receberia do Excel."""
+    """O mesmo objeto que o Piko receberia do Excel."""
     import win32com.client.dynamic as dinamico
 
     monkeypatch.setattr(dinamico, "PyIDispatchType", Objeto)

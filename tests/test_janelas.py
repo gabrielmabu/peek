@@ -8,7 +8,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 try:
     from PySide6.QtWidgets import QApplication, QLabel, QLineEdit
 
-    from peek.assistente import janelas
+    from piko.assistente import janelas
 except ImportError as erro:  # sem as bibliotecas de vídeo do Linux
     pytest.skip(f"sem tela: {erro}", allow_module_level=True)
 

@@ -4,10 +4,10 @@ import json
 
 import pytest
 
-from peek import atalhos
-from peek.assistente import ferramentas
-from peek.assistente.ferramentas import Ferramentas
-from peek.atalhos import dos_arquivos, endereco_do_site, escolher
+from piko import atalhos
+from piko.assistente import ferramentas
+from piko.assistente.ferramentas import Ferramentas
+from piko.atalhos import dos_arquivos, endereco_do_site, escolher
 
 
 def test_acha_na_area_de_trabalho_e_no_menu(tmp_path):

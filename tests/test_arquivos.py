@@ -6,8 +6,8 @@ import time
 
 import pytest
 
-from peek import arquivos
-from peek.arquivos import (
+from piko import arquivos
+from piko.arquivos import (
     ArquivoRecusado,
     conferir_origem,
     desfazer,

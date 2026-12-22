@@ -26,7 +26,7 @@ jobs:
         shell: pwsh
         run: |
           Set-DisplayResolution -Width 1920 -Height 1080 -Force; Start-Sleep 2
-          $env:PEEK_PASTA = "$env:RUNNER_TEMP\peek"; mkdir $env:PEEK_PASTA | Out-Null
+          $env:PIKO_PASTA = "$env:RUNNER_TEMP\piko"; mkdir $env:PIKO_PASTA | Out-Null
           python tests/e2e/ia_real.py ($env:MODELOS -split '\s+')
           exit $LASTEXITCODE
         env:

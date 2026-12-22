@@ -1,4 +1,4 @@
-"""Gera instalador/peek.ico a partir do desenho do mascote."""
+"""Gera instalador/piko.ico a partir do desenho do mascote."""
 
 import io
 import os
@@ -13,7 +13,7 @@ from PySide6.QtCore import QBuffer, QIODevice, Qt  # noqa: E402
 from PySide6.QtGui import QGuiApplication, QImage, QPainter  # noqa: E402
 
 app = QGuiApplication([])
-from peek.assistente.avatar import desenhar  # noqa: E402
+from piko.assistente.avatar import desenhar  # noqa: E402
 
 
 def figura(lado: int) -> Image.Image:
@@ -33,6 +33,6 @@ def figura(lado: int) -> Image.Image:
 
 tamanhos = [16, 20, 24, 32, 40, 48, 64, 128, 256]
 figuras = [figura(t) for t in tamanhos]
-figuras[-1].save(AQUI / "peek.ico", sizes=[(t, t) for t in tamanhos], append_images=figuras[:-1])
+figuras[-1].save(AQUI / "piko.ico", sizes=[(t, t) for t in tamanhos], append_images=figuras[:-1])
 figura(512).save(AQUI.parent / "docs" / "imagens" / "icone.png")
 print("ok")

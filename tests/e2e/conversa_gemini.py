@@ -27,14 +27,14 @@ from claude_falso import servir  # noqa: E402
 from PySide6.QtCore import QTimer  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from peek.assistente import app as modulo  # noqa: E402
-from peek.assistente import modelos, nuvem  # noqa: E402
-from peek.assistente.som import Transcritor, Voz  # noqa: E402
+from piko.assistente import app as modulo  # noqa: E402
+from piko.assistente import modelos, nuvem  # noqa: E402
+from piko.assistente.som import Transcritor, Voz  # noqa: E402
 
 modelos.baixar(lambda _: None)
 casa = modelos.pasta()
 modelos.pasta = lambda: casa  # os modelos já baixados, e os ajustes numa pasta nova
-os.environ["PEEK_PASTA"] = tempfile.mkdtemp()
+os.environ["PIKO_PASTA"] = tempfile.mkdtemp()
 local, voz = Transcritor(), Voz(0, lambda _: None, lambda: None, None)
 inicio, linha = time.monotonic(), []
 problemas = []
@@ -158,7 +158,7 @@ qt = QApplication([])
 a = modulo.Assistente(cliente=anthropic.Anthropic(api_key="teste", base_url=url), mao=MaoFalsa())
 a.config.escuta, a.config.apresentado, a.config.falar, a.config.microfone_ligado = "gemini", True, False, True
 a._ajustar_atencao()
-a.respondeu.connect(lambda t: marca("Peek respondeu", t))
+a.respondeu.connect(lambda t: marca("Piko respondeu", t))
 a.mostrar()
 
 

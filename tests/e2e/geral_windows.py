@@ -10,11 +10,11 @@ from pathlib import Path
 
 AQUI = Path(__file__).parent
 sys.path.insert(0, str(AQUI.parent.parent / "src"))
-from peek import atalhos  # noqa: E402
-from peek.assistente.atalho import escutar_atalho  # noqa: E402
-from peek.assistente.ferramentas import Ferramentas  # noqa: E402
-from peek.atalhos import escolher  # noqa: E402
-from peek.mao import Mao  # noqa: E402
+from piko import atalhos  # noqa: E402
+from piko.assistente.atalho import escutar_atalho  # noqa: E402
+from piko.assistente.ferramentas import Ferramentas  # noqa: E402
+from piko.atalhos import escolher  # noqa: E402
+from piko.mao import Mao  # noqa: E402
 
 cartoes, problemas = [], []
 

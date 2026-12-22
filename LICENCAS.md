@@ -1,4 +1,4 @@
-# O que o Peek usa
+# O que o Piko usa
 
 | Parte | Para quê | Licença |
 | --- | --- | --- |

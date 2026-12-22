@@ -5,10 +5,10 @@ import json
 
 import pytest
 
-from peek.assistente import mesa
-from peek.assistente.ferramentas import Ferramentas
-from peek.assistente.rapido import interpretar
-from peek.avisos import Aviso, Avisos, JanelaFechada
+from piko.assistente import mesa
+from piko.assistente.ferramentas import Ferramentas
+from piko.assistente.rapido import interpretar
+from piko.avisos import Aviso, Avisos, JanelaFechada
 
 AGORA = 1_800_000_000.0
 
@@ -106,7 +106,7 @@ def test_enquanto_trabalha_nao_le_a_janela(vigia):
 def ferramentas(tmp_path, monkeypatch):
     from test_mesa import MaoDeMesa
 
-    monkeypatch.setenv("PEEK_PASTA", str(tmp_path))
+    monkeypatch.setenv("PIKO_PASTA", str(tmp_path))
     monkeypatch.setattr(mesa.time, "sleep", lambda _: None)
     monkeypatch.setattr(Avisos, "_vigiar", lambda self: None)
     f = Ferramentas(MaoDeMesa(), lambda *_: False)

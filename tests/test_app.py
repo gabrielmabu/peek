@@ -22,11 +22,11 @@ class OuvidoFalso:
 @pytest.fixture
 def app(tmp_path, monkeypatch):
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    monkeypatch.setenv("PEEK_PASTA", str(tmp_path))
+    monkeypatch.setenv("PIKO_PASTA", str(tmp_path))
     try:
         from PySide6.QtWidgets import QApplication
 
-        from peek.assistente.app import Assistente
+        from piko.assistente.app import Assistente
     except ImportError as erro:
         pytest.skip(f"sem tela: {erro}")
     QApplication.instance() or QApplication([])
@@ -100,7 +100,7 @@ def test_conversa_da_sala_nao_vira_resposta(app):
     app._final("você viu o jogo ontem", True)
     app._respondeu("")
     app.tocar()
-    app._final("Peek, que horas são?", False)
+    app._final("Piko, que horas são?", False)
     assert certezas == [("lança o pedido da Ana", True), ("você viu o jogo ontem", False), ("que horas são?", True)]
 
     class Voz:
@@ -189,8 +189,8 @@ def test_atalho_serve_para_falar_e_para_escrever(app):
 
 
 def test_chave_recusada_e_pedida_de_novo(app, monkeypatch):
-    from peek.assistente import app as modulo
-    from peek.assistente.compativel import Ocupado, Recusado
+    from piko.assistente import app as modulo
+    from piko.assistente.compativel import Ocupado, Recusado
 
     chaves, pediu = {"gemini": "errada"}, []
     monkeypatch.setattr(modulo, "ler_chave", lambda conta="anthropic": chaves.get(conta, ""))
@@ -206,7 +206,7 @@ def test_chave_recusada_e_pedida_de_novo(app, monkeypatch):
 
 
 def test_escolher_quem_ouve(app, monkeypatch):
-    from peek.assistente import app as modulo
+    from piko.assistente import app as modulo
 
     chaves = {}
     monkeypatch.setattr(modulo, "ler_chave", lambda conta="anthropic": chaves.get(conta, ""))
@@ -221,7 +221,7 @@ def test_escolher_quem_ouve(app, monkeypatch):
 
 
 def test_aviso_espera_o_que_esta_em_curso(app, monkeypatch):
-    from peek.assistente import app as modulo
+    from piko.assistente import app as modulo
 
     depois = []
     monkeypatch.setattr(modulo.QTimer, "singleShot", lambda *a: depois.append(a[-1]))

@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import pytest
 
 np = pytest.importorskip("numpy")
-from peek.assistente.nuvem import MODELOS, TranscritorGemini, nomes_proprios  # noqa: E402
+from piko.assistente.nuvem import MODELOS, TranscritorGemini, nomes_proprios  # noqa: E402
 
 FALA = np.sin(np.linspace(0, 900, 16000)).astype(np.float32) * 0.3
 
@@ -25,7 +25,7 @@ def google():
             modelo = self.path.split("/")[-1].removesuffix(":generateContent")
             corpo = json.loads(self.rfile.read(int(self.headers["content-length"])))
             pedidos.append((modelo, self.headers["x-goog-api-key"], self.headers["authorization"], corpo))
-            codigo, saida = respostas.get(modelo, (200, "Peek, abre o Excel."))
+            codigo, saida = respostas.get(modelo, (200, "Piko, abre o Excel."))
             if codigo == 200 and isinstance(saida, str):
                 uso = {"promptTokenCount": 40, "totalTokenCount": 52}
                 saida = {"candidates": [{"content": {"parts": [{"text": saida}]}}], "usageMetadata": uso}
@@ -58,7 +58,7 @@ def test_manda_so_o_som_e_as_palavras(google):
     base, pedidos, _ = google
     gastos = []
     t = TranscritorGemini("chave", ("Crystal", "Excel"), lambda m, u: gastos.append((m, u)), base)
-    assert t.transcrever(FALA) == "Peek, abre o Excel."
+    assert t.transcrever(FALA) == "Piko, abre o Excel."
     modelo, chave, outra, corpo = pedidos[0]
     assert (modelo, chave, outra) == (MODELOS[0], "chave", None)
     (parte,) = corpo["contents"][0]["parts"]
@@ -68,7 +68,7 @@ def test_manda_so_o_som_e_as_palavras(google):
     assert np.abs(som - FALA).max() < 0.001
     ajuste = corpo["generationConfig"]["audioTranscriptionConfig"]
     assert ajuste["languageCodes"] == ["pt-BR"] and ajuste["customVocabulary"].count("Excel") == 1
-    assert {"Peek", "Crystal"} <= set(ajuste["customVocabulary"])
+    assert {"Piko", "Crystal"} <= set(ajuste["customVocabulary"])
     assert gastos == [(MODELOS[0], {"entrada": 40, "saida": 12})]
 
 
@@ -112,7 +112,7 @@ def test_formato_desconhecido_nao_vira_silencio(google):
     base, pedidos, respostas = google
     respostas[MODELOS[0]] = (200, {"candidates": [{"content": {"parts": [{"transcricao": "Abre o Excel"}]}}]})
     t = TranscritorGemini("chave", base=base)
-    assert t.transcrever(FALA) == "Peek, abre o Excel." and t.modelos == list(MODELOS[1:])
+    assert t.transcrever(FALA) == "Piko, abre o Excel." and t.modelos == list(MODELOS[1:])
     respostas[MODELOS[1]] = (200, "")  # esse já provou que sabe: agora é silêncio mesmo
     pedidos.clear()
     assert t.transcrever(FALA) == "" and [p[0] for p in pedidos] == [MODELOS[1]]
@@ -154,9 +154,9 @@ def test_nomes_proprios_das_anotacoes():
 
 
 def test_gasto_separa_o_que_tem_preco(tmp_path, monkeypatch):
-    from peek.assistente.registro import Gastos
+    from piko.assistente.registro import Gastos
 
-    monkeypatch.setenv("PEEK_PASTA", str(tmp_path))
+    monkeypatch.setenv("PIKO_PASTA", str(tmp_path))
     g = Gastos()
     assert g.hoje() == "Hoje: nada gasto"
     g.somar("claude-sonnet-5-6", {"entrada": 100_000, "lido": 0, "escrito": 0, "saida": 5_000})
@@ -167,7 +167,7 @@ def test_gasto_separa_o_que_tem_preco(tmp_path, monkeypatch):
 
 def test_transcreve_adiantado_e_descarta_se_a_pessoa_continuar():
     pytest.importorskip("sherpa_onnx")
-    from peek.assistente.som import Ouvido
+    from piko.assistente.som import Ouvido
 
     class Pausa:
         """Um detector que obedece ao teste: (está falando?, percebeu a pausa?)."""
