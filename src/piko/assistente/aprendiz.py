@@ -21,6 +21,7 @@ from ..teclado import Gesto, espiar
 from ..tela import Botao, Campo, Tela
 from ..texto import normalizar
 
+LOG = logging.getLogger("piko.aula")  # só nomes, nunca valores. Fica mudo, a não ser nos testes
 CLICAVEIS = {"button", "menuitem", "link", "tab", "treeitem"}
 # Copiar e colar aparecem no resultado: o campo ficou com o texto. Aqui só atrapalhariam.
 SEM_INTERESSE = {"ctrl+c", "ctrl+v", "ctrl+x", "ctrl+a", "ctrl+z", "ctrl+y", "delete", "insert"}
@@ -121,7 +122,7 @@ class Olheiro:
             try:
                 self._anotar(gesto)
             except Exception:  # uma janela que fechou no meio não pode acabar com a aula
-                logging.getLogger("piko").exception("aula: %s", gesto.tipo)
+                LOG.exception("aula: %s", gesto.tipo)
 
     def _reler(self) -> str:
         """Lê a janela da frente. Devolve o id dela, ou vazio se não puder olhar."""
@@ -144,6 +145,7 @@ class Olheiro:
             except Exception:
                 self.fotos.pop(j["id"], None)
         self.leituras.append((agora, j, tela, self.fotos.get(j["id"])))
+        LOG.debug("%.2f leu %s, com valor: %s", agora, j["id"], [c.rotulo for c in tela.campos if c.valor])
         return j["id"]
 
     def _voltar(self, hora: float) -> None:
@@ -160,6 +162,7 @@ class Olheiro:
         self.tocados.setdefault(id_, set()).add(normalizar(chave))
 
     def _anotar(self, g: Gesto) -> None:
+        LOG.debug("%.2f %s em %s: %s %s%s", g.hora, g.tipo, g.janela, g.nome, g.papel, g.teclas)
         if g.tipo == "digitou":  # ela parou um instante depois de escrever: é a hora boa de ler o campo
             self._reler()
             self.escreveu, self.escreveu_em = g.janela, g.hora
@@ -299,6 +302,8 @@ class Olheiro:
         if not tela:
             return
         escritos = self._o_que_escreveu(id_)
+        quando = self.lida_em[id_], self.contada_em[id_], self.escreveu_em
+        LOG.debug("conta %s %s, mexeu em %s, escreveu %s", id_, quando, self.tocados.get(id_), list(escritos))
         if self.lida_em[id_] < self.contada_em[id_] and not escritos:
             return
         tocados, sozinhos = self.tocados.get(id_, set()), []

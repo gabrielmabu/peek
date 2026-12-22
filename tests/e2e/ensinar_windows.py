@@ -6,6 +6,7 @@ Uso: python tests/e2e/ensinar_windows.py
 import ctypes
 import faulthandler
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -29,6 +30,8 @@ from piko.texto import normalizar  # noqa: E402
 faulthandler.dump_traceback_later(320, exit=True)  # se travar, mostra onde
 SAIDA = Path(os.environ["SAIDA"])
 FOTOS = Path(os.environ.get("FOTOS", "."))
+logging.getLogger("piko.aula").addHandler(logging.StreamHandler(sys.stdout))
+logging.getLogger("piko.aula").setLevel(logging.DEBUG)
 programa = subprocess.Popen(
     ["powershell", "-STA", "-ExecutionPolicy", "Bypass", "-File", str(AQUI / "erp_windows.ps1"), str(SAIDA)]
 )
