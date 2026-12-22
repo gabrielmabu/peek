@@ -121,7 +121,11 @@ def _planilhas() -> str:
 
     if sys.platform == "win32":
         import pythoncom  # noqa: F401
+        import pywintypes
         import win32com.client.dynamic  # noqa: F401
+        import win32gui  # noqa: F401
+
+        pywintypes.Time(0)  # data do Excel depende de uma parte que costuma faltar no programa empacotado
     return f"openpyxl {openpyxl.__version__}"
 
 

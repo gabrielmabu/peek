@@ -433,15 +433,19 @@ class Mesa:
         if self.devagar:
             time.sleep(0.6)
         antes = {k["id"] for k in self.mao.janelas()}
-        self._clique(px, py, "right" if tipo == "direito" else "left", 2 if tipo == "duplo" else 1)
+        self._clique(j, px, py, "right" if tipo == "direito" else "left", 2 if tipo == "duplo" else 1)
         self.vez.terminei()
         return self._reolhar(janela, antes)
 
-    def _clique(self, x: float, y: float, botao: str = "left", vezes: int = 1) -> None:
+    def _clique(self, j: dict, x: float, y: float, botao: str = "left", vezes: int = 1) -> None:
         with self.quadro.caminho_livre():
-            if not ponto_livre(x, y):
-                raise Coberto("há outra janela por cima desse ponto. Peça à pessoa para tirar da frente")
+            self._conferir_ponto(j, x, y)
             self.mao.clicar_no_ponto(x, y, botao, vezes)
+
+    @staticmethod
+    def _conferir_ponto(j: dict, x: float, y: float) -> None:
+        if not ponto_livre(x, y, j["id"]):
+            raise Coberto("há outra janela por cima desse ponto. Peça à pessoa para tirar da frente")
 
     def _arrastar(self, janela: str, x1: float, y1: float, x2: float, y2: float) -> dict:
         j, ax, ay = self._ponto(janela, x1, y1)
@@ -452,6 +456,8 @@ class Mesa:
         self._preparar(j)
         antes = {k["id"] for k in self.mao.janelas()}
         with self.quadro.caminho_livre():
+            self._conferir_ponto(j, ax, ay)
+            self._conferir_ponto(j, bx, by)
             self.mao.arrastar((ax, ay), (bx, by))
         self.vez.terminei()
         return self._reolhar(janela, antes)

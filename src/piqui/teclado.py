@@ -66,11 +66,19 @@ if NO_WINDOWS:
         if _u.SendInput(len(lista), lista, ctypes.sizeof(_Entrada)) != len(lista):
             raise OSError("o Windows recusou o teclado. O programa pode estar como administrador")
 
-    def janela_da_frente() -> int:
-        """Processo dono da janela em uso."""
+    def _dono(janela) -> int:
         pid = wintypes.DWORD()
-        _u.GetWindowThreadProcessId(_u.GetForegroundWindow(), ctypes.byref(pid))
+        _u.GetWindowThreadProcessId(janela, ctypes.byref(pid))
         return pid.value
+
+    def janela_da_frente() -> int:
+        """Processo do programa em uso. Aplicativo da loja da Microsoft fica dentro de uma moldura de outro processo."""
+        frente = _u.GetForegroundWindow()
+        moldura, dentro = _dono(frente), None
+        while dentro := _u.FindWindowExW(frente, dentro, "Windows.UI.Core.CoreWindow", None):
+            if _dono(dentro) != moldura:
+                return _dono(dentro)
+        return moldura
 
     def _parado_ha() -> tuple[int, int]:
         """(hora da última entrada, hora de agora), no relógio do Windows em milissegundos."""
@@ -101,13 +109,23 @@ if NO_WINDOWS:
     _u.WindowFromPoint.restype = _u.GetForegroundWindow.restype = _u.GetAncestor.restype = ctypes.c_void_p
     _u.GetAncestor.argtypes = [ctypes.c_void_p, wintypes.UINT]
     _u.GetWindowThreadProcessId.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    _u.FindWindowExW.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_wchar_p]
+    _u.FindWindowExW.restype = ctypes.c_void_p
+    _u.GetWindowLongW.argtypes = [ctypes.c_void_p, ctypes.c_int]
 
-    def ponto_livre(x: float, y: float) -> bool:
-        """O clique nesse ponto cairia na janela em uso, ou num menu dela?"""
-        dona = lambda janela: _u.GetAncestor(janela, 3)  # noqa: E731 - GA_ROOTOWNER
+    def ponto_livre(x: float, y: float, janela: str) -> bool:
+        """O clique nesse ponto cairia nessa janela, ou num menu dela?"""
+        alvo = int(janela.removeprefix("w-"))  # o agent-desktop usa o número da janela no Windows
         with _pixels_reais():
             embaixo = _u.WindowFromPoint(wintypes.POINT(round(x), round(y)))
-        return bool(embaixo) and dona(embaixo) == dona(_u.GetForegroundWindow())
+        if not embaixo:
+            return False
+        if _u.GetAncestor(embaixo, 3) == _u.GetAncestor(alvo, 3):  # GA_ROOTOWNER
+            return True
+        # Menu e lista aberta costumam ser janelas soltas do mesmo programa, sem barra de título.
+        solta = _u.GetAncestor(embaixo, 2)  # GA_ROOT
+        com_titulo = _u.GetWindowLongW(solta, -16) & 0x00C00000 == 0x00C00000  # GWL_STYLE e WS_CAPTION
+        return _dono(solta) == _dono(alvo) and not com_titulo
 
     def esc_apertado() -> bool:
         return bool(_u.GetAsyncKeyState(0x1B) & 0x8000)
@@ -158,7 +176,7 @@ else:
         achado = re.findall(r"-?\d+", _x("getmouselocation"))
         return (int(achado[0]), int(achado[1])) if len(achado) > 1 else (-1, -1)
 
-    def ponto_livre(x: float, y: float) -> bool:
+    def ponto_livre(x: float, y: float, janela: str) -> bool:
         return True
 
     def esc_apertado() -> bool:

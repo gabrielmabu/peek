@@ -90,6 +90,30 @@ if site:
     usar("olhar", janela=site)
     foto("site")
 
+# Aplicativo da loja da Microsoft: a moldura da janela é de um processo, e o conteúdo é de outro.
+os.startfile("ms-settings:")
+loja = None
+for _ in range(30):
+    abertas = json.loads(f.usar("listar_janelas", {})[0])["janelas"]
+    if loja := next((x["id"] for x in abertas if x["titulo"] in ("Settings", "Configurações")), None):
+        break
+    time.sleep(1)
+conferir("abriu um aplicativo da loja", bool(loja))
+if loja:
+    time.sleep(3)
+    usar("ler_tela", janela=loja, procurar="")
+    busca = next((c for c in f.telas[loja].campos if "setting" in c.rotulo.lower()), None)
+    conferir("achou a busca do aplicativo da loja", bool(busca))
+    if busca:
+        f.mao.focar(busca.ref)
+        usar("digitar", janela=loja, texto="mouse", enter=False)
+        time.sleep(1)
+        tela = json.dumps(usar("ler_tela", janela=loja, procurar=""), ensure_ascii=False)
+        conferir("escreveu em aplicativo da loja", '"valor": "mouse"' in tela)
+    usar("olhar", janela=loja)
+    foto("loja")
+    usar("organizar_janela", janela=loja, acao="fechar")
+
 # Outro processo faz o papel da pessoa. Passar o mouse só espera; clicar ou digitar interrompe.
 COMECO = "import ctypes,time; u=ctypes.windll.user32\n"
 

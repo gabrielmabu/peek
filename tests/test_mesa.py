@@ -22,6 +22,8 @@ CAIXA = {"x": 100, "y": 50, "width": 800, "height": 600}
 class MaoDeMesa:
     """Um programa de mentira que registra tudo o que chegou nele."""
 
+    tapado_de = 9999  # daqui para a direita há outra janela por cima
+
     def __init__(self, titulo="Ana - WhatsApp - Google Chrome", programa="chrome.exe", foco="Digite uma mensagem"):
         self.titulo, self.programa, self.foco = titulo, programa, foco
         self.feito, self.secreto, self.papel = [], False, "textfield"
@@ -87,6 +89,7 @@ def bancada(tmp_path, monkeypatch):
         monkeypatch.setattr(mesa, "digitar", lambda t, pid, nova_linha="": m.feito.append(("digitar", t)))
         monkeypatch.setattr(mesa, "tecla", lambda nome, pid: m.feito.append(("tecla", nome)))
         monkeypatch.setattr(mesa, "fotografar", lambda mao, j: Foto("w-1", 100, 50, 800, 600, 0.5, "jpeg"))
+        monkeypatch.setattr(mesa, "ponto_livre", lambda x, y, janela: janela == "w-1" and x < m.tapado_de)
         f.abrir_endereco = lambda e: m.feito.append(("abrir", e)) or True
         f.pode_ver = lambda: True
         f.novo_pedido("manda oi pra Ana no whatsapp")
@@ -157,6 +160,20 @@ def test_tecla_que_vale_por_clique_pede_cartao(bancada):
     f.liberados.add("winword")
     assert f.usar("digitar", {"janela": "j1", "texto": "", "enter": True})[1]
     assert cartoes[-1][0] == "Apertar Enter para enviar?" and not feitos(m, "tecla")
+
+
+def test_nao_clica_nem_arrasta_onde_ha_outra_janela(bancada):
+    m, f, _ = bancada([True] * 5)
+    m.tapado_de = 300
+    f.usar("olhar", {"janela": "j1"})
+    clique = {"janela": "j1", "descricao": "foto", "tipo": "simples", "y": 20}
+    saida, erro = f.usar("clicar_em", {**clique, "x": 200})
+    assert erro and "por cima" in saida
+    assert f.usar("arrastar", {"janela": "j1", "x1": 10, "y1": 20, "x2": 200, "y2": 20})[1]
+    assert not feitos(m, "clicar_no_ponto", "arrastar")
+    f.usar("clicar_em", {**clique, "x": 10})
+    f.usar("arrastar", {"janela": "j1", "x1": 10, "y1": 20, "x2": 50, "y2": 20})
+    assert len(feitos(m, "clicar_no_ponto")) == len(feitos(m, "arrastar")) == 1
 
 
 def test_tabela_no_terminal_e_comando_e_abre_cartao(bancada):

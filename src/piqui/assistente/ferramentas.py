@@ -502,7 +502,7 @@ class Ferramentas(Mesa):
         self.vez.esperar()
         self.mao.trazer_para_frente(j["id"])
         time.sleep(0.05)
-        self._clique(x, y)
+        self._clique(j, x, y)
 
     def _apertar_teclas(self, janela: str, teclas: str) -> dict:
         j, tela = self._com_o_cursor(janela)
@@ -577,7 +577,10 @@ class Ferramentas(Mesa):
             [("A partir de", celula), ("Tamanho", f"{len(linhas)} linhas"), ("Atenção", "o Excel não desfaz isso")],
         ):
             raise NaoDeu("a pessoa não autorizou trocar o que já estava lá")
-        return {"escrito_em": planilha.escrever(celula, linhas), "arquivo_salvo": False}
+        saida = {"escrito_em": planilha.escrever(celula, linhas), "arquivo_salvo": False}
+        if planilha.recusadas:
+            saida["aviso"] = f"virou texto, porque só aceito conta e função comum em inglês: {planilha.recusadas[:5]}"
+        return saida
 
     def _excel_grafico(self, intervalo: str, tipo: str, titulo: str) -> dict:
         return {"grafico": self.excel().grafico(intervalo, tipo, titulo)}

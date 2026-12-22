@@ -1,0 +1,483 @@
+"""Um Excel de mentira atrás do pywin32 de verdade.
+
+O pywin32 decide sozinho o que é propriedade e o que é método, e erra fácil: `faixa.Resize(3, 2)` devolve uma célula,
+e não um bloco. Aqui cada objeto descreve os seus membros como a biblioteca de tipos do Excel descreve, para o teste
+passar pelo mesmo código que roda no Windows.
+"""
+
+import re
+
+import pythoncom
+
+LER, GRAVAR, CHAMAR = pythoncom.INVOKE_PROPERTYGET, pythoncom.INVOKE_PROPERTYPUT, pythoncom.INVOKE_FUNC
+OPCIONAL, EXIGIDO = pythoncom.PARAMFLAG_FIN | pythoncom.PARAMFLAG_FOPT, pythoncom.PARAMFLAG_FIN
+VARIANTE, OBJETO, TEXTO, NUMERO, NADA = 12, 9, 8, 3, 24
+LETRAS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+
+class Descricao:
+    """FUNCDESC: o pywin32 usa ora pelo nome, ora pela posição."""
+
+    def __init__(self, memid, tipo, args, retorno):
+        self.memid, self.invkind, self.args, self.rettype = memid, tipo, args, retorno
+        self.desckind, self.funckind = pythoncom.DESCKIND_FUNCDESC, pythoncom.FUNC_DISPATCH
+        self.wFuncFlags, self.scodeArray, self.callconv, self.oVft = 0, (), 4, 0
+        self.cParamsOpt = sum(1 for a in args if a[1] & pythoncom.PARAMFLAG_FOPT)
+
+    def __len__(self):
+        return 10
+
+    def __getitem__(self, i):
+        campos = "memid scodeArray args funckind invkind callconv cParamsOpt oVft rettype wFuncFlags"
+        return getattr(self, campos.split()[i])
+
+
+def membro(tipo, *args, retorno=VARIANTE):
+    return tipo, tuple((a if isinstance(a, tuple) else (VARIANTE, a)) for a in args), retorno
+
+
+class Tipo:
+    """ITypeInfo e ITypeComp de uma classe."""
+
+    def __init__(self, classe):
+        self.classe = classe
+        nomes = list(dict.fromkeys(n for n, _ in classe.MEMBROS))
+        self.ids = {n: 0 if n == "_Default" else i for i, n in enumerate(nomes, 100)}
+
+    def GetTypeAttr(self):
+        return (f"{{{self.classe.__name__}}}", 0, 0, 0, 0, pythoncom.TKIND_DISPATCH, 0, 0, 0, 0, 0, 0)
+
+    def GetTypeComp(self):
+        return self
+
+    def Bind(self, nome, tipo=0):
+        for n, (t, args, retorno) in self.classe.MEMBROS:
+            if n == nome and t == tipo:
+                prontos = tuple((v, f, None) for v, f in args)
+                return pythoncom.DESCKIND_FUNCDESC, Descricao(self.ids[n], t, prontos, (retorno, 0, None))
+        return 0, None
+
+    def GetNames(self, memid):
+        nome = next(n for n, i in self.ids.items() if i == memid)
+        quantos = max(len(a) for n, (_, a, _) in self.classe.MEMBROS if n == nome)
+        return (nome, *(f"Arg{i}" for i in range(1, quantos + 1)))
+
+    def GetDocumentation(self, memid):
+        return "", "", 0, ""
+
+
+class Objeto:
+    """IDispatch."""
+
+    MEMBROS = ()
+
+    def GetTypeInfo(self, *_):
+        return Tipo(type(self))
+
+    def GetIDsOfNames(self, *args):
+        ids = Tipo(type(self)).ids
+        if args[-1] not in ids:
+            raise pythoncom.com_error(-2147352570, "nome desconhecido", None, None)
+        return ids[args[-1]]
+
+    def Invoke(self, memid, _lcid, tipo, _quer, *args):
+        nome = next((n for n, i in Tipo(type(self)).ids.items() if i == memid), None)
+        for n, (t, declarados, _) in self.MEMBROS:
+            if n == nome and t & tipo:
+                args = [getattr(a, "_oleobj_", a) for a in args]
+                while args and args[-1] is pythoncom.Missing:
+                    args.pop()
+                assert len(args) <= len(declarados), f"{nome} recebeu argumentos demais"
+                prefixo = {LER: "ler", GRAVAR: "gravar", CHAMAR: "chamar"}[t]
+                return getattr(self, f"{prefixo}_{nome}")(*args)
+        raise pythoncom.com_error(-2147352573, "membro não encontrado", None, None)
+
+    def InvokeTypes(self, memid, lcid, tipo, _retorno, _tipos, *args):
+        return self.Invoke(memid, lcid, tipo, 1, *args)
+
+
+def recusa():
+    return pythoncom.com_error(-2147352567, "Ocorreu uma exceção.", (0, "Excel", "", "", 0, -2146827284), None)
+
+
+def como_digitado(valor):
+    """O Excel interpreta texto que chega por automação como se alguém tivesse digitado, em inglês."""
+    if isinstance(valor, bool) or valor is None:
+        return valor
+    if isinstance(valor, int) and abs(valor) > 2**31 - 1:
+        raise recusa()  # ele não conhece inteiro de 64 bits
+    if not isinstance(valor, str):
+        return float(valor)
+    if valor == "":
+        return None
+    if valor.startswith("'"):
+        return valor[1:]
+    if valor.startswith("="):
+        fora = re.sub(r'"[^"]*"', "", valor)
+        if ";" in fora or re.search(r"SOMA|MÉDIA|SE\(", fora):
+            raise recusa()
+        return valor
+    limpo = valor.strip().replace(",", "")
+    if re.fullmatch(r"[+-]?\d+(\.\d+)?", limpo):
+        return float(limpo)
+    if re.fullmatch(r"\d+(\.\d+)?%", limpo):
+        return float(limpo[:-1]) / 100
+    if re.fullmatch(r"\d{1,2}[/-]\d{1,4}([/-]\d{2,4})?|(jan|mar|jun|jul|nov)\w*[ /-]\d{2,4}", limpo, re.I):
+        return 46000.0
+    return {"TRUE": True, "FALSE": False}.get(valor.upper(), valor)
+
+
+def coluna(n):
+    return LETRAS[n - 1] if n <= 26 else LETRAS[(n - 1) // 26 - 1] + LETRAS[(n - 1) % 26]
+
+
+OPC, OBJ = OPCIONAL, (OBJETO, EXIGIDO)
+
+
+class Faixa(Objeto):
+    MEMBROS = (
+        ("_Default", membro(LER, OPC, OPC)),
+        ("_Default", membro(GRAVAR, OPC, OPC, EXIGIDO)),
+        ("Item", membro(LER, EXIGIDO, OPC)),
+        *((n, membro(LER, retorno=OBJETO)) for n in ("Cells", "Columns", "Rows", "EntireColumn")),
+        ("Resize", membro(LER, OPC, OPC, retorno=OBJETO)),
+        ("Offset", membro(LER, OPC, OPC, retorno=OBJETO)),
+        ("Address", membro(LER, OPC, OPC, OPC, OPC, OPC, retorno=TEXTO)),
+        *((n, membro(LER, retorno=NUMERO)) for n in ("Row", "Column", "Count")),
+        *((n, membro(LER)) for n in ("Left", "Top", "Width", "Height", "Text", "ColumnWidth", "NumberFormat")),
+        ("ColumnWidth", membro(GRAVAR, EXIGIDO)),
+        ("NumberFormat", membro(GRAVAR, EXIGIDO)),
+        ("Value", membro(LER, OPC)),
+        ("Value", membro(GRAVAR, OPC, EXIGIDO)),
+        ("AutoFit", membro(CHAMAR)),
+        ("Select", membro(CHAMAR)),
+    )
+
+    def __init__(self, folha, l1, c1, l2, c2, conta="celulas"):
+        self.folha, self.cantos, self.conta = folha, (l1, c1, l2, c2), conta
+
+    def nova(self, *cantos, conta="celulas"):
+        return Faixa(self.folha, *cantos, conta=conta)
+
+    def ler__Default(self, linha=None, col=None):
+        l1, c1, l2, c2 = self.cantos
+        if linha is None:
+            return self.ler_Value()
+        if self.conta == "colunas" and col is None:
+            return self.nova(l1, c1 + linha - 1, l2, c1 + linha - 1)
+        if self.conta == "linhas" and col is None:
+            return self.nova(l1 + linha - 1, c1, l1 + linha - 1, c2)
+        largura = c2 - c1 + 1
+        if col is None:
+            linha, col = (linha - 1) // largura + 1, (linha - 1) % largura + 1
+        return self.nova(l1 + linha - 1, c1 + col - 1, l1 + linha - 1, c1 + col - 1)
+
+    ler_Item = ler__Default
+
+    def ler_Cells(self):
+        return self.nova(*self.cantos)
+
+    def ler_Columns(self):
+        return self.nova(*self.cantos, conta="colunas")
+
+    def ler_Rows(self):
+        return self.nova(*self.cantos, conta="linhas")
+
+    def ler_EntireColumn(self):
+        return self.nova(1, self.cantos[1], 1048576, self.cantos[3], conta="colunas")
+
+    def ler_Resize(self, linhas=None, colunas=None):
+        l1, c1, l2, c2 = self.cantos
+        return self.nova(l1, c1, l1 + linhas - 1 if linhas else l2, c1 + colunas - 1 if colunas else c2)
+
+    def ler_Offset(self, linhas=0, colunas=0):
+        l1, c1, l2, c2 = self.cantos
+        return self.nova(l1 + linhas, c1 + colunas, l2 + linhas, c2 + colunas)
+
+    def ler_Address(self, *_):
+        l1, c1, l2, c2 = self.cantos
+        if l1 == 1 and l2 == 1048576:
+            return f"${coluna(c1)}:${coluna(c2)}"
+        um = f"${coluna(c1)}${l1}"
+        return um if (l1, c1) == (l2, c2) else f"{um}:${coluna(c2)}${l2}"
+
+    def ler_Row(self):
+        return self.cantos[0]
+
+    def ler_Column(self):
+        return self.cantos[1]
+
+    def ler_Count(self):
+        l1, c1, l2, c2 = self.cantos
+        linhas, colunas = l2 - l1 + 1, c2 - c1 + 1
+        return {"celulas": linhas * colunas, "colunas": colunas, "linhas": linhas}[self.conta]
+
+    def celulas(self):
+        l1, c1, l2, c2 = self.cantos
+        assert (l2 - l1 + 1) * (c2 - c1 + 1) < 200_000, "faixa grande demais para ler de uma vez"
+        return [[(y, x) for x in range(c1, c2 + 1)] for y in range(l1, l2 + 1)]
+
+    def ler_Value(self, *_):
+        valores = tuple(tuple(self.folha.valores.get(p) for p in linha) for linha in self.celulas())
+        return valores[0][0] if len(valores) == len(valores[0]) == 1 else valores
+
+    def gravar_Value(self, *args):
+        novo = args[-1]
+        for i, linha in enumerate(self.celulas()):
+            for j, p in enumerate(linha):
+                if isinstance(novo, tuple):
+                    falta = i >= len(novo) or j >= len(novo[i])
+                    self.folha.valores[p] = -2146826246 if falta else como_digitado(novo[i][j])
+                else:
+                    self.folha.valores[p] = como_digitado(novo)
+
+    def ler_NumberFormat(self):
+        return self.folha.formatos.get(self.cantos[:2], "General")
+
+    def gravar_NumberFormat(self, codigo):
+        for linha in self.celulas():
+            self.folha.formatos.update(dict.fromkeys(linha, codigo))
+
+    def ler_Text(self):
+        return self.folha.mostrar(self.cantos[:2])
+
+    def ler_ColumnWidth(self):
+        return self.folha.larguras.get(self.cantos[1], 8.43)
+
+    def gravar_ColumnWidth(self, largura):
+        for c in range(self.cantos[1], self.cantos[3] + 1):
+            self.folha.larguras[c] = largura
+
+    def chamar_AutoFit(self):
+        if self.conta != "colunas":
+            raise recusa()
+        for coluna_ in zip(*self.celulas(), strict=True):
+            tamanhos = [len(str(self.folha.valores.get(p) or "")) for p in coluna_]
+            if any(tamanhos):
+                self.folha.larguras[coluna_[0][1]] = max(tamanhos) + 0.7
+
+    def chamar_Select(self):
+        self.folha.app.selecao = self
+
+    def ler_Left(self):
+        return (self.cantos[1] - 1) * 48.0
+
+    def ler_Top(self):
+        return (self.cantos[0] - 1) * 15.0
+
+    def ler_Width(self):
+        return (self.cantos[3] - self.cantos[1] + 1) * 48.0
+
+    def ler_Height(self):
+        return (self.cantos[2] - self.cantos[0] + 1) * 15.0
+
+
+class Titulo(Objeto):
+    MEMBROS = (("Text", membro(LER, retorno=TEXTO)), ("Text", membro(GRAVAR, (TEXTO, EXIGIDO))))
+
+    def ler_Text(self):
+        return self.texto
+
+    def gravar_Text(self, texto):
+        self.texto = texto
+
+
+class Grafico(Objeto):
+    MEMBROS = (
+        ("SetSourceData", membro(CHAMAR, OBJ, OPC, retorno=NADA)),
+        ("ChartType", membro(LER, retorno=NUMERO)),
+        ("ChartType", membro(GRAVAR, (NUMERO, EXIGIDO))),
+        ("HasTitle", membro(GRAVAR, (11, EXIGIDO))),
+        ("ChartTitle", membro(LER, retorno=OBJETO)),
+    )
+    tipo, fonte, titulo = 0, None, None
+
+    def chamar_SetSourceData(self, faixa, *_):
+        self.fonte = faixa.ler_Address()
+
+    def ler_ChartType(self):
+        return self.tipo
+
+    def gravar_ChartType(self, tipo):
+        self.tipo = tipo
+
+    def gravar_HasTitle(self, tem):
+        self.titulo = Titulo() if tem else None
+
+    def ler_ChartTitle(self):
+        if not self.titulo:
+            raise recusa()
+        return self.titulo
+
+
+class Moldura(Objeto):
+    MEMBROS = (("Chart", membro(LER, retorno=OBJETO)), ("Name", membro(LER, retorno=TEXTO)))
+
+    def __init__(self, lugar):
+        self.lugar, self.grafico = lugar, Grafico()
+
+    def ler_Chart(self):
+        return self.grafico
+
+    def ler_Name(self):
+        return "Gráfico 1"
+
+
+class Molduras(Objeto):
+    REAL = (5, EXIGIDO)
+    MEMBROS = (
+        ("Add", membro(CHAMAR, REAL, REAL, REAL, REAL, retorno=OBJETO)),
+        ("Count", membro(LER, retorno=NUMERO)),
+    )
+
+    def __init__(self, folha):
+        self.folha = folha
+
+    def ler_Count(self):
+        return len(self.folha.graficos)
+
+    def chamar_Add(self, *lugar):
+        self.folha.graficos.append(Moldura(lugar))
+        return self.folha.graficos[-1]
+
+
+class Folha(Objeto):
+    MEMBROS = (
+        ("Name", membro(LER, retorno=TEXTO)),
+        ("Range", membro(LER, EXIGIDO, OPC, retorno=OBJETO)),
+        ("Cells", membro(LER, retorno=OBJETO)),
+        ("UsedRange", membro(LER, retorno=OBJETO)),
+        ("ChartObjects", membro(CHAMAR, OPC, retorno=OBJETO)),
+    )
+
+    def __init__(self, app, nome, linhas=()):
+        self.app, self.nome = app, nome
+        self.valores = {(y, x): v for y, li in enumerate(linhas, 1) for x, v in enumerate(li, 1) if v is not None}
+        self.formatos, self.larguras, self.graficos = {}, {}, []
+
+    def ler_Name(self):
+        return self.nome
+
+    def ler_Range(self, a, b=None):
+        def cantos(x):
+            if isinstance(x, Faixa):
+                return x.cantos
+            partes = [re.fullmatch(r"([A-Z]+)(\d*)", p) for p in x.split(":")]
+            if not all(partes):
+                raise recusa()
+            cols = [sum((LETRAS.index(c) + 1) * 26**i for i, c in enumerate(reversed(p[1]))) for p in partes]
+            if not partes[0][2]:
+                return 1, cols[0], 1048576, cols[-1]
+            return int(partes[0][2]), cols[0], int(partes[-1][2]), cols[-1]
+
+        um, outro = cantos(a), cantos(b if b is not None else a)
+        return Faixa(self, min(um[0], outro[0]), min(um[1], outro[1]), max(um[2], outro[2]), max(um[3], outro[3]))
+
+    def ler_Cells(self):
+        return Faixa(self, 1, 1, 1048576, 16384)
+
+    def ler_UsedRange(self):
+        usadas = [p for p, v in self.valores.items() if v is not None] or [(1, 1)]
+        ys, xs = zip(*usadas, strict=True)
+        return Faixa(self, min(ys), min(xs), max(ys), max(xs))
+
+    def chamar_ChartObjects(self, *_):
+        return Molduras(self)
+
+    def mostrar(self, p):
+        """O texto na tela. `codigos` diz em que língua este Excel lê os formatos."""
+        import datetime as dt
+
+        valor, codigo = self.valores.get(p), self.formatos.get(p, "General")
+        if len(str(valor)) > self.larguras.get(p[1], 8.43) + 4:
+            return "########"
+        ano, decimal = ("yyyy", ".") if self.app.codigos == "ingles" else ("aaaa", ",")
+        if codigo.startswith("dd/mm/"):
+            dia = dt.datetime(1899, 12, 30) + dt.timedelta(days=valor)
+            return f"{dia:%d/%m/}{dia:%Y}" if codigo.endswith(ano) else f"{dia:%d/%m/}{codigo[6:]}"
+        if codigo == "hh:mm":
+            minutos = round(valor * 1440)
+            return f"{minutos // 60:02}:{minutos % 60:02}"
+        if "0" in codigo and codigo != "General":
+            if f"0{decimal}00" not in codigo:
+                return f"{valor:.0f}?"
+            certo = f"{valor * 100:.2f}%" if codigo.endswith("%") else f"R$ {valor:.2f}"
+            return certo.replace(".", ",")
+        return "" if valor is None else str(valor)
+
+
+class Folhas(Objeto):
+    MEMBROS = (
+        ("Count", membro(LER, retorno=NUMERO)),
+        ("Item", membro(LER, EXIGIDO, retorno=OBJETO)),
+        ("_Default", membro(LER, EXIGIDO, retorno=OBJETO)),
+    )
+
+    def __init__(self, app):
+        self.app = app
+
+    def ler_Count(self):
+        return len(self.app.folhas)
+
+    def ler_Item(self, i):
+        return self.app.folhas[i - 1]
+
+    ler__Default = ler_Item
+
+
+class Pasta(Objeto):
+    MEMBROS = (("Name", membro(LER, retorno=TEXTO)), ("Sheets", membro(LER, retorno=OBJETO)))
+
+    def __init__(self, app):
+        self.app = app
+
+    def ler_Name(self):
+        return "Vendas.xlsx"
+
+    def ler_Sheets(self):
+        return Folhas(self.app)
+
+
+class Forma(Objeto):
+    """Um desenho selecionado, que não tem células."""
+
+    MEMBROS = (("Name", membro(LER, retorno=TEXTO)),)
+
+    def ler_Name(self):
+        return "Retângulo 1"
+
+
+class Aplicativo(Objeto):
+    MEMBROS = tuple(
+        (n, membro(LER, retorno=OBJETO)) for n in ("ActiveSheet", "ActiveWorkbook", "Selection", "Application")
+    )
+
+    def __init__(self, *linhas, codigos="ingles"):
+        self.codigos = codigos
+        self.folhas = [Folha(self, "Vendas", linhas), Folha(self, "Metas")]
+        self.selecao = Faixa(self.folhas[0], 1, 1, 1, 1)
+        self.sem_planilha = False
+
+    @property
+    def folha(self):
+        return self.folhas[0]
+
+    def ler_ActiveSheet(self):
+        return None if self.sem_planilha else self.folha
+
+    def ler_ActiveWorkbook(self):
+        return Pasta(self)
+
+    def ler_Selection(self):
+        return self.selecao
+
+    def ler_Application(self):
+        return self
+
+
+def ligar(monkeypatch, app):
+    """O mesmo objeto que o Piqui receberia do Excel."""
+    import win32com.client.dynamic as dinamico
+
+    monkeypatch.setattr(dinamico, "PyIDispatchType", Objeto)
+    return dinamico.Dispatch(app)
