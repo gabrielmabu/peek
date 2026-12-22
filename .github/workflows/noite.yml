@@ -20,6 +20,12 @@ jobs:
           $env:PEEK_PASTA = "$env:RUNNER_TEMP\peek"; mkdir $env:PEEK_PASTA | Out-Null
           $falhou = @()
           pytest -q; if ($LASTEXITCODE) { $falhou += 'pytest' }
+          Write-Output "=== RAIOX CHROME"
+          python tests/e2e/raio_x.py "C:\Program Files\Google\Chrome\Application\chrome.exe"
+          Write-Output "=== RAIOX EDGE"
+          python tests/e2e/raio_x.py "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
+          Get-Command iscc -ErrorAction SilentlyContinue | Format-List Source
+          Get-ChildItem "C:\Program Files (x86)\Inno Setup 6" -ErrorAction SilentlyContinue | Select-Object Name | Format-Table
           Write-Output "=== GRADE"
           $env:SAIDA = "$env:RUNNER_TEMP\grade.json"
           python tests/e2e/grade.py; if ($LASTEXITCODE) { $falhou += 'grade' }

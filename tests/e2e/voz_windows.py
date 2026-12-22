@@ -37,6 +37,7 @@ for frase in frases:
     for i in range(0, len(audio) - 160, 160):
         ouvido.processar(audio[i : i + 160])
     pedido = Atencao().filtrar(ouviu[0]) if ouviu else None
+    print("  cru:", ouviu, parciais[-2:])
     print(f"fala {len(fala) / 16000:.1f}s, gerada em {gerou:.1f}s, ouvida em {time.perf_counter() - t:.1f}s: {pedido}")
     certas += bool(pedido)
 assert certas == len(frases), "não reconheceu o nome em todas"

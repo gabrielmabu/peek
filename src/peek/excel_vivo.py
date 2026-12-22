@@ -122,6 +122,6 @@ def _para_excel(valor: str):
             except ValueError:
                 return pronto
         # Só fórmula de conta simples passa. O resto que começa com = vira texto.
-        if pronto[:1] in "=+-@" and not re.fullmatch(r"=[A-Z0-9.$:;,()+\-*/% ]+", pronto):
+        if pronto and pronto[0] in "=+-@" and not re.fullmatch(r"=[A-Z0-9.$:;,()+\-*/% ]+", pronto):
             return "'" + pronto
     return pronto
