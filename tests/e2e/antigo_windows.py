@@ -1,7 +1,9 @@
 """Programa no estilo dos antigos, como os feitos em Delphi: menu do próprio Windows, telas dentro da janela, nome dos
-campos só desenhado, Enter para passar de campo, F10 para gravar e um “Confirma?” depois.
+campos só desenhado, Enter para passar de campo, F10 para gravar e um “Confirma?” depois. “Novo” põe o número no campo
+em que a pessoa está, sem tirar o cursor dali, e o código do vendedor vira o nome no próprio campo.
 
-Uso: python tests/e2e/antigo_windows.py
+Uso: python tests/e2e/antigo_windows.py [enter]. Com enter, a pessoa não clica em “Novo”: aperta Enter com o Número
+vazio, e o programa põe o número.
 """
 
 import ctypes
@@ -23,6 +25,7 @@ from piko.texto import normalizar  # noqa: E402
 PASTA = Path(os.environ["SAIDA"]).parent
 FOTOS = Path(os.environ.get("FOTOS", "."))
 mao, cartoes, problemas, programas = Mao(), [], [], []
+COM_ENTER = "enter" in sys.argv[1:]
 logging.getLogger("piko.aula").addHandler(logging.StreamHandler(sys.stdout))
 logging.getLogger("piko.aula").setLevel(logging.DEBUG)
 
@@ -105,7 +108,9 @@ def a_pessoa_lanca():
     mao.trazer_para_frente(j["id"])
     clicar(j["id"], "Movimento")
     clicar(j["id"], "Pedido de venda")
-    for texto in ("10", "", "Agua 20L", "50", "23/12/2026"):
+    if not COM_ENTER:
+        clicar(j["id"], "Novo")
+    for texto in ("", "10", "", "Agua 20L", "50", "3", "23/12/2026"):
         teclado.digitar(texto, j["pid"])
         time.sleep(0.4)
         if not texto.endswith("2026"):
@@ -137,7 +142,7 @@ try:
     conferir("o menu do Windows abriu", "Pedido de venda" in str(aberto), str(aberto))
     lida = usar("clicar", janela=j1, botao="Pedido de venda")
     lida = lida.get("tela") or usar("ler_tela", janela=j1)
-    certos = ["codigo", "cliente", "produto", "quantidade", "entrega"]
+    certos = ["numero", "codigo", "cliente", "produto", "quantidade", "vendedor", "entrega"]
     conferir("leu o nome desenhado de cada campo", nomes(lida) == certos, str(nomes(lida)))
     conferir("sabe qual tela está aberta", lida["conteudo_da_tela"].get("tela_aberta") == "Pedido de venda", str(lida))
     ids = {normalizar(c["nome"]): c["id"] for c in lida["conteudo_da_tela"]["campos"]}
@@ -146,6 +151,7 @@ try:
         "cliente": "Padaria Sol",
         "produto": "Agua 20L",
         "quantidade": "50",
+        "vendedor": "3",
         "entrega": "24/12/2026",
     }
     usar("preencher", janela=j1, campos=[{"campo": ids.get(n, n), "valor": v} for n, v in valores.items()])
@@ -157,7 +163,8 @@ try:
     usar("clicar", janela=pergunta.get("janela", ""), botao="Yes")
     conferir("e o cartão mostra a pergunta", "Confirma" in cartoes[-1][1].get("Está escrito", ""), str(cartoes[-1]))
     ultimo = (gravados(saida) or [{}])[-1]
-    conferir("gravou o pedido", list(ultimo.values()) == ["pedido", *valores.values()], str(ultimo))
+    certo = ["pedido", "", "20", "Padaria Sol", "Agua 20L", "50", "3 - Ana Lima", "24/12/2026"]
+    conferir("gravou o pedido", list(ultimo.values()) == certo, str(ultimo))
 
     print("2. A pessoa ensina, e ele repete", flush=True)
     f.novo_pedido("vou te ensinar a lançar pedido")
@@ -170,9 +177,11 @@ try:
     certos = [
         ("clicar", "movimento"),
         ("clicar", "pedido de venda"),
+        ("teclas", "enter") if COM_ENTER else ("clicar", "novo"),
         ("escrever", "codigo"),
         ("escrever", "produto"),
         ("escrever", "quantidade"),
+        ("escrever", "vendedor"),
         ("escrever", "entrega"),
         ("teclas", "f10"),
         ("clicar", "yes"),
@@ -180,14 +189,18 @@ try:
     conferir("os passos são os que ela fez", passos == certos, str(passos))
     codigo = next(p for p in licao.passos if normalizar(p.alvo) == "codigo")
     conferir("o cliente veio do código", (codigo.depois, codigo.calcula) == ("enter", ("Cliente",)), str(codigo))
+    vendedor = next(p for p in licao.passos if normalizar(p.alvo) == "vendedor")
+    certo = (vendedor.valor, vendedor.calcula) == ("3", ("Vendedor",))
+    conferir("do vendedor, guardou o que ela digitou", certo, str(vendedor))
     f.novo_pedido("lança 30 de Agua 20L pro cliente 20, entrega 26/12/2026")
     f.tarefas_ensinadas("lança pedido")
     pedido = [("Código", "20"), ("Produto", "Agua 20L"), ("Quantidade", "30"), ("Entrega", "26/12/2026")]
+    pedido += [("Vendedor", "3")] if vendedor.muda else []
     antes = len(gravados(saida))
     usar("seguir_licao", licao="l1", valores=[{"campo": n, "valor": v} for n, v in pedido], do_passo=1)
     ultimo = gravados(saida, antes + 1)[-1]
-    certo = ["pedido", "20", "Padaria Sol", "Agua 20L", "30", "26/12/2026"]
-    conferir("repetiu com os valores novos", list(ultimo.values()) == certo, str(ultimo))
+    certo = ["pedido", "1002", "20", "Padaria Sol", "Agua 20L", "30", "3 - Ana Lima", "26/12/2026"]
+    conferir("repetiu com os valores novos, e o número é outro", list(ultimo.values()) == certo, str(ultimo))
     conferir("e gravou uma vez só", len(gravados(saida)) == antes + 1)
 
     print("3. Menu fechado e botão que é só desenho", flush=True)

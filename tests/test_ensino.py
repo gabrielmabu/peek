@@ -25,7 +25,7 @@ class Erp:
         self.titulo, self.salvos, self.cliques, self.menu = "Contas a Receber", [], [], ""
         self.sem_nome = None  # onde clicaram no desenho sem nome
         self.tabela, self.editando = {}, None  # {coluna: valor} da primeira linha, e a célula aberta para escrever
-        self.senha = self.antigo = self.exige_teclado = False
+        self.senha = self.antigo = self.exige_teclado = self.gera_numero = self.troca_nome = False
         self.digitados = []
         self.limpar()
 
@@ -46,6 +46,10 @@ class Erp:
     def sair(self):
         if self.foco == "Número" and self.antigo and (not self.exige_teclado or self.digitados):
             self.valores["Cliente"] = {"10": "BAR DO PORTO", "20": "PADARIA SOL"}.get(self.valores["Número"], "")
+        if self.foco == "Vendedor" and self.troca_nome:  # o código vira o nome, no próprio campo
+            self.valores["Vendedor"] = {"3": "Ana Lima", "4": "Rui"}.get(
+                self.valores["Vendedor"], self.valores["Vendedor"]
+            )
 
     # o que o agent-desktop faria
 
@@ -99,6 +103,8 @@ class Erp:
 
     def apertar(self, nome):
         self.cliques.append(nome)
+        if nome == "enter" and self.foco == "Número" and self.gera_numero and not self.valores["Número"]:
+            self.valores["Número"] = str(1001 + len(self.salvos))
         if nome in ("enter", "tab"):
             self.sair()
             nomes = list(self.valores)
@@ -844,6 +850,9 @@ class PessoaLigeira(Pessoa):
         if teclas:
             self.ver(Gesto("teclas", "w-1", papel=DIRETO, teclas=teclas, hora=time.monotonic()))
             self.erp.apertar(teclas)
+            if (veio := self.erp.valores[nome]) not in ("", agora):
+                gesto = Gesto("preenchido", "w-1", *self.ponto(nome), papel=DIRETO, texto=veio, hora=time.monotonic())
+                self.ver(gesto)
         if para or teclas == "enter":
             self.entra(para or self.erp.foco)
 
@@ -882,8 +891,10 @@ def test_quem_trabalha_rapido_num_computador_lento(sala, demora):
     assert licao.passos[0].depois == "enter" and len(erp.salvos) == 1
 
 
-def test_caixa_de_marcar_conta_no_clique():
-    """O clique que fecha a janela veio logo depois: não houve leitura com a caixa marcada."""
+@pytest.mark.parametrize(("marcado", "cliques", "ficou"), [(False, 1, "sim"), (None, 1, "sim"), (None, 2, "não")])
+def test_caixa_de_marcar_conta_no_clique(marcado, cliques, ficou):
+    """O clique que fecha a janela veio logo depois: não houve leitura com a caixa marcada. E o programa, ocupado, pode
+    não ter respondido como ela estava."""
     from piko.assistente.aprendiz import Olheiro
     from piko.tela import ler
 
@@ -895,15 +906,158 @@ def test_caixa_de_marcar_conta_no_clique():
     o = Olheiro(SimpleNamespace(janelas=lambda: [j]), lambda id_: tela(), lambda j: True)
     o.leituras.append((9.0, 9.5, j, tela(), None))
     o.acabou.set()
-    for gesto in (
-        Gesto("clique", "w-2", 150, 112, "Com juros", "checkbox", hora=10.0, marcado=False),
-        Gesto("clique", "w-2", 150, 212, "Confirmar", "button", hora=10.4),
-    ):
+    caixa = Gesto("clique", "w-2", 150, 112, "Com juros" if marcado is not None else "", hora=10.0, marcado=marcado)
+    for gesto in (*[caixa] * cliques, Gesto("clique", "w-2", 150, 212, "Confirmar", "button", hora=10.4)):
         o.hora = gesto.hora
         o._anotar(gesto)
     assert [(p.acao, p.alvo, p.valor) for p in o.passos] == [
-        ("escrever", "Com juros", "sim"),
+        ("escrever", "Com juros", ficou),
         ("clicar", "Confirmar", ""),
+    ]
+
+
+def test_total_que_so_vem_com_um_campo_mais_adiante(sala):
+    """Quem ensina rápido num computador lento faz parecer que o total veio do primeiro campo. Ao repetir, ele não pode
+    parar ali. Mas também não grava sem o total."""
+    from dataclasses import replace
+
+    erp, f, cartoes, ensinar, _ = sala
+    erp.antigo = True
+    licao = ensinar("lançar pedido do cliente 10", lanca_com_enter)
+    primeiro, *resto = licao.passos
+    f.licoes.guardar(replace(licao, passos=(replace(primeiro, calcula=("Cliente", "Total")), *resto)))
+    de_verdade, erp.so_no_vendedor = erp.escrever, True
+
+    def escrever(ref, valor):
+        de_verdade(ref, valor)
+        erp.valores["Total"] = "120,00" if erp.valores["Vendedor"] and erp.so_no_vendedor else ""
+
+    erp.escrever = escrever
+    f.novo_pedido("Lança pedido do cliente 20")
+    f.tarefas_ensinadas("Lança pedido do cliente 20")
+    dados = {"licao": "l1", "valores": [{"campo": "Número", "valor": "20"}], "do_passo": 1}
+    saida, erro = f.usar("seguir_licao", dados)
+    assert not erro and erp.salvos[-1]["Total"] == "120,00", saida
+    erp.so_no_vendedor, antes = False, len(erp.salvos)
+    saida, erro = f.usar("seguir_licao", dados)
+    assert erro and "devia preencher Total" in saida and "do_passo 3" in saida and len(erp.salvos) == antes
+
+
+def test_codigo_que_vira_o_nome_no_proprio_campo(sala):
+    """Ela digita 3 e o campo mostra Ana Lima. O que se repete é o 3, ou o 4, e um código que não existe não passa."""
+    erp, f, cartoes, ensinar, _ = sala
+    erp.troca_nome = True
+
+    def gestos(p):
+        rapida = PessoaLigeira(erp)
+        rapida.ver = p.ver
+        rapida.entra("Vendedor")
+        rapida.escreve("3")
+        erp.foco = "Vendedor"
+        rapida.sai(teclas="enter")
+        time.sleep(0.15)
+        rapida.sai(teclas="f10")
+
+    licao = ensinar("lançar comissão do vendedor 3", gestos)
+    vendedor = licao.passos[0]
+    assert (vendedor.alvo, vendedor.valor, vendedor.muda, vendedor.calcula) == ("Vendedor", "3", True, ("Vendedor",))
+    f.novo_pedido("lança a comissão do vendedor 4")
+    f.tarefas_ensinadas("lança a comissão")
+    for valor, nome in (("4", "Rui"), ("Rui", "Rui")):
+        dados = {"licao": "l1", "valores": [{"campo": "Vendedor", "valor": valor}], "do_passo": 1}
+        saida, erro = f.usar("seguir_licao", dados)
+        assert not erro and erp.salvos[-1]["Vendedor"] == nome, saida
+        assert dict(cartoes[-1][1])["Vendedor"] == nome  # quem autoriza vê o nome
+    antes = len(erp.salvos)
+    saida, erro = f.usar("seguir_licao", {**dados, "valores": [{"campo": "Vendedor", "valor": "99"}]})
+    assert erro and "não reconheceu “99” em Vendedor" in saida and len(erp.salvos) == antes
+
+
+def test_enter_que_faz_o_programa_gerar_o_numero(sala):
+    """Cliente, Enter, e outro Enter no Número vazio para o sistema numerar. Sem esse Enter, o pedido ficaria sem
+    número. Com um número já escrito, ele abriria outro pedido."""
+    erp, f, cartoes, ensinar, _ = sala
+    erp.gera_numero = True
+
+    def gestos(p):
+        rapida = PessoaLigeira(erp)
+        rapida.ver = p.ver
+        rapida.entra("Cliente")
+        rapida.escreve("BAR DO PORTO")
+        erp.foco = "Cliente"
+        rapida.sai(teclas="enter")
+        time.sleep(0.15)
+        rapida.sai(teclas="enter")  # no Número, vazio
+        time.sleep(0.15)
+        rapida.escreve("Ana")
+        rapida.sai(teclas="f10")
+
+    licao = ensinar("lançar pedido", gestos)
+    assert [(p.acao, p.alvo, p.depois, p.calcula) for p in licao.passos] == [
+        ("escrever", "Cliente", "enter", ()),
+        ("teclas", "enter", "", ("Número",)),
+        ("escrever", "Vendedor", "", ("Total",)),
+        ("teclas", "f10", "", ()),
+    ]
+    assert licao.passos[1].descrever() == "apertar enter em Número, que o programa preenche"
+    f.novo_pedido("lança um pedido pra Padaria Sol")
+    f.tarefas_ensinadas("lança um pedido")
+    cartoes.clear()
+    dados = {"licao": "l1", "valores": [{"campo": "Cliente", "valor": "PADARIA SOL"}], "do_passo": 1}
+    saida, erro = f.usar("seguir_licao", dados)
+    assert not erro, saida
+    assert (erp.salvos[-1]["Cliente"], erp.salvos[-1]["Número"]) == ("PADARIA SOL", "1002")
+    assert not any("enter" in titulo for titulo, *_ in cartoes)  # esse Enter não grava
+    assert dict(cartoes[-1][1])["Número"] == "1002"  # e quem autoriza vê o número novo
+    erp.valores["Número"], antes = "77", len(erp.salvos)
+    saida, erro = f.usar("seguir_licao", dados)
+    assert erro and "Número já está com 77" in saida and len(erp.salvos) == antes
+
+
+def test_numero_que_o_programa_gera_no_enter_nao_vira_passo_nem_conta_da_filial():
+    """“Filial, Enter, Enter” e o sistema põe o número. Se a lição esperasse o número logo depois da filial, parava ali:
+    ele só vem com o segundo Enter."""
+    from piko.assistente.aprendiz import Olheiro
+    from piko.tela import ler
+
+    def tela(**valores):
+        campos = [campo(n, 100, 100 + 40 * i, f"@s:{n}", valores.get(n, "")) for i, n in enumerate(lugar)]
+        return ler(arvore(*campos, titulo="Pedido"))
+
+    lugar = {"Filial": 112, "Numero": 152, "Cliente": 192}
+    j = {"id": "w-2", "title": "Pedido", "bounds": {"x": 0, "y": 0, "width": 800, "height": 600}, "is_focused": True}
+    o = Olheiro(SimpleNamespace(janelas=lambda: [j]), lambda id_: tela(), lambda j: True)
+    for hora, valores in (
+        (9.0, {}),
+        (12.5, {"Filial": "1"}),
+        (14.5, {"Filial": "1", "Numero": "1001"}),
+        (18.0, {"Filial": "1", "Numero": "1001", "Cliente": "10"}),
+    ):
+        o.leituras.append((hora, hora + 0.1, j, tela(**valores), None))
+    o.acabou.set()
+
+    def gesto(tipo, nome, hora, **resto):
+        g = Gesto(tipo, "w-2", 200, lugar[nome], papel=DIRETO, hora=hora, **resto)
+        o.hora = hora
+        o._anotar(g)
+
+    gesto("foco", "Filial", 10.0)
+    gesto("campo", "Filial", 11.0, texto="1")
+    gesto("teclas", "Filial", 11.0, teclas="enter")
+    gesto("foco", "Numero", 11.1)
+    gesto("teclas", "Numero", 13.0, teclas="enter")
+    gesto("preenchido", "Numero", 13.1, texto="1001")
+    gesto("foco", "Cliente", 13.1)
+    gesto("campo", "Cliente", 16.0, texto="10")
+    gesto("teclas", "Cliente", 16.0, teclas="enter")
+    o._voltar(99.0)
+    o._juntar_campos("w-2")
+    assert [(p.acao, p.alvo, p.valor, p.calcula) for p in o.passos] == [
+        ("escrever", "Filial", "1", ()),
+        ("teclas", "enter", "", ()),
+        ("teclas", "enter", "", ("Numero",)),
+        ("escrever", "Cliente", "10", ()),
+        ("teclas", "enter", "", ()),
     ]
 
 

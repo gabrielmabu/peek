@@ -173,6 +173,8 @@ def iguais(esperado: str, lido: str, tipo: str) -> bool:
         return True
     if not esperado or not lido:
         return False
+    if any(c.isdigit() for c in esperado) and re.match(rf"0*{re.escape(esperado)}(\s*[-–|:]\s*|\s+)[^\W\d_]", lido):
+        return True  # “3” virou “3 - Ana Lima”: o sistema achou o código
     try:
         if tipo == "numero":
             return numero(esperado) == numero(lido)

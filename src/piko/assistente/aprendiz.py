@@ -211,7 +211,7 @@ class Olheiro:
     # --- por dentro ---
 
     def _olhar(self) -> None:
-        while not self.parar.is_set() or not self.fila.empty():
+        while not self.parar.is_set() or self.fios[0].is_alive() or not self.fila.empty():
             try:
                 gesto = self.fila.get(timeout=PAUSA)
             except queue.Empty:
@@ -239,6 +239,9 @@ class Olheiro:
             return
         if g.tipo == "campo":
             self._saiu_do_campo(g)
+            return
+        if g.tipo == "preenchido":
+            self._programa_preencheu(g)
             return
         if g.tipo == "direito":
             self.direito = True
@@ -335,8 +338,10 @@ class Olheiro:
         self.na_tabela, self.em_lista = "", isinstance(alvo, Campo) and alvo.tipo == "lista"
         if isinstance(alvo, Campo):
             self._tocou(g.janela, _chave(alvo))
-            if alvo.tipo == "marcar" and g.marcado is not None:  # o clique inverte: não precisa esperar para ver
-                self._contar(g, j, alvo, "não" if g.marcado else "sim")
+            if alvo.tipo in ("marcar", "opcao"):  # o clique inverte a caixa: não precisa esperar para ver
+                estava = self.base.get(g.janela, {}).get(_chave(alvo), alvo.valor) == "sim"
+                estava = alvo.tipo == "marcar" and (estava if g.marcado is None else g.marcado)
+                self._contar(g, j, alvo, "não" if estava else "sim")
                 self._assentar(g.janela)
                 return
             self._assentar(g.janela, _chave(alvo), saiu_do_campo=True)
@@ -370,25 +375,30 @@ class Olheiro:
         certos = {k: base[k] for k, hora in self.certos.get(id_, {}).items() if hora > comecou and k in base}
         return _valores(self.vistas[id_]) | certos
 
-    def _saiu_do_campo(self, g: Gesto) -> None:
-        """O próprio campo contou com que texto ficou, na hora em que ela saiu. A leitura serve só para saber o nome
-        dele, e por isso pode ser de antes ou de depois: num computador lento, ela chega bem mais tarde."""
+    def _leitura_com(self, g: Gesto) -> Leitura | None:
+        """A leitura mais perto do gesto que mostra o campo dele. O texto, o próprio campo já contou: ela só diz o nome.
+        Por isso pode ser de antes ou, num computador lento, chegar bem depois."""
         self._voltar(g.hora)
-        limite, achada = time.monotonic() + PRAZO, None
-        while not achada:
+        limite = time.monotonic() + PRAZO
+        while True:
             boas = [x for x in list(self.leituras) if x[2] and x[2]["id"] == g.janela and _tem_campo(x[3], g.x, g.y)]
-            achada = min(boas, key=lambda x: abs(x[0] - g.hora), default=None)
-            if achada or self.acabou.is_set() or time.monotonic() > limite:
-                break
+            if boas:
+                achada = min(boas, key=lambda x: abs(x[0] - g.hora))
+                if g.janela not in self.vistas:
+                    self._usar(achada, foco=False)
+                return achada
+            if self.acabou.is_set() or time.monotonic() > limite:
+                return None
             with self.chegou:
                 self.chegou.wait(0.3)
+
+    def _saiu_do_campo(self, g: Gesto) -> None:
+        achada = self._leitura_com(g)
         if not achada:
             if g.janela in self.janelas:
                 self._somar(g.janela, Passo("completar", SEM_CAMPO, self.janelas[g.janela].get("title", "")))
             return
         j, tela = achada[2], achada[3]
-        if g.janela not in self.vistas:
-            self._usar(achada, foco=False)
         if tela.numa_tabela(g.x, g.y):
             self._entrou_na_tabela(g.janela)
             if self.passos[-1].alvo == NA_TABELA:
@@ -398,6 +408,29 @@ class Olheiro:
         campo = controle_em(tela, g.x, g.y)
         self.diretos.setdefault(g.janela, set()).add(_chave(campo))
         self._contar(g, j, campo, g.texto.strip())
+
+    def _programa_preencheu(self, g: Gesto) -> None:
+        """Com a tecla dela, o programa pôs algo no campo em que ela estava, como o número do pedido. Passo não é."""
+        achada = self._leitura_com(g)
+        campo = controle_em(achada[3], g.x, g.y) if achada else None
+        if isinstance(campo, Campo):
+            chave = _chave(campo)
+            self.diretos.setdefault(g.janela, set()).add(chave)
+            self.certos.setdefault(g.janela, {})[chave] = g.hora
+            self.base[g.janela][chave] = g.texto.strip()
+            if not campo.rotulo or not self.passos:
+                return
+            i, ultimo = self._ultimo_escrito(g.janela), self.passos[-1]
+            if i >= 0:
+                outros = tuple(n for n in self.passos[i].calcula if n != campo.rotulo)
+                if self.passos[i].alvo == campo.rotulo:
+                    codigo = not any(map(str.isalpha, self.passos[i].valor))
+                    if codigo and any(map(str.isalpha, g.texto)):  # virou o nome. “50” que vira “50,00” não conta
+                        self.passos[i] = replace(self.passos[i], calcula=(*outros, campo.rotulo))
+                    return
+                self.passos[i] = replace(self.passos[i], calcula=outros)  # não veio de ela sair do campo anterior
+            if (ultimo.acao, ultimo.alvo) == ("teclas", "enter"):
+                self.passos[-1] = replace(ultimo, calcula=(campo.rotulo,))  # este Enter não foi só para passar
 
     def _entrou_na_tabela(self, id_: str, celula: str = "", lugar: Lugar | None = None) -> None:
         """De uma tabela não se guarda cada célula: vira um passo só, até ela sair dali."""
@@ -475,16 +508,21 @@ class Olheiro:
             if not self.passos or self.passos[-1] != replace(falta, programa=self.passos[-1].programa):
                 self._somar(id_, falta)
 
-    def _calculou(self, id_: str, nomes: list[str]) -> None:
-        """Guarda, no último campo que ela escreveu, o que o programa preencheu em seguida: nome do cliente, total."""
-        titulo = self.janelas[id_].get("title", "")
+    def _ultimo_escrito(self, id_: str) -> int:
+        """O passo do último campo que ela escreveu nessa tela, se depois dele só houve Enter. Ou -1."""
         i = len(self.passos) - 1
         while i >= 0 and (self.passos[i].acao, self.passos[i].alvo) == ("teclas", "enter"):
             i -= 1
-        if i < 0 or self.passos[i].acao != "escrever" or self.passos[i].janela != titulo:
+        titulo = self.janelas[id_].get("title", "")
+        return i if i >= 0 and (self.passos[i].acao, self.passos[i].janela) == ("escrever", titulo) else -1
+
+    def _calculou(self, id_: str, nomes: list[str]) -> None:
+        """Guarda, no último campo que ela escreveu, o que o programa preencheu em seguida: nome do cliente, total."""
+        i = self._ultimo_escrito(id_)
+        if i < 0:
             return
-        dela = {p.alvo for p in self.passos if p.acao == "escrever" and p.janela == titulo}
-        novos = [n for n in nomes if n and n not in dela]
+        dela = {p.alvo for p in self.passos if p.acao == "escrever" and p.janela == self.passos[i].janela}
+        novos = [n for n in nomes if n and n not in dela and n not in self.passos[i].calcula]
         self.passos[i] = replace(self.passos[i], calcula=tuple(dict.fromkeys((*self.passos[i].calcula, *novos)))[:6])
 
     def _assentar(self, id_: str, clicado: str = "", saiu_do_campo: bool = False) -> None:
@@ -496,7 +534,8 @@ class Olheiro:
         dela = self._adiantou(agora, leitura) if agora else set()
         if saiu_do_campo and velha and agora == id_:
             valores = {c.rotulo: c.valor.strip() for c in velha.campos}
-            campos = [c for c in self.vistas[id_].campos if c.tipo == "texto" and _chave(c) not in {clicado, *dela}]
+            fora = {clicado, *dela, *self.certos.get(id_, {})}
+            campos = [c for c in self.vistas[id_].campos if c.tipo == "texto" and _chave(c) not in fora]
             self._calculou(id_, [c.rotulo for c in campos if c.valor.strip() not in ("", valores.get(c.rotulo, ""))])
         if agora:
             contados = self.base.get(agora, {})

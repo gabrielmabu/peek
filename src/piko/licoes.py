@@ -75,13 +75,15 @@ class Passo:
     lugar: Lugar | None = None
     programa: str = ""  # vazio: o da lição
     depois: str = ""  # “enter”: em escrever, a pessoa saiu do campo com Enter
-    calcula: tuple[str, ...] = ()  # em escrever: os campos que o programa preencheu sozinho em seguida
+    # Os campos que o programa preencheu em seguida. Em escrever, o próprio campo entra se o código virou o nome nele.
+    # Em teclas, é o campo em que ela estava, como o do número do pedido.
+    calcula: tuple[str, ...] = ()
 
     def descrever(self) -> str:
         if self.acao == "clicar":
             return f"{'dois cliques' if self.duplo else 'clicar'} em {self.alvo or 'um ponto sem nome'}"
         if self.acao == "teclas":
-            return f"apertar {self.alvo}"
+            return f"apertar {self.alvo}" + (f" em {self.calcula[0]}, que o programa preenche" if self.calcula else "")
         if self.acao == "completar":
             return f"{self.alvo}: {'quem digita é você' if self.alvo == SENHA else 'muda a cada vez'}"
         return f"{self.alvo or 'campo sem nome'}: {'muda a cada vez' if self.muda else f'sempre “{self.valor}”'}"
