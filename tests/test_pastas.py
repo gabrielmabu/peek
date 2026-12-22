@@ -30,6 +30,7 @@ def bancada(tmp_path, monkeypatch):
         "Downloads/limpa.bat": b"del *.*",
         "Downloads/empresa.pfx": b"x",
         "Downloads/arte.cdr": b"x",
+        "Downloads/LEIAME": b"x",
     }.items():
         arquivo = casa / nome
         arquivo.parent.mkdir(parents=True, exist_ok=True)
@@ -108,6 +109,9 @@ def test_nao_executa_script_e_pergunta_antes_de_programa(bancada):
     assert not usar(f, "abrir_arquivo", arquivo=codigos["instalador.exe"], como="abrir")[1] and len(f.abertos) == 1
     assert usar(f, "abrir_arquivo", arquivo="C:\\Windows\\regedit.exe", como="abrir")[1]  # só o que já apareceu
     assert usar(f, "abrir_arquivo", arquivo=codigos["arte.cdr"], como="abrir")[1]
+    assert (
+        usar(f, "abrir_arquivo", arquivo=codigos["LEIAME"], como="abrir")[1] and cartoes.pop()[1]["Arquivo"] == "LEIAME"
+    )
     assert cartoes[-1] == ("Abrir este arquivo?", {"Arquivo": "arte.cdr", "Fica em": cartoes[-1][1]["Fica em"]}, "")
 
 
@@ -135,6 +139,16 @@ def test_sem_licenca_nao_le_e_modelo_local_nao_pergunta(bancada):
     assert usar(f, "ler_arquivo", arquivo=codigos["Contrato Crystal.pdf"], parte=1)[1]
     f.para_onde = lambda: ""
     assert not usar(f, "ler_arquivo", arquivo=codigos["Contrato Crystal.pdf"], parte=1)[1] and len(cartoes) == 1
+
+
+def test_solto_na_pasta_do_usuario_o_sim_vale_so_para_o_arquivo(bancada, monkeypatch):
+    casa, _, f, cartoes = bancada(True, True)
+    monkeypatch.setattr(pastas.Path, "home", lambda: casa / "Documentos")
+    (casa / "Documentos" / "lista.txt").write_text("leite")
+    codigos = procurar(f, onde="documentos")[1] | procurar(f, "contrato crystal")[1]
+    for nome in ("lista.txt", "lista.txt", "Contrato Crystal.pdf"):
+        assert not usar(f, "ler_arquivo", arquivo=codigos[nome], parte=1)[1]
+    assert [c[2] != "" for c in cartoes] == [False, True]  # o “sempre” só aparece para uma pasta de verdade
 
 
 def test_o_que_foi_lido_no_arquivo_nao_vai_para_um_site_escondido(bancada, monkeypatch):

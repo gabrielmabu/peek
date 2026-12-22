@@ -422,6 +422,7 @@ class Escrever(QWidget):
     """Caixinha para digitar o pedido em vez de falar. Esta aceita foco."""
 
     enviado = Signal(str)
+    digitou = Signal()
 
     def __init__(self):
         super().__init__()
@@ -435,11 +436,15 @@ class Escrever(QWidget):
         fora.addWidget(cartao)
         dentro = QVBoxLayout(cartao)
         dentro.setContentsMargins(10, 10, 10, 10)
-        self.linha = QLineEdit(placeholderText="Escreva o pedido e aperte Enter")
+        self.linha = QLineEdit()
         self.linha.returnPressed.connect(self._enviar)
+        self.linha.textEdited.connect(lambda _: self.digitou.emit())
         dentro.addWidget(self.linha)
 
-    def abrir(self, avatar: QWidget) -> None:
+    def abrir(self, avatar: QWidget, ouvindo: bool = False) -> None:
+        self.linha.setPlaceholderText(
+            "Fale, ou escreva e aperte Enter" if ouvindo else "Escreva o pedido e aperte Enter"
+        )
         a = avatar.frameGeometry()
         tela = (QGuiApplication.screenAt(a.center()) or QGuiApplication.primaryScreen()).availableGeometry()
         x = max(tela.left() + 8, min(a.center().x() - 170, tela.right() - 348))

@@ -5,6 +5,7 @@ import datetime as dt
 import io
 import zipfile
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
@@ -155,3 +156,24 @@ def test_pasta_de_notas_vira_planilha(tmp_path, monkeypatch):
     with zipfile.ZipFile(tmp_path / "contador.zip", "w") as z:
         z.writestr("x/nota.xml", nfe(99))
     assert [n.numero for n in notas.ler_todas(tmp_path / "contador.zip").notas] == ["99"]
+
+
+def test_nenhuma_nota_some_calada(tmp_path, monkeypatch):
+    """Um total menor do que o certo, sem aviso, é pior do que não ter total."""
+    for n in range(4):
+        (tmp_path / f"{n}.xml").write_bytes(nfe(n + 1))
+    (tmp_path / "ruim.zip").write_bytes(b"nada")
+    ler_bytes = Path.read_bytes
+
+    def preso(caminho):
+        if caminho.name == "2.xml":
+            raise PermissionError("em uso")
+        return ler_bytes(caminho)
+
+    monkeypatch.setattr(Path, "read_bytes", preso)
+    r = notas.ler_todas(tmp_path)
+    assert len(r.notas) == 3 and r.ilegiveis == 1
+    monkeypatch.setattr(notas, "MAX_NOTAS", 2)
+    for lugar in (tmp_path, tmp_path / "ruim.zip", Path(tmp_path.anchor)):
+        with pytest.raises(ValueError):
+            notas.ler_todas(lugar)

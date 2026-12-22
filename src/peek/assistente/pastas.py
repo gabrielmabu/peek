@@ -177,9 +177,12 @@ class Pastas:
 
     def _abrir_arquivo(self, arquivo: str, como: str = "abrir") -> dict:
         caminho = self._achado(arquivo)
-        extensao = "" if caminho.is_dir() else caminho.suffix.lower()
+        pasta, extensao = caminho.is_dir(), caminho.suffix.lower()
         antes = {j["id"]: j.get("title") for j in self.mao.janelas()}
-        if como == "mostrar_na_pasta" and extensao:
+        if pasta:
+            self.abrir_caminho(str(caminho))
+            return self._que_abriu(caminho.name, antes)
+        if como == "mostrar_na_pasta":
             self.mostrar_na_pasta(caminho)
             return self._que_abriu(caminho.parent.name, antes)
         if extensao in SCRIPTS:
@@ -187,18 +190,18 @@ class Pastas:
         if extensao in ATALHOS:
             self._deixar_abrir(caminho.stem, str(caminho))
             return self._pelo_atalho(caminho.stem, str(caminho))
-        if extensao and extensao not in CONHECIDOS:
+        if extensao not in CONHECIDOS:
             titulo = "Executar este programa?" if extensao in PROGRAMAS else "Abrir este arquivo?"
             if not self.autorizar(titulo, [("Arquivo", caminho.name), ("Fica em", str(caminho.parent))]):
                 raise NaoDeu("a pessoa não autorizou abrir")
-        if extensao and not arquivos.tem_programa(extensao):
-            raise NaoDeu(f"este computador não tem programa para abrir {extensao}")
+        if not arquivos.tem_programa(extensao):
+            raise NaoDeu(f"este computador não tem programa para abrir {extensao or 'arquivo sem extensão'}")
         self.avisar(f"Abrindo {caminho.name}")
         try:
             self.abrir_caminho(str(caminho))
         except OSError:
             raise NaoDeu(f"o Windows não tem programa para abrir {caminho.name}") from None
-        return self._que_abriu(caminho.name if caminho.is_dir() else caminho.stem, antes)
+        return self._que_abriu(caminho.stem, antes)
 
     @staticmethod
     def mostrar_na_pasta(caminho: Path) -> None:
@@ -244,9 +247,12 @@ class Pastas:
         }
 
     def _deixar_ler(self, caminho: Path) -> None:
-        """Um sim vale para a pasta até o fim do pedido. “Sempre” vale para ela e para as de dentro."""
-        destino = self.para_onde()
-        pastas = {caminho.parent, *caminho.parent.parents}
+        """Um sim vale para a pasta até o fim do pedido. “Sempre” vale para ela e para as de dentro.
+
+        Solto no disco ou na pasta do usuário, vale só para o arquivo: ali dentro está o computador inteiro.
+        """
+        destino, solto = self.para_onde(), caminho.parent in (Path(caminho.anchor), Path.home())
+        pastas = {caminho, *caminho.parents}
         if not destino or pastas & self.leituras or any(f"ler {p}" in self.liberados for p in pastas):
             return
         detalhes = [
@@ -254,10 +260,10 @@ class Pastas:
             ("Fica em", self._amigavel(caminho.parent, self.pastas_da_pessoa())),
             ("O texto vai para", destino),
         ]
-        decisao = self.autorizar("Posso ler este arquivo?", detalhes, f"ler {caminho.parent}")
+        decisao = self.autorizar("Posso ler este arquivo?", detalhes, "" if solto else f"ler {caminho.parent}")
         if not decisao:
             raise NaoDeu("a pessoa não deixou ler o arquivo")
-        self.leituras.add(caminho.parent)
+        self.leituras.add(caminho if solto else caminho.parent)
         if decisao == "sempre":
             self.liberados.add(f"ler {caminho.parent}")
             self.liberar(f"ler {caminho.parent}")
@@ -391,6 +397,7 @@ class Pastas:
                 "repetidas": resumo.repetidas,
                 "canceladas": resumo.canceladas,
                 "arquivos que não são nota": resumo.outros,
+                "não deu para abrir": resumo.ilegiveis,
             },
         }
 

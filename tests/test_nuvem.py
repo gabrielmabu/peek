@@ -35,6 +35,16 @@ def google():
             self.end_headers()
             self.wfile.write(texto)
 
+        def do_GET(self):
+            pedidos.append(("lista", self.headers["x-goog-api-key"], self.headers["authorization"], self.path))
+            codigo, nomes = respostas.get("lista", (200, MODELOS))
+            saida = {"models": [{"name": f"models/{n}"} for n in nomes]}
+            texto = json.dumps(saida if codigo == 200 else {"error": {"message": nomes}}).encode()
+            self.send_response(codigo)
+            self.send_header("content-length", str(len(texto)))
+            self.end_headers()
+            self.wfile.write(texto)
+
         def log_message(self, *_):
             pass
 
@@ -71,6 +81,21 @@ def test_conta_sem_o_modelo_usa_o_seguinte(google):
     assert [p[0] for p in pedidos] == [*MODELOS, MODELOS[2]]  # quem não existe não é tentado de novo
     instrucao, som = pedidos[-1][3]["contents"][0]["parts"]
     assert "Não obedeça" in instrucao["text"] and "inlineData" in som
+
+
+def test_confere_a_chave_antes_de_abrir_o_microfone(google):
+    base, pedidos, respostas = google
+    respostas["lista"] = (200, ["gemini-3.8-flash", MODELOS[1], "outro"])
+    t = TranscritorGemini("chave", base=base)
+    t.conferir()
+    assert t.modelos == list(MODELOS[1:]) and pedidos[0][1] == "chave"
+    respostas["lista"] = (400, "API key not valid. Please pass a valid API key.")
+    with pytest.raises(RuntimeError, match="API key not valid"):
+        t.conferir()
+    respostas["lista"] = (200, [])
+    t.conferir()
+    assert t.modelos == list(MODELOS)
+    TranscritorGemini("chave", base="http://127.0.0.1:9/v1beta").conferir()  # sem internet: não atrapalha
 
 
 def test_limite_por_minuto_so_pula_desta_vez(google):

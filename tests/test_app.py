@@ -35,7 +35,7 @@ def app(tmp_path, monkeypatch):
     a._ajustar_atencao()
     a.ouvido, a.relogio, a.pedidos = OuvidoFalso(), [100.0], []
     a.atencao.relogio = lambda: a.relogio[0]
-    a.fila.put = a.pedidos.append
+    a.fila.put = lambda par: a.pedidos.append(par[0])
 
     def passar(segundos):
         a.relogio[0] += segundos
@@ -74,16 +74,53 @@ def test_frase_comprida_nao_e_cortada_e_vira_um_pedido_so(app):
     assert not app.ouvido.vivo and app.conversa  # trabalhando, não ouve a sala
 
 
-def test_reabre_depois_da_resposta_e_fecha_sozinho(app):
+def test_so_reabre_se_a_resposta_for_uma_pergunta(app):
     app.tocar()
-    app._final("que horas são", True)
+    app._final("lança o pedido da Ana", True)
     app.passar(5)
     assert not app.ouvido.vivo
-    app._respondeu("São três horas.")
+    app._respondeu("Achei duas. É a Ana Prado ou a Ana Lima?")
     app.passar(0.2)
     assert app.ouvido.vivo and app.ouvido.vezes == 2
-    app.passar(9)
-    assert not app.ouvido.vivo and not app.conversa
+    app._final("a Prado", True)
+    app.passar(5)
+    app._respondeu("Pronto, lancei.")
+    app.passar(0.2)
+    assert not app.ouvido.vivo and not app.conversa and app.ouvido.vezes == 2
+
+
+def test_conversa_da_sala_nao_vira_resposta(app):
+    """Sem o nome, a IA fica sabendo que pode não ser com ela, e o silêncio dela não aparece nem é falado."""
+    certezas, falou = [], []
+    app.fila.put = certezas.append
+    app.tocar()
+    app._final("lança o pedido da Ana", True)
+    app._respondeu("De qual Ana?")
+    app._final("você viu o jogo ontem", True)
+    app._respondeu("")
+    app.tocar()
+    app._final("Peek, que horas são?", False)
+    assert certezas == [("lança o pedido da Ana", True), ("você viu o jogo ontem", False), ("que horas são?", True)]
+
+    class Voz:
+        falando = False
+        falar = falou.append
+
+        def parar(self):
+            pass
+
+    app.voz, app.config.falar, app.resposta = Voz(), True, ""
+    app.balao.mostrar("você viu o jogo", "")
+    for pedaco in ("[na", "da]"):
+        app._pedaco(pedaco)
+    app._falar("[nada]")
+    assert app.balao.texto.text() == "" and not falou
+    app._respondeu("[nada]")
+    assert app.balao.isHidden() and not app.atencao.aberta
+    app.resposta = ""
+    app._pedaco("Pronto.")
+    app._falar("Pronto.")
+    assert app.balao.texto.text() == "Pronto." and falou == ["Pronto."]
 
 
 def test_enquanto_ele_fala_o_microfone_fica_fechado(app):
@@ -128,6 +165,26 @@ def test_pedido_escrito_nao_abre_o_microfone(app):
     app._respondeu("Pronto.")
     app.passar(0.2)
     assert app.ouvido.vezes == 0
+
+
+def test_atalho_serve_para_falar_e_para_escrever(app):
+    app._atalho()
+    assert app.escrever.isVisible() and app.ouvido.vivo and "Fale" in app.escrever.linha.placeholderText()
+    app._parcial("…")  # começou a falar: a caixa sai da frente
+    assert not app.escrever.isVisible() and app.balao.isVisible()
+    app._final("que horas são", True)
+    app._respondeu("São três horas.")
+    app._atalho()
+    app.escrever.linha.setText("abre o Excel")
+    app.escrever.digitou.emit()  # começou a escrever: o microfone fecha
+    assert not app.ouvido.vivo and not app.conversa and app.escrever.isVisible()
+    app.escrever._enviar()
+    assert app.pedidos == ["que horas são", "abre o Excel"] and not app.escrever.isVisible()
+    app._acabou()
+    app.config.microfone_ligado = False
+    app._atalho()
+    assert app.escrever.isVisible() and not app.ouvido.vivo and "Fale" not in app.escrever.linha.placeholderText()
+    app.escrever.hide()
 
 
 def test_escolher_quem_ouve(app, monkeypatch):

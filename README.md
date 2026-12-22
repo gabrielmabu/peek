@@ -39,7 +39,8 @@ Ele também guarda preferências ("lembra que o Mercado Bom é o cliente 1050") 
    de administrador.
 2. Escolha a IA e cole a sua chave na janela que abre. Ela fica no cofre do Windows.
 3. Toque no mascote e escolha quem vai transformar a sua fala em texto (tabela abaixo).
-4. Diga **"Peek"** e o pedido. Com o Gemini ouvindo, toque nele e fale. Para escrever, aperte **Ctrl+Alt+P**.
+4. Diga **"Peek"** e o pedido. Com o Gemini ouvindo, toque nele e fale. O atalho **Ctrl+Alt+P** serve para os dois:
+   fale sem dizer o nome, ou escreva na caixa que abre.
 
 Precisa de Windows 10 ou 11 de 64 bits.
 
@@ -50,8 +51,8 @@ Precisa de Windows 10 ou 11 de 64 bits.
 | Neste computador | ouve o tempo todo e atende pelo nome; o som não sai daqui | 620 MB | 1,3 GB |
 | Gemini, com chave da API | só ouve depois que você toca no mascote ou usa o atalho; esse som vai para o Google | 124 MB, enquanto você já usa | 500 MB |
 
-Com o Gemini, o microfone fecha poucos segundos depois do pedido e reabre por 8 segundos no fim da resposta, para você
-continuar a conversa.
+Com o Gemini, o microfone fecha poucos segundos depois do pedido e só reabre sozinho quando ele faz uma pergunta. Com a
+escuta no computador, você tem 12 segundos depois da resposta para continuar sem repetir o nome.
 
 ### Qual IA escolher
 

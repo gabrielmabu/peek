@@ -38,6 +38,17 @@ class TranscritorGemini:
         self.palavras = [*dict.fromkeys((*PALAVRAS, *palavras))][:100]  # acima disso, a página do Google diz que piora
         self.modelos = list(MODELOS)
 
+    def conferir(self) -> None:
+        """Vê se a chave serve e quais dos modelos ela alcança. Sem internet agora, segue: o primeiro pedido dirá."""
+        try:
+            lista = pedir(f"{self.base}/models?pageSize=1000", self.chave, prazo=15, google=True).get("models") or []
+        except Recusado:
+            raise
+        except RuntimeError:
+            return
+        nomes = {str(m.get("name", "")).removeprefix("models/") for m in lista}
+        self.modelos = [m for m in MODELOS if m in nomes] or list(MODELOS)
+
     def transcrever(self, amostras: np.ndarray) -> str:
         audio, falha = _wav(amostras), None
         for modelo in list(self.modelos):

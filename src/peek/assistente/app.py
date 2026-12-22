@@ -28,9 +28,9 @@ from ..perfil import PERIGOSOS, pasta_de_dados
 from ..teclado import som
 from ..texto import normalizar
 from . import modelos, registro
-from .agente import Agente
+from .agente import NADA, SEM_NOME, Agente
 from .atalho import DoisEsc, escutar_atalho
-from .atencao import HA_FALA, PARAR, Atencao, resposta
+from .atencao import HA_FALA, PARAR, Atencao, resposta, tirar_nome
 from .avatar import Avatar, Balao, Escrever, atravessar, desenhar
 from .compativel import AgenteCompativel, pedir
 from .config import Config, abrir_com_o_windows, guardar_chave, ler_chave, ligar_ao_claude
@@ -136,6 +136,7 @@ class Assistente(QObject):
         self.agente: Agente | None = None
         self.ouvido = self.voz = self.eco = None
         self.conversa = False  # transcrição pelo Gemini: a pessoa chamou e a conversa ainda não acabou
+        self.tocou = False  # o próximo pedido vem logo depois de um toque: é com ele, com certeza
         self.atencao = Atencao()
         self._ajustar_atencao()
         self.fila: queue.Queue = queue.Queue()
@@ -160,6 +161,7 @@ class Assistente(QObject):
         # Quem pede é a thread das ferramentas, e ela só clica depois que a janela mudou.
         self.quadro.vidro.connect(self._vidro, Qt.ConnectionType.BlockingQueuedConnection)
         self.escrever.enviado.connect(self.pedir)
+        self.escrever.digitou.connect(self._digitou)
         self.balao.respondido.connect(self.decidir)
 
         self.parcial.connect(self._parcial)
@@ -479,7 +481,7 @@ class Assistente(QObject):
 
     def _chamar(self) -> None:
         """Com o Gemini ouvindo: um toque abre a conversa, outro fecha."""
-        self.conversa = not self.conversa
+        self.conversa = self.tocou = not self.conversa
         if self.conversa:
             self.atencao.prolongar()
             self.balao.mostrar("", "Pode falar.", 5)
@@ -583,6 +585,7 @@ class Assistente(QObject):
                 # As anotações só vão junto se já vão para o Google com cada pedido.
                 nomes = nomes_proprios(self.config.pessoal()) if self.config.url == GEMINI[1] else ()
                 transcritor = TranscritorGemini(ler_chave("gemini"), nomes, self.gastos.somar)
+                transcritor.conferir()
             else:
                 modelos.baixar(self.andamento.emit)
                 transcritor = Transcritor()
@@ -614,9 +617,7 @@ class Assistente(QObject):
     def _baixar_a_voz(self) -> None:
         """A escuta já funciona. A fala chega depois, e até lá a resposta é por escrito."""
         try:
-            if modelos.faltam([modelos.FALAR]):
-                self.andamento.emit("Já ouço você. Enquanto baixo a minha voz (123 MB), respondo por escrito.")
-                modelos.baixar(quais=[modelos.FALAR])
+            modelos.baixar(quais=[modelos.FALAR])
             self._trazer_a_voz()
         except Exception:
             self.registro.exception("voz")
@@ -637,7 +638,10 @@ class Assistente(QObject):
         self._descansar()
         if self.nuvem:
             teclas = f" ou aperte {self.atalho}" if self.atalho else ""
-            self.balao.mostrar("", f"Pronto. Toque em mim{teclas} e fale.", 8)
+            texto = f"Pronto. Toque em mim{teclas} e fale."
+            if self.config.falar and modelos.faltam([modelos.FALAR]):
+                texto += " Enquanto a minha voz não chega (123 MB), respondo por escrito."
+            self.balao.mostrar("", texto, 10)
             return
         dica = "Diga “Peek” e o pedido." if self.config.chamar_pelo_nome else "Pode falar."
         self.balao.mostrar("", f"Estou ouvindo. {dica}", 6)
@@ -654,6 +658,8 @@ class Assistente(QObject):
             if self.atencao.filtrar(texto) is None:
                 return
             self.atencao.prolongar()  # quem começou a falar dentro do prazo termina a frase
+        if not self.escrever.linha.text():
+            self.escrever.hide()
         if not self.ocupado:
             self.avatar.mudar("ouvindo")
             self.balao.mostrar(texto, "", 15)
@@ -671,7 +677,9 @@ class Assistente(QObject):
         pedido = self.atencao.filtrar(texto, chamou)
         if pedido is None:
             return
+        com_ele = chamou or tirar_nome(texto) is not None
         if self.nuvem and pedido:
+            com_ele, self.tocou = self.tocou or tirar_nome(texto) is not None, False
             self.atencao.prolongar(0 if self.ocupado else CONTINUACAO)
             if self.ocupado:
                 self.ouvido.desligar()
@@ -687,24 +695,35 @@ class Assistente(QObject):
             self.avatar.mudar("ouvindo")
             self.balao.mostrar("", "Oi! Pode falar.", 5)
             return
-        self.pedir(pedido)
+        self.pedir(pedido, com_ele)
 
     def _atalho(self) -> None:
-        """O atalho do teclado."""
+        """O atalho do teclado: a pessoa fala ou escreve, o que for melhor na hora."""
         if self.ocupado:
             self.interromper()
-        elif self.nuvem and self._acordado():
-            self._chamar()
-        elif self.ouvido and self.ouvido.vivo:
-            self.atencao.prolongar()
-            self.avatar.mudar("ouvindo")
-            self.balao.mostrar("", "Pode falar.", 5)
-        else:
-            self.escrever.abrir(self.avatar)
+            return
+        if self._acordado():
+            if not self.nuvem:
+                self.atencao.prolongar()
+                self.avatar.mudar("ouvindo")
+            elif not self.conversa:
+                self._chamar()
+        self.balao.hide()  # a caixa abre no mesmo lugar
+        self.escrever.abrir(self.avatar, self._acordado())
+
+    def _digitou(self) -> None:
+        """Começou a escrever: o que se falar na sala agora não é com ele."""
+        self.conversa = False
+        self.atencao.prolongar(0)
+        if self.nuvem:
+            self._porta()
+        if self.avatar.estado == "ouvindo":
+            self.avatar.mudar("repouso")
 
     # --- pedido e resposta ---
 
-    def pedir(self, pedido: str) -> None:
+    def pedir(self, pedido: str, com_ele: bool = True) -> None:
+        """`com_ele` é falso quando ninguém disse o nome: a IA pode decidir que a conversa era outra."""
         if self.ocupado:
             if self.agente:
                 self.agente.acrescentar(pedido)
@@ -717,18 +736,19 @@ class Assistente(QObject):
         self.avatar.mudar("pensando")
         self.balao.mostrar(pedido, "")
         self.vigia.start(50)
-        self.demora.start(1800)
-        self.fila.put(pedido)
+        if com_ele:
+            self.demora.start(1800)
+        self.fila.put((pedido, com_ele))
 
     def _trabalhar(self) -> None:
         while True:
-            pedido = self.fila.get()
+            pedido, com_ele = self.fila.get()
             inicio = time.monotonic()
             try:
                 if rapido := interpretar(pedido):
                     self.respondeu.emit(self._na_hora(*rapido))
                 else:
-                    self.respondeu.emit(self._agente().conversar(pedido))
+                    self.respondeu.emit(self._agente().conversar(pedido if com_ele else f"{pedido}\n{SEM_NOME}"))
                 self.registro.info("pedido atendido em %.1f s", time.monotonic() - inicio)
             except Exception as erro:
                 self.registro.exception("pedido")
@@ -804,7 +824,7 @@ class Assistente(QObject):
         return texto
 
     def _falar(self, frase: str) -> None:
-        if self.voz and self.config.falar:
+        if self.voz and self.config.falar and frase.strip() != NADA:
             self.voz.falar(frase)
 
     def _avisar_demora(self) -> None:
@@ -821,6 +841,8 @@ class Assistente(QObject):
 
     def _pedaco(self, texto: str) -> None:
         self.resposta += texto
+        if NADA.startswith(self.resposta.strip()[: len(NADA)]):
+            return  # ainda pode ser o silêncio combinado
         self.balao.mostrar(texto=self.resposta.strip())
         if self.voz and self.config.falar:
             self.avatar.mudar("falando")
@@ -834,13 +856,18 @@ class Assistente(QObject):
         self.atencao.prolongar()
         if self._parar.is_set():
             self.balao.mostrar("", "Parei.", 4)
-        elif not texto and not self.conector:
+        elif texto.strip() in ("", NADA) and not self.conector:
             self.balao.hide()
         if not (self.voz and self.voz.falando):
             self._descansar()
+        if texto.strip() == NADA:
+            self.atencao.prolongar(0)  # era conversa de outra pessoa: volta a exigir o nome
+        # Com o Gemini ouvindo, só uma pergunta reabre o microfone. Senão, cada resposta mandaria a sala para fora.
+        self.conversa = self.conversa and texto.rstrip().endswith("?")
 
     def _falhou(self, texto: str) -> None:
         self._acabou()
+        self.conversa = False
         self._descansar()
         self.balao.mostrar(texto=texto, segundos=15)
 
@@ -1058,6 +1085,7 @@ class Assistente(QObject):
         self._ajustar_atencao()
         self.config.salvar()
         if nome == "falar" and self.config.falar and self.ouvido and not self.voz:
+            self.balao.mostrar("", "Vou buscar a minha voz (123 MB). Já, já eu falo.", 6)
             threading.Thread(target=self._baixar_a_voz, daemon=True).start()
 
     def sair(self) -> None:

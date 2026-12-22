@@ -49,6 +49,7 @@ class Resumo:
     repetidas: int = 0
     canceladas: int = 0
     outros: int = 0  # XML que não é nota
+    ilegiveis: int = 0  # arquivo que o Windows não deixou abrir
 
     @property
     def total(self) -> Decimal:
@@ -128,32 +129,41 @@ def _documento(n: str) -> str:
     return f"{n[:3]}.{n[3:6]}.{n[6:9]}-{n[9:]}" if len(n) == 11 else n
 
 
-def _arquivos(lugar: Path) -> Iterator[bytes]:
-    """Os XML de uma pasta, com as de dentro, ou de um .zip como os que o contador manda."""
+def _arquivos(lugar: Path) -> Iterator[bytes | None]:
+    """Os XML de uma pasta, com as de dentro, ou de um .zip como os que o contador manda. None: não deu para abrir."""
     if lugar.is_file() and lugar.suffix.lower() == ".zip":
-        with zipfile.ZipFile(lugar) as pacote:
-            for item in pacote.infolist():
-                if item.filename.lower().endswith(".xml") and item.file_size <= MAX_XML:
-                    yield pacote.read(item)
+        try:
+            with zipfile.ZipFile(lugar) as pacote:
+                for item in pacote.infolist():
+                    if item.filename.lower().endswith(".xml") and item.file_size <= MAX_XML:
+                        yield pacote.read(item)
+        except (zipfile.BadZipFile, RuntimeError):
+            raise ValueError("o .zip está com defeito ou tem senha") from None
         return
+    if lugar == Path(lugar.anchor):
+        raise ValueError("escolha uma pasta, não o disco inteiro")
     for caminho in sorted([lugar] if lugar.is_file() else lugar.rglob("*.xml")):
         try:
             if caminho.stat().st_size <= MAX_XML:
                 yield caminho.read_bytes()
         except OSError:
-            continue
+            yield None
 
 
 def ler_todas(lugar: Path) -> Resumo:
     resumo, vistas, canceladas = Resumo(), set(), set()
     for bruto in _arquivos(lugar):
-        if chave := _cancelada(bruto):
+        if bruto is None:
+            resumo.ilegiveis += 1
+        elif chave := _cancelada(bruto):
             canceladas.add(chave)
         elif not (nota := ler_nota(bruto)):
             resumo.outros += 1
         elif nota.chave and nota.chave in vistas:
             resumo.repetidas += 1
-        elif len(resumo.notas) < MAX_NOTAS:
+        else:
+            if len(resumo.notas) == MAX_NOTAS:  # parar aqui daria um total errado sem ninguém perceber
+                raise ValueError(f"são mais de {MAX_NOTAS} notas. Separe em pastas, por mês")
             vistas.add(nota.chave)
             resumo.notas.append(nota)
     ficam = [n for n in resumo.notas if n.chave not in canceladas]
