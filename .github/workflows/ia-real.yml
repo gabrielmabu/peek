@@ -6,6 +6,9 @@ on:
       modelos:
         description: Modelos do Gemini, separados por espaço
         default: Gemini
+      casos:
+        description: "Só estes: pedidos cliques grade arquivos sala. Vazio mede tudo"
+        default: ""
 permissions:
   contents: read
 env:
@@ -32,3 +35,4 @@ jobs:
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           MODELOS: ${{ inputs.modelos }}
+          CASOS: ${{ inputs.casos }}

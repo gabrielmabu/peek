@@ -439,7 +439,7 @@ def test_gemini_escolhe_o_modelo_pela_tarefa(monkeypatch):
     a.sem_acesso.clear()
     erros["gemini-3.6-flash"] = compativel.Demorou("demorou")  # aconteceu com o Gemini de verdade: 3 minutos parado
     assert a.conversar("Abre o cadastro") == "Pronto." and usados[-1][0] == "gemini-3.8-flash"
-    assert prazos == [20, 20] and a.sem_acesso == set()
+    assert prazos == [9, 9] and a.sem_acesso == set()
     erros["gemini-3.6-flash"] = RuntimeError("acabou o crédito dessa chave")
     usados.clear()
     with pytest.raises(RuntimeError, match="crédito"):
@@ -455,3 +455,33 @@ def test_linha_vazia_da_grade_e_data_nao_travam_o_salvar():
     f.usar("preencher", {"janela": "j1", "campos": [{"campo": "c1", "valor": "Ana"}]})
     saida, erro = f.usar("clicar", {"janela": "j1", "botao": "Salvar"})
     assert not erro and mao.cliques == ["Salvar"] and ("Em branco", "Data de entrega") in pedidos[0][1], saida
+
+
+def test_nao_salva_numero_que_ninguem_disse():
+    mao, f, pedidos = preparar(True)
+    mao.valores["Quantidade"] = ""
+    campos = [{"campo": "c1", "valor": "Bar do Porto"}, {"campo": "c2", "valor": "1"}]
+    f.novo_pedido("Lança água de 20 litros pro Bar do Porto, entrega amanhã, e salva")
+    f.usar("ler_tela", {"janela": "j1", "procurar": ""})
+    f.usar("preencher", {"janela": "j1", "campos": campos})  # o Gemini de verdade fez isso
+    saida, erro = f.usar("clicar", {"janela": "j1", "botao": "Salvar"})
+    assert erro and "Quantidade 1" in saida and not mao.cliques and not pedidos
+    f.novo_pedido("São cinquenta")
+    campos[1]["valor"] = "50"
+    f.usar("preencher", {"janela": "j1", "campos": campos})
+    saida, erro = f.usar("clicar", {"janela": "j1", "botao": "Salvar"})
+    assert not erro and mao.cliques == ["Salvar"] and "Você não disse" not in dict(pedidos[0][1])
+
+
+def test_numeros_do_jeito_brasileiro():
+    from piko.texto import numeros
+
+    for frase, certos in (
+        ("cento e vinte e cinco a 12,50", {125, 12.5}),
+        ("dois mil e quinhentos reais", {2500}),
+        ("R$ 1.234,56", {1234.56}),
+        ("meia dúzia de copos e duas dúzias de galões", {6, 12, 24}),
+        ("água de 20 litros", {20}),
+        ("c1 e j2", set()),
+    ):
+        assert numeros(frase) == certos, frase

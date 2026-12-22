@@ -257,7 +257,7 @@ class AgenteCompativel(Agente):
         """Um modelo que emperrou não pode prender a pessoa por minutos, se há outro para tentar."""
         if not self.automatico:
             return 180
-        return 20 if self.fila and not self.trabalhando else 60
+        return 9 if self.fila and not self.trabalhando else 60  # a resposta costuma vir em 1 ou 2
 
     def _pedir(self, corpo: dict) -> dict | None:
         """None quando a pessoa cancelou durante a espera."""
@@ -304,7 +304,11 @@ class AgenteCompativel(Agente):
             return None, ""
         uso = resposta.get("usage") or {}
         self.contexto = uso.get("total_tokens") or 0
-        self.gasto(self.modelo, {"entrada": uso.get("prompt_tokens") or 0, "saida": uso.get("completion_tokens") or 0})
+        entrada, saida = uso.get("prompt_tokens") or 0, uso.get("completion_tokens") or 0
+        if uso.get("total_tokens"):  # o que o Gemini pensou entra só no total, e é cobrado como saída
+            saida = max(saida, uso["total_tokens"] - entrada)
+        lido = (uso.get("prompt_tokens_details") or {}).get("cached_tokens") or 0  # repetido: custa um décimo
+        self.gasto(self.modelo, {"entrada": entrada - lido, "lido": lido, "saida": saida})
         for n, chamada in enumerate(mensagem.get("tool_calls") or []):
             if not chamada.get("id"):  # o Gemini às vezes manda vazio e depois não aceita a resposta sem ele
                 chamada["id"] = f"chamada_{len(self.historico)}_{n}"

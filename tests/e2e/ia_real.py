@@ -20,7 +20,7 @@ AQUI = Path(__file__).parent
 sys.path[:0] = [str(AQUI.parent.parent / "src"), str(AQUI.parent)]
 from test_documento import pdf_de_texto  # noqa: E402
 
-from piko.assistente import compativel  # noqa: E402
+from piko.assistente import compativel, registro  # noqa: E402
 from piko.assistente.agente import NADA, SEM_NOME  # noqa: E402
 from piko.assistente.decisao import escolher  # noqa: E402
 from piko.assistente.ferramentas import Ferramentas  # noqa: E402
@@ -49,7 +49,7 @@ compativel.pedir = cronometrado
 def rodar(modelo, nome, pedido, conferir, alvo=None):
     """Um pedido completo, com memória limpa. Todo cartão recebe sim, porque os dados são inventados."""
     idas.clear()
-    cartoes, passos, uso = [], [], {"entrada": 0, "saida": 0}
+    cartoes, passos, uso = [], [], {"entrada": 0, "lido": 0, "saida": 0}
     inicio = time.perf_counter()
 
     def autorizar(titulo, detalhes, sempre=""):
@@ -59,7 +59,7 @@ def rodar(modelo, nome, pedido, conferir, alvo=None):
 
     def gasto(_, novo):
         for k in uso:
-            uso[k] += novo[k]
+            uso[k] += novo.get(k, 0)
 
     f = Ferramentas(Mao(), autorizar, avisar=lambda t: print("  aviso:", t, flush=True))
     f.pode_ver = lambda: True
@@ -344,7 +344,7 @@ def tabela(medidas):
         "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for m in medidas:
-        tokens = f"{m['entrada']} + {m['saida']}"
+        tokens = f"{m['entrada']} + {m['lido']} do cache + {m['saida']}"
         certo = "sim" if m["certo"] else f"**não** {m['falha'][:120]}".replace("|", "/")
         numeros = [s(m["cartao"]), s(m["total"]), str(m["idas"]), s(m["ida"]), s(m["tela"]), tokens]
         linhas.append("| " + " | ".join([m["modelo"], m["nome"], certo, *numeros]) + " |")
@@ -360,6 +360,8 @@ def main():
         lista = pedir("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000", CHAVE, google=True)
         print("MODELOS:", *(m["name"].removeprefix("models/") for m in lista["models"]))
     casos = [arquivos, sala] if sys.platform != "win32" else [pedidos, cliques, grade, arquivos, sala]
+    if quais := os.environ.get("CASOS", "").split():
+        casos = [c for c in casos if c.__name__ in quais]  # menos pedidos, menos gasto
     for modelo in sys.argv[1:]:
         global CASA
         CASA = Path(tempfile.mkdtemp())  # o mesmo modelo duas vezes não pode dividir arquivo
@@ -369,7 +371,7 @@ def main():
                 medidas += caso(modelo)
             except Exception as erro:
                 print(f"::error::{caso.__name__}: {erro}")
-    if "IA_URL" not in os.environ:
+    if "IA_URL" not in os.environ and not quais:
         try:
             voz = fala()
         except Exception as erro:
@@ -378,6 +380,9 @@ def main():
             voz += decisoes()
         except Exception as erro:
             voz += ["", f"Decisão: não deu. {erro}"]
+    preco = registro._preco("gemini-3.6-flash")  # o do 3.8 é igual
+    dolares = sum(m["entrada"] * preco[0] + m["lido"] * preco[1] + m["saida"] * preco[3] for m in medidas)
+    voz.append(f"\nGasto aproximado: US$ {dolares / 1e6:.3f} em {len(medidas)} pedidos")
     resumo = "\n".join(["## Piko com IA de verdade", "", *tabela(medidas), *voz])
     print(resumo, flush=True)
     if destino := os.environ.get("GITHUB_STEP_SUMMARY"):

@@ -16,7 +16,26 @@ PRECOS = {
     "claude-sonnet-5-6": (2.0, 0.10, 2.50, 10.0),
     "claude-opus-5-6": (4.0, 0.20, 5.0, 20.0),
     "claude-haiku-5-5": (0.10, 0.01, 0.125, 0.50),
+    "gemini-3.6-flash": (0.75, 0.075, 0.0, 3.75),
+    "gemini-3.8-flash": (0.75, 0.075, 0.0, 3.75),
+    "gemini-helium": (1.50, 0.075, 0.0, 7.50),
+    "gemini-decision-2": (0.10, 0.10, 0.0, 0.0),
+    "gemini-transcribe-1": (1.25, 1.25, 0.0, 7.50),
+    "gemini-3.5-transcribe": (2.0, 2.0, 0.0, 12.0),
 }
+# aistudio.google.com/docs/pricing, em 22/12/2026: o preço de lançamento destes dois acaba junto com o ano.
+DOBRAM = {"gemini-3.6-flash": dt.date(2027, 1, 1), "gemini-3.8-flash": dt.date(2027, 1, 1)}
+
+
+def _preco(modelo: str) -> tuple[float, ...] | None:
+    """Preço cheio. No plano grátis do Gemini não se paga nada, e o Piko não tem como saber qual é o da chave."""
+    preco = PRECOS.get(modelo)
+    dobrou = modelo in DOBRAM and dt.date.today() >= DOBRAM[modelo]
+    return tuple(p * 2 for p in preco) if preco and dobrou else preco
+
+
+def _dolar(valor: float, casas: int = 2) -> str:
+    return f"US$ {valor:.{casas}f}".replace(".", ",")
 
 
 def iniciar() -> logging.Logger:
@@ -49,21 +68,51 @@ class Gastos:
         except (OSError, json.JSONDecodeError):
             self.dias = {}
 
-    def somar(self, modelo: str, uso: dict) -> None:
-        hoje = self.dias.setdefault(dt.date.today().isoformat(), {"dolares": 0.0, "tokens": 0})
-        if modelo not in PRECOS:  # do Gemini não dá para saber se a chave é do plano grátis
-            hoje["tokens"] += sum(uso.values())
-        if preco := PRECOS.get(modelo):
-            quantos = [uso.get(k, 0) for k in ("entrada", "lido", "escrito", "saida")]
-            hoje["dolares"] += sum(q * p for q, p in zip(quantos, preco, strict=True)) / 1_000_000
+    def _de_hoje(self) -> dict:
+        return self.dias.setdefault(dt.date.today().isoformat(), {"dolares": 0.0, "tokens": 0})
+
+    def _guardar(self) -> None:
         self.dias = dict(sorted(self.dias.items())[-60:])
         self.arquivo.write_text(json.dumps(self.dias), encoding="utf-8")
+
+    def somar(self, modelo: str, uso: dict) -> None:
+        hoje = self._de_hoje()
+        if preco := _preco(modelo):
+            quantos = [uso.get(k, 0) for k in ("entrada", "lido", "escrito", "saida")]
+            hoje["dolares"] += sum(q * p for q, p in zip(quantos, preco, strict=True)) / 1_000_000
+        else:
+            hoje["tokens"] += sum(uso.values())
+        self._guardar()
+
+    def pedido(self) -> None:
+        """Conta um pedido que usou a IA, para dar o custo médio de cada um."""
+        hoje = self._de_hoje()
+        hoje["pedidos"] = hoje.get("pedidos", 0) + 1
+        self._guardar()
+
+    def mes(self) -> str:
+        mes = dt.date.today().isoformat()[:7]
+        dias = [d for data, d in self.dias.items() if data.startswith(mes)]
+        dolares, pedidos = sum(d["dolares"] for d in dias), sum(d.get("pedidos", 0) for d in dias)
+        if not dolares:
+            return ""
+        media = f", {_dolar(dolares / pedidos, 3)} por pedido" if pedidos else ""
+        return f"Este mês: cerca de {_dolar(dolares)}{media}"
+
+    def por_dia(self, quantos: int = 14) -> str:
+        """Para levar no diagnóstico: só números, nada do que foi pedido."""
+        ultimos = list(self.dias.items())[-quantos:]
+        return "; ".join(
+            f"{data[8:]}/{data[5:7]} {_dolar(d['dolares'])} em {d.get('pedidos', 0)}" for data, d in ultimos
+        )
 
     def hoje(self) -> str:
         dia = self.dias.get(dt.date.today().isoformat())
         if not dia:
             return "Hoje: nada gasto"
-        partes = [f"cerca de US$ {dia['dolares']:.2f}".replace(".", ",")] if dia["dolares"] else []
+        partes = [f"cerca de {_dolar(dia['dolares'])}"] if dia["dolares"] else []
+        if partes and dia.get("pedidos"):
+            partes[0] += f" em {dia['pedidos']} pedido" + "s" * (dia["pedidos"] > 1)
         if dia["tokens"]:
             partes.append(f"{max(1, dia['tokens'] // 1000)} mil tokens de outro modelo")
         return "Hoje: " + " e ".join(partes or ["nada gasto"])

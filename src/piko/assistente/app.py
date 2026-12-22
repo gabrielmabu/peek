@@ -766,6 +766,7 @@ class Assistente(QObject):
                 elif com_ele and (alvo := alvo_na_tela(pedido)) and (dito := self._no_alvo(pedido, *alvo)):
                     self.respondeu.emit(dito)
                 else:
+                    self.gastos.pedido()
                     self.respondeu.emit(self._agente().conversar(pedido if com_ele else f"{pedido}\n{SEM_NOME}"))
                 self.registro.info("pedido atendido em %.1f s", time.monotonic() - inicio)
             except Exception as erro:
@@ -1071,6 +1072,8 @@ class Assistente(QObject):
             item(a, "Abrir junto com o Windows", lambda: abrir_com_o_windows(not ligado), ligado)
         item(a, "Copiar diagnóstico", self.copiar_diagnostico)
         menu.addSeparator()
+        if do_mes := self.gastos.mes():
+            menu.addAction(do_mes).setEnabled(False)
         rodape = menu.addAction(self.gastos.hoje())
         rodape.setEnabled(False)
         item(menu, "Sair", self.sair)
@@ -1098,6 +1101,7 @@ class Assistente(QObject):
     def copiar_diagnostico(self) -> None:
         extra = {
             "endereço": "outro" if self.config.url else "Claude",
+            "gasto por dia": self.gastos.por_dia(),
             "microfone": f"{self.config.escuta or 'não escolhido'}, {'ligado' if self._acordado() else 'desligado'}",
             "eco": bool(self.ouvido and self.ouvido.eco and self.ouvido.eco.ativo),
             "atalho": self.atalho or "nenhum",

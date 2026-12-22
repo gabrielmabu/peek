@@ -32,7 +32,7 @@ from ..planilha import Planilha, PlanilhaInvalida, gravar_relatorio, lancar, ler
 from ..relatorio import OPERACOES, abrir_arquivo, coluna, criar, resumir
 from ..teclado import NO_WINDOWS, PessoaNoComando, digitar, opcoes_das_listas
 from ..tela import Botao, Campo, Tela, TelaMudou
-from ..texto import normalizar
+from ..texto import normalizar, numeros
 from . import mesa, pastas, receitas
 from .mesa import TECLAS_COM_LICENCA, TECLAS_F, TERMINAIS, Coberto, Mesa
 from .pastas import Pastas
@@ -191,11 +191,14 @@ for _e in ESQUEMAS:
     if _e["name"] in ESTRITAS:
         _e["strict"] = True
 NOMES = {e["name"] for e in ESQUEMAS}
+# Só o que mostra coisa de fora. A resposta de preencher repetiria o número que a própria IA inventou.
+LEITURAS = {n for n in NOMES if n.startswith(("ler_", "ver_", "resumir_", "excel_ler", "planilha_de"))}
 
 
 # Sem isto, o lançamento sai errado. “Produto 4” fica de fora: é a linha que sobra no fim de uma grade.
 IMPORTANTE = re.compile(r"\b(quantidade|qtde?|quant|valor|preco|produto|item|cliente|fornecedor)\b(?!.*\d)")
 AVISAR = re.compile(r"\b(data|vencimento|prazo)\b(?!.*\d)")  # pode ficar vazio, mas a pessoa vê no cartão
+NUMERICO = re.compile(r"\b(quantidade|qtde?|quant|valor|preco|desconto|total|parcelas?)\b")
 CERTEZA = {"apontar": 0.8, "clicar": 0.9}  # abaixo disso, quem decide é a IA que lê a tela toda
 LANCAR = re.compile(r"\b(?:lanc|preench|cadastr|registr)(?:a|ar|e|er|o|ue)\b")  # pedidos que começam pela tela
 
@@ -217,6 +220,8 @@ class Ferramentas(Mesa, Pastas):
         self.excel = Excel
         self.avisos = avisos.Avisos(avisar, self._escrito_em)
         self.pendentes: dict[str, tuple[set[str], bool]] = {}  # janela -> (campos que não ficaram certos, a IA releu?)
+        self.conhecidos: set[float] = set()
+        self.inventados: dict[str, dict[str, str]] = {}  # janela -> campo e número que ninguém disse
         self.preenchidas: dict[str, bool] = {}  # janela em que a IA preencheu -> já foi avisada do que falta?
         self.iniciar_mesa()
         self.iniciar_pastas()
@@ -226,6 +231,15 @@ class Ferramentas(Mesa, Pastas):
         self.leituras.clear()
         self.pendentes.clear()
         self.preenchidas.clear()
+        self.inventados.clear()
+        self.ouvir(texto)
+
+    def ouvir(self, texto: str) -> None:
+        """Guarda os números que a pessoa disse. O que a IA escrever e não estiver aqui nem numa tela é palpite dela."""
+        self.conhecidos |= numeros(texto)
+
+    def esquecer_numeros(self) -> None:
+        self.conhecidos = numeros(self.pedido)
 
     def no_alvo(self, pedido: str, acao: str, nome: str, decidir: Callable | None) -> str:
         """Aponta ou clica num botão da janela da frente. `decidir` escolhe pelo sentido; sem ele, só o nome exato."""
@@ -282,8 +296,10 @@ class Ferramentas(Mesa, Pastas):
         try:
             if nome not in NOMES:
                 raise NaoDeu(f"não existe a ferramenta {nome}")
-            saida = getattr(self, f"_{nome}")(**dados)
-            return json.dumps(saida, ensure_ascii=False), False
+            saida = json.dumps(getattr(self, f"_{nome}")(**dados), ensure_ascii=False)
+            if nome in LEITURAS:
+                self.ouvir(saida)
+            return saida, False
         except (
             NaoDeu,
             ErroMao,
@@ -580,6 +596,11 @@ class Ferramentas(Mesa, Pastas):
             depois, resultados = preencher(self.mao, tela, itens, perfil)
         self.telas[janela] = depois
         self.preenchidas.setdefault(tela.janela, False)
+        inventados = self.inventados.setdefault(tela.janela, {})
+        for i in itens if self.pedido else ():  # pelo aplicativo do Claude, o Piko não sabe o que a pessoa escreveu
+            inventados.pop(i.campo.rotulo, None)
+            if NUMERICO.search(normalizar(i.campo.rotulo)) and numeros(i.valor) - self.conhecidos - {0.0}:
+                inventados[i.campo.rotulo] = i.valor
         faltou = set(self.pendentes.pop(tela.janela, (set(), False))[0])
         faltou -= {r.rotulo for r in resultados if r.ok}
         if faltou := faltou | {r.rotulo for r in resultados if not r.ok}:
@@ -668,6 +689,13 @@ class Ferramentas(Mesa, Pastas):
             vazios = vazios if j["id"] in self.preenchidas else []
             faz_falta = [v for v in vazios if IMPORTANTE.search(normalizar(v))]
             vazios = [v for v in vazios if v in faz_falta or AVISAR.search(normalizar(v))]
+            palpites = [f"{campo} {valor}" for campo, valor in self.inventados.get(j["id"], {}).items()]
+            if palpites and not self.preenchidas[j["id"]]:
+                self.preenchidas[j["id"]] = True
+                raise NaoDeu(
+                    f"não cliquei em {alvo.rotulo}: a pessoa não disse {', '.join(palpites)}, nem estava numa tela. "
+                    "Pergunte a ela. Só clique de novo se for resultado de uma conta com o que ela disse"
+                )
             if set(faz_falta) - faltou and not self.preenchidas[j["id"]]:
                 self.preenchidas[j["id"]] = True
                 raise NaoDeu(
@@ -677,6 +705,7 @@ class Ferramentas(Mesa, Pastas):
             # O que aparece no cartão vem da tela agora, não do que a IA contou.
             resumo = ([("Não confirmei", nomes)] if faltou else []) + self._resumo(j["id"], tela)
             resumo += [("Em branco", ", ".join(vazios))] if vazios else []
+            resumo += [("Você não disse", ", ".join(palpites))] if palpites else []
             if not self.autorizar(f"Clicar em “{alvo.rotulo}” em {tela.titulo}?", resumo):
                 raise NaoDeu("a pessoa não autorizou. Não tente de novo sem ela pedir")
             nova = self._ler(j["id"])

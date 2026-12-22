@@ -161,8 +161,37 @@ def test_gasto_separa_o_que_tem_preco(tmp_path, monkeypatch):
     assert g.hoje() == "Hoje: nada gasto"
     g.somar("claude-sonnet-5-6", {"entrada": 100_000, "lido": 0, "escrito": 0, "saida": 5_000})
     assert Gastos().hoje() == "Hoje: cerca de US$ 0,25"
-    g.somar(MODELOS[0], {"entrada": 2_500, "saida": 100})
+    g.somar("modelo-desconhecido", {"entrada": 2_500, "saida": 100})
     assert Gastos().hoje() == "Hoje: cerca de US$ 0,25 e 2 mil tokens de outro modelo"
+
+
+def test_gasto_do_gemini_por_pedido(tmp_path, monkeypatch):
+    import datetime as dt
+
+    from piko.assistente import registro
+
+    monkeypatch.setenv("PIKO_PASTA", str(tmp_path))
+
+    class Dia(dt.date):
+        hoje = (2026, 12, 22)
+
+        @classmethod
+        def today(cls):
+            return cls(*cls.hoje)
+
+    monkeypatch.setattr(registro.dt, "date", Dia)
+    g = registro.Gastos()
+    uso = {"entrada": 40_000, "lido": 100_000, "saida": 2_000}
+    for _ in range(3):
+        g.pedido()
+        g.somar("gemini-3.6-flash", uso)  # 0,03 + 0,0075 + 0,0075
+    assert registro.Gastos().hoje() == "Hoje: cerca de US$ 0,14 em 3 pedidos"
+    assert g.mes() == "Este mês: cerca de US$ 0,14, US$ 0,045 por pedido"
+    Dia.hoje = (2027, 1, 2)  # acabou o preço de lançamento
+    g.pedido()
+    g.somar("gemini-3.6-flash", uso)
+    assert g.mes() == "Este mês: cerca de US$ 0,09, US$ 0,090 por pedido"
+    assert g.por_dia() == "22/12 US$ 0,14 em 3; 02/01 US$ 0,09 em 1"
 
 
 def test_transcreve_adiantado_e_descarta_se_a_pessoa_continuar():
