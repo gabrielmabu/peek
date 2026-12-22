@@ -31,8 +31,8 @@ from ..mao import ErroMao, Mao
 from ..perfil import Perfil, PerfilInvalido, carregar, confiado, confiar, pasta_de_dados
 from ..planilha import Planilha, PlanilhaInvalida, gravar_relatorio, lancar, ler_planilha
 from ..relatorio import OPERACOES, abrir_arquivo, coluna, criar, resumir
-from ..teclado import NO_WINDOWS, PessoaNoComando, bloqueada, classes, digitar, opcoes_das_listas
-from ..tela import Botao, Caixa, Campo, Tela, TelaMudou
+from ..teclado import GRADE, NO_WINDOWS, PessoaNoComando, bloqueada, classes, digitar, opcoes_das_listas
+from ..tela import SEM_NOME, Botao, Caixa, Campo, Tela, TelaMudou
 from ..texto import contem, normalizar, numeros
 from . import ensino, mesa, pastas, receitas
 from .ensino import Ensino
@@ -218,7 +218,6 @@ CERTEZA = {"apontar": 0.8, "clicar": 0.9}  # abaixo disso, quem decide é a IA q
 LANCAR = re.compile(r"\b(?:lanc|preench|cadastr|registr)(?:a|ar|e|er|o|ue)\b")  # pedidos que começam pela tela
 
 
-SEM_NOME = " (sem nome)"
 # TEdit, TDBEdit, TMaskEdit, TcxTextEdit: em Delphi, o programa só percebe o valor quando alguém digita e sai do campo.
 DELPHI = re.compile(r"^T\w*(Edit|Memo|Combo|Lookup)")
 
@@ -408,7 +407,7 @@ class Ferramentas(Mesa, Pastas, Ensino):
         lida = ler_janela(
             self.mao, id_, perfil if perfil.nome else None, lambda tela: self._pela_imagem(j, tela, de_novo)
         )
-        tela = _numerar(self._com_opcoes(lida))
+        tela = _numerar(self._com_grades(self._com_opcoes(lida)))
         self.telas[self._apelido(id_)] = tela
         return tela
 
@@ -459,6 +458,17 @@ class Ferramentas(Mesa, Pastas, Ensino):
             return replace(c, opcoes=dentro[0]) if len(dentro) == 1 else c
 
         return replace(tela, campos=tuple(completo(c) for c in tela.campos))
+
+    @staticmethod
+    def _com_grades(tela: Tela) -> Tela:
+        """A grade de itens de um programa antigo não se apresenta como tabela. Quem diz o que ela é é a classe dela."""
+        if tela.pagina or tela.escondida or tela.tabelas:
+            return tela
+        try:
+            achadas = [Caixa(e, t, d - e, b - t) for e, t, d, b, classe in classes(tela.janela) if GRADE.match(classe)]
+        except (OSError, ValueError):
+            return tela
+        return replace(tela, tabelas=tuple(achadas)) if achadas else tela
 
     def _descrever(self, tela: Tela, procurar: str = "") -> dict:
         filtro = normalizar(procurar)

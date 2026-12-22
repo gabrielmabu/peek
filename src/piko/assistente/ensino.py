@@ -16,6 +16,7 @@ from difflib import SequenceMatcher
 from ..executor import NaoDeu
 from ..licoes import ITENS, NA_TABELA, SEM_CAMPO, SENHA, Licao, Licoes, Lugar, Passo, generalizar, mesma_janela
 from ..mao import ErroMao
+from ..teclado import foco_em
 from ..tela import Botao, Campo, Tela
 from ..texto import normalizar, numeros
 from .aprendiz import Olheiro, controle_em
@@ -346,8 +347,11 @@ class Ensino:
 
     def _por_o_cursor(self, j: dict, tela: Tela, passo: Passo) -> str | None:
         """Nos itens, clica na célula em que a pessoa começou e diz o nome dela. None se não der para ter certeza."""
-        if passo.alvo != ITENS or not passo.lugar:
+        if passo.alvo != ITENS:
             return None
+        if not passo.lugar:  # ela chegou à tabela com o Enter do campo anterior, e agora também
+            onde = foco_em() if j.get("is_focused") else None
+            return "" if onde and tela.numa_tabela(*onde) else None
         x, y = passo.lugar.na_tela(j["bounds"])
         if not tela.numa_tabela(x, y):
             return None  # a janela mudou de tamanho, ou a tabela não se identifica: a IA procura pela imagem

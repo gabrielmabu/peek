@@ -184,3 +184,13 @@ def test_o_que_nao_e_campo_e_a_senha_ficam_de_fora():
     m.passa(0.5)
     m.aperta()
     assert m.contados == [] and m.campo.papel == ""
+
+
+def test_celula_da_grade_que_so_vira_campo_quando_ela_digita():
+    """O “5” abriu a caixinha e já veio dentro dela: não houve campo vazio antes."""
+    m = Mesa("5")
+    m.campo.abriu(m.agora)
+    m.passa(0.4)
+    m.aperta()
+    m.sai()
+    assert m.contados == [("campo", "5")]

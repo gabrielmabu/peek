@@ -3,6 +3,7 @@
 import json
 import threading
 import time
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -891,6 +892,46 @@ def test_quem_trabalha_rapido_num_computador_lento(sala, demora):
     assert licao.passos[0].depois == "enter" and len(erp.salvos) == 1
 
 
+def test_itens_digitados_numa_grade_antiga_viram_um_passo():
+    """Ela chegou à grade com o Enter do campo anterior. Cada célula é uma caixinha que abre e some, às vezes sem dar
+    tempo de uma leitura, e o último item ainda está aberto quando ela aperta F10."""
+    from piko.assistente.aprendiz import Olheiro
+    from piko.licoes import ITENS
+    from piko.tela import Caixa, ler
+
+    def tela(codigo=""):
+        lida = ler(arvore(campo("Código", 100, 100, "@s:1", codigo), titulo="Pedido"))
+        return replace(lida, tabelas=(Caixa(100, 200, 400, 180),))
+
+    j = {"id": "w-2", "title": "Pedido", "bounds": {"x": 0, "y": 0, "width": 800, "height": 600}, "is_focused": True}
+    o = Olheiro(SimpleNamespace(janelas=lambda: [j]), lambda id_: tela(), lambda j: True)
+    o.leituras.extend((hora, hora + 0.1, j, tela(codigo), None) for hora, codigo in ((9.0, ""), (15.0, "10")))
+    o.acabou.set()
+    direto = {"papel": DIRETO}
+    for gesto in (
+        Gesto("foco", "w-2", 150, 112, hora=10.0, **direto),
+        Gesto("campo", "w-2", 150, 112, hora=11.0, texto="10", **direto),
+        Gesto("teclas", "w-2", teclas="enter", hora=11.0, **direto),
+        Gesto("foco", "w-2", 300, 290, hora=11.1),  # a grade
+        Gesto("foco", "w-2", 200, 230, hora=12.0, **direto),  # a caixinha da célula
+        Gesto("digitou", "w-2", hora=12.1, **direto),
+        Gesto("campo", "w-2", 200, 230, hora=12.5, texto="Água 20L", **direto),
+        Gesto("foco", "w-2", 300, 290, hora=12.5),
+        Gesto("foco", "w-2", 400, 230, hora=13.0, **direto),
+        Gesto("campo", "w-2", 400, 230, hora=13.5, texto="5", **direto),
+        Gesto("teclas", "w-2", teclas="enter", hora=13.5, **direto),
+        Gesto("teclas", "w-2", teclas="f10", hora=14.0),
+    ):
+        o.hora = gesto.hora
+        o._anotar(gesto)
+    assert [(p.acao, p.alvo) for p in o.passos] == [
+        ("escrever", "Código"),
+        ("teclas", "enter"),
+        ("completar", ITENS),
+        ("teclas", "f10"),
+    ]
+
+
 @pytest.mark.parametrize(("marcado", "cliques", "ficou"), [(False, 1, "sim"), (None, 1, "sim"), (None, 2, "não")])
 def test_caixa_de_marcar_conta_no_clique(marcado, cliques, ficou):
     """O clique que fecha a janela veio logo depois: não houve leitura com a caixa marcada. E o programa, ocupado, pode
@@ -919,8 +960,6 @@ def test_caixa_de_marcar_conta_no_clique(marcado, cliques, ficou):
 def test_total_que_so_vem_com_um_campo_mais_adiante(sala):
     """Quem ensina rápido num computador lento faz parecer que o total veio do primeiro campo. Ao repetir, ele não pode
     parar ali. Mas também não grava sem o total."""
-    from dataclasses import replace
-
     erp, f, cartoes, ensinar, _ = sala
     erp.antigo = True
     licao = ensinar("lançar pedido do cliente 10", lanca_com_enter)

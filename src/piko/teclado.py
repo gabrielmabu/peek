@@ -49,6 +49,8 @@ class Gesto:
 
 
 DIRETO = "direto"
+# TDBGrid, TStringGrid, TcxGridSite, MSFlexGridWndClass, fpSpread70. A caixinha da célula, TInplaceEdit, não conta.
+GRADE = re.compile(r"^(?!.*edit).*(grid|flex|spread)", re.IGNORECASE)
 
 
 class NoCampo:
@@ -78,6 +80,10 @@ class NoCampo:
         self.controle, self.janela, self.x, self.y = (controle if texto is not None else 0), janela, x, y
         self.lista, self.dela, self.agiu, self.seta, self.texto = lista, False, False, 0.0, texto or ""
         self._recomecar(hora)
+
+    def abriu(self, hora: float) -> None:
+        """A célula da grade só vira campo quando ela digita: a primeira letra já veio dentro dele."""
+        self.antes, self.dela, self.mexeu = "", True, hora
 
     def escreveu(self, hora: float) -> None:
         if not self.controle:
@@ -448,6 +454,12 @@ if NO_WINDOWS:
         traco = (dados.cursor, t.left, t.top) if dados.cursor else None
         return (dados.foco, (r.left + r.right) // 2, (r.top + r.bottom) // 2), traco, bool(dados.marcas & 0x1C)
 
+    def foco_em() -> tuple[int, int] | None:
+        """O meio do controle em que o teclado escreve."""
+        with _pixels_reais():
+            agora = _campo_com_foco()[0]
+        return agora[1:] if agora else None
+
     # Edit, TDBEdit, ThunderRT6TextBox, WindowsForms10.COMBOBOX…: controles do Windows, que contam o próprio texto.
     COM_TEXTO = re.compile(r"edit|memo|combo|textbox|lookup|datetime", re.IGNORECASE)
     COM_LISTA = re.compile(r"combo|lookup|dropdown|datetime", re.IGNORECASE)
@@ -512,7 +524,7 @@ if NO_WINDOWS:
         leitor, foco, traco = _Leitor(), None, None
         campo = NoCampo(ao_ver, _texto_de if pousar else lambda controle, prazo: None)  # quem só observa não lê nada
         pouso, entrada = _Pouso(leitor), _parado_ha()[0]
-        livre = tecla_em = escreveu = avisado = explicada = atalho = desceu = 0.0
+        livre = tecla_em = escreveu = avisado = explicada = atalho = desceu = letra = 0.0
         esquerdo = 2 if _u.GetSystemMetrics(23) else 1  # botões trocados, para canhoto
         lugar = mouse_em()
         olhar_teclas()
@@ -569,6 +581,9 @@ if NO_WINDOWS:
                 # Letra solta não se consulta: sabe-se que foi uma porque houve tecla, e não foi nenhuma das vigiadas.
                 if mexeu and not trocou and hora - atalho > 0.15 and not (presas and hora - desceu > 0.2):
                     campo.escreveu(hora)
+                    letra = hora
+                if achadas or TAB in novas:
+                    letra = 0.0
                 agora, novo, menu_aberto = _campo_com_foco()
                 saiu = bool(agora and agora != foco)
                 if (achadas or saiu) and escreveu > avisado:  # foi no campo de antes que ela escreveu
@@ -581,6 +596,9 @@ if NO_WINDOWS:
                 if saiu:
                     campo.conferir(hora)
                     campo.entrar(hora, f"w-{frente}", *agora, lista=bool(COM_LISTA.search(_classe(agora[0]))))
+                    na_grade = foco and (_u.GetParent(agora[0]) == foco[0] or GRADE.match(_classe(foco[0])))
+                    if na_grade and hora - letra < 0.3:
+                        campo.abriu(hora)
                     ao_ver(Gesto("foco", campo.janela, *agora[1:], papel=campo.papel, hora=hora, texto=campo.texto))
                 elif agora and campo.controle:
                     if novas & ESCOLHEM and not menu_aberto:
@@ -661,6 +679,9 @@ else:
 
     def classes(janela: str) -> list[tuple[int, int, int, int, str]]:
         return []
+
+    def foco_em() -> tuple[int, int] | None:
+        return None
 
     def esc_apertado() -> bool:
         return False

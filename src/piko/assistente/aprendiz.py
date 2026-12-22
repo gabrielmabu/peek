@@ -18,7 +18,7 @@ from dataclasses import replace
 
 from ..licoes import ITENS, NA_TABELA, SEM_CAMPO, SENHA, Lugar, Passo
 from ..teclado import DIRETO, Gesto, espiar
-from ..tela import Botao, Campo, Tela
+from ..tela import SEM_NOME, Botao, Campo, Tela
 from ..texto import normalizar
 
 LOG = logging.getLogger("piko.aula")  # só nomes, nunca valores. Fica mudo, a não ser nos testes
@@ -88,6 +88,7 @@ class Olheiro:
         self.digitados: dict[str, set[str]] = {}  # e em que ela escreveu
         self.na_chegada: dict[str, dict[str, str]] = {}  # o que havia no campo quando ela entrou nele
         self.no_campo: dict[str, str] = {}  # onde está o cursor
+        self.ponto: dict[str, tuple[int, int]] = {}  # idem, na tela
         # Campo do próprio Windows conta o texto dele na hora em que ela sai. Destes, a leitura da tela só dá o nome.
         self.diretos: dict[str, set[str]] = {}
         self.certos: dict[str, dict[str, float]] = {}  # campo e hora em que ele contou, ou em que ela marcou a caixa
@@ -231,11 +232,12 @@ class Olheiro:
         if g.tipo == "digitou":  # ela parou um instante depois de escrever
             self._voltar(g.hora)
             self.digitados.setdefault(g.janela, set()).add(self.no_campo.get(g.janela, ""))
+            tela, ponto = self.vistas.get(g.janela), self.ponto.get(g.janela)
+            na_tabela = g.janela == self.na_tabela or bool(tela and ponto and tela.numa_tabela(*ponto))
             if g.papel != DIRETO:
                 self.escreveu, self.escreveu_em = g.janela, g.hora
-            if g.janela == self.na_tabela and self.passos and self.passos[-1].alvo == NA_TABELA:
-                self.passos[-1] = replace(self.passos[-1], alvo=ITENS)
-                self.contar(self.passos)
+            if na_tabela and tela:
+                self._escreveu_na_tabela(g.janela)
             return
         if g.tipo == "campo":
             self._saiu_do_campo(g)
@@ -248,6 +250,7 @@ class Olheiro:
             return
         self._voltar(g.hora)
         if g.tipo == "foco":
+            self.ponto[g.janela] = g.x, g.y
             if tela := self.vistas.get(g.janela):
                 alvo = controle_em(tela, g.x, g.y)
                 self.no_campo[g.janela] = chave = _chave(alvo) if isinstance(alvo, Campo) else ""
@@ -377,17 +380,18 @@ class Olheiro:
 
     def _leitura_com(self, g: Gesto) -> Leitura | None:
         """A leitura mais perto do gesto que mostra o campo dele. O texto, o próprio campo já contou: ela só diz o nome.
-        Por isso pode ser de antes ou, num computador lento, chegar bem depois."""
+        Por isso pode ser de antes ou, num computador lento, chegar bem depois. None se nenhuma mostrar campo ali."""
         self._voltar(g.hora)
         limite = time.monotonic() + PRAZO
         while True:
-            boas = [x for x in list(self.leituras) if x[2] and x[2]["id"] == g.janela and _tem_campo(x[3], g.x, g.y)]
+            dela = [x for x in list(self.leituras) if x[2] and x[2]["id"] == g.janela]
+            boas = [x for x in dela if _tem_campo(x[3], g.x, g.y)]
             if boas:
                 achada = min(boas, key=lambda x: abs(x[0] - g.hora))
                 if g.janela not in self.vistas:
                     self._usar(achada, foco=False)
                 return achada
-            if self.acabou.is_set() or time.monotonic() > limite:
+            if self.acabou.is_set() or time.monotonic() > limite or sum(x[0] > g.hora for x in dela) > 1:
                 return None
             with self.chegou:
                 self.chegou.wait(0.3)
@@ -396,14 +400,11 @@ class Olheiro:
         achada = self._leitura_com(g)
         if not achada:
             if g.janela in self.janelas:
-                self._somar(g.janela, Passo("completar", SEM_CAMPO, self.janelas[g.janela].get("title", "")))
+                self._escreveu_sem_nome(g.janela, SEM_CAMPO)
             return
         j, tela = achada[2], achada[3]
         if tela.numa_tabela(g.x, g.y):
-            self._entrou_na_tabela(g.janela)
-            if self.passos[-1].alvo == NA_TABELA:
-                self.passos[-1] = replace(self.passos[-1], alvo=ITENS)
-                self.contar(self.passos)
+            self._escreveu_na_tabela(g.janela)
             return
         campo = controle_em(tela, g.x, g.y)
         self.diretos.setdefault(g.janela, set()).add(_chave(campo))
@@ -438,6 +439,12 @@ class Olheiro:
         if self.na_tabela != id_ or not ultimo or (ultimo.acao, ultimo.janela) != ("completar", titulo):
             self._somar(id_, Passo("completar", NA_TABELA, titulo, " ".join(celula.split())[:80], lugar=lugar))
         self.na_tabela = id_
+
+    def _escreveu_na_tabela(self, id_: str) -> None:
+        self._entrou_na_tabela(id_)
+        if self.passos[-1].alvo == NA_TABELA:
+            self.passos[-1] = replace(self.passos[-1], alvo=ITENS)
+            self.contar(self.passos)
 
     def _lugar(self, j: dict, g: Gesto) -> Lugar:
         figura, foto = "", self.fotos.get(j["id"])
@@ -504,9 +511,13 @@ class Olheiro:
                 self.passos[-1] = replace(self.passos[-1], alvo=ITENS)
                 self.contar(self.passos)
         elif not anotou:
-            falta = Passo("completar", SENHA if tela.foco_secreto else SEM_CAMPO, self.janelas[id_].get("title", ""))
-            if not self.passos or self.passos[-1] != replace(falta, programa=self.passos[-1].programa):
-                self._somar(id_, falta)
+            self._escreveu_sem_nome(id_, SENHA if tela.foco_secreto else SEM_CAMPO)
+
+    def _escreveu_sem_nome(self, id_: str, o_que: str) -> None:
+        """Um passo só, por mais que ela escreva ali."""
+        falta = Passo("completar", o_que, self.janelas[id_].get("title", ""))
+        if not self.passos or self.passos[-1] != replace(falta, programa=self.passos[-1].programa):
+            self._somar(id_, falta)
 
     def _ultimo_escrito(self, id_: str) -> int:
         """O passo do último campo que ela escreveu nessa tela, se depois dele só houve Enter. Ou -1."""
@@ -522,7 +533,8 @@ class Olheiro:
         if i < 0:
             return
         dela = {p.alvo for p in self.passos if p.acao == "escrever" and p.janela == self.passos[i].janela}
-        novos = [n for n in nomes if n and n not in dela and n not in self.passos[i].calcula]
+        dela |= {"", *self.passos[i].calcula}
+        novos = [n for n in nomes if n not in dela and not n.endswith(SEM_NOME)]
         self.passos[i] = replace(self.passos[i], calcula=tuple(dict.fromkeys((*self.passos[i].calcula, *novos)))[:6])
 
     def _assentar(self, id_: str, clicado: str = "", saiu_do_campo: bool = False) -> None:

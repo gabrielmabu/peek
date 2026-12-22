@@ -129,6 +129,20 @@ def test_so_le_a_imagem_de_novo_quando_a_tela_muda(monkeypatch):
     assert leitor.onde(j, andou, "total 4") == Caixa(320, 76, 40, 10) and leitor.onde(j, andou, "Gravar") is None
 
 
+def test_leitura_que_falha_nao_apaga_os_nomes_que_ja_se_sabia(monkeypatch):
+    """Abriu uma caixinha na grade, e o leitor não deu conta: os nomes desenhados continuam no mesmo lugar."""
+    camera = Camera(monkeypatch)
+    leitor = Letras(None, camera.ler)
+    j = {"id": "w-1", "bounds": {"x": 100, "y": 50, "width": 800, "height": 600}}
+    lida = ler(arvore(mudo(230, 70)))
+    certo = leitor.da_janela(j, lida)
+    leitor.ler = lambda imagem: None
+    com_mais_um = ler(arvore(mudo(230, 70), mudo(230, 300, ref="@s:e2")))
+    assert leitor.da_janela(j, com_mais_um) == certo
+    assert leitor.da_janela(j, com_mais_um, de_novo=True) == []  # para clicar, só vale o que se vê agora
+    assert leitor.da_janela(j, replace(com_mais_um, dentro="Outra")) == []
+
+
 def test_sem_o_leitor_do_windows_segue_sem_nome(monkeypatch):
     monkeypatch.setattr(letras.sys, "platform", "linux")
     assert letras.reconhecer(object()) is None and letras.ler_imagem(object()) == []
@@ -138,6 +152,7 @@ def test_sem_o_leitor_do_windows_segue_sem_nome(monkeypatch):
 
 pytest.importorskip("numpy")
 from piko.assistente.ferramentas import DELPHI, Ferramentas  # noqa: E402
+from piko.teclado import GRADE  # noqa: E402
 
 
 class Antigo:
@@ -269,6 +284,21 @@ def test_reconhece_controle_feito_em_delphi():
     sim = ("TEdit", "TDBEdit", "TMaskEdit", "TcxCustomInnerTextEdit", "TDBLookupComboBox", "TMemo")
     assert all(DELPHI.match(c) for c in sim)
     assert not any(DELPHI.match(c) for c in ("Edit", "WindowsForms10.EDIT.app.0.1", "ThunderRT6TextBox", "TPanel"))
+    grades = ("TDBGrid", "TStringGrid", "TcxGridSite", "TwwDBGrid", "MSFlexGridWndClass", "fpSpread70")
+    assert all(GRADE.match(c) for c in grades)
+    assert not any(GRADE.match(c) for c in ("TDBGridInplaceEdit", "TInplaceEdit", "TPanel", "TEdit"))
+
+
+def test_a_classe_da_janela_diz_onde_fica_a_grade(antigo, monkeypatch):
+    erp, f, _, _ = antigo
+    filhas = [
+        (120, 60, 400, 80, "TDBEdit"),
+        (120, 200, 520, 380, "TDBGrid"),
+        (122, 224, 340, 240, "TDBGridInplaceEdit"),
+    ]
+    monkeypatch.setattr("piko.assistente.ferramentas.classes", lambda id_: filhas)
+    tela = f._ler("w-1")
+    assert tela.tabelas == (Caixa(120, 200, 400, 180),) and tela.numa_tabela(300, 230)
 
 
 def test_item_de_menu_fechado_abre_o_menu_antes():
