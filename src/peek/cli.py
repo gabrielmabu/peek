@@ -324,14 +324,19 @@ def cmd_assistente(_) -> int:
     return rodar()
 
 
-def cmd_conector(_) -> int:
+def cmd_conector(args) -> int:
+    if args.desligar:
+        from .assistente.config import desligar_do_claude
+
+        print("Pronto." if desligar_do_claude() else "O Peek não estava no aplicativo do Claude.")
+        return 0
     from .assistente.conector import rodar
 
     return rodar()
 
 
 def montar_argumentos() -> argparse.ArgumentParser:
-    raiz = argparse.ArgumentParser(prog="peek", description="Preenche telas do Windows a partir de um pedido.")
+    raiz = argparse.ArgumentParser(prog="peek", description="Assistente que vê a tela e usa os programas com você.")
     raiz.add_argument("--versao", action="version", version=__version__)
     comandos = raiz.add_subparsers(dest="comando")
 
@@ -340,6 +345,7 @@ def montar_argumentos() -> argparse.ArgumentParser:
     c.set_defaults(funcao=cmd_assistente)
 
     c = comandos.add_parser("conector", help="usado pelo aplicativo do Claude (servidor MCP)")
+    c.add_argument("--desligar", action="store_true", help="tira o Peek da configuração do aplicativo do Claude")
     c.set_defaults(funcao=cmd_conector)
 
     c = comandos.add_parser("diagnostico", help="confere a instalação e lista as janelas abertas")

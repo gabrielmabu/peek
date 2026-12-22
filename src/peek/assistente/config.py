@@ -89,6 +89,19 @@ def ligar_ao_claude(arquivo: Path | None = None) -> Path:
     return arquivo
 
 
+def desligar_do_claude(arquivo: Path | None = None) -> bool:
+    """Tira só o Peek da configuração do Claude Desktop. Usado na desinstalação."""
+    base = Path(os.environ.get("APPDATA") or Path.home() / ".config") / "Claude"
+    arquivo = arquivo or base / "claude_desktop_config.json"
+    try:
+        dados = json.loads(arquivo.read_text(encoding="utf-8-sig"))
+        del dados["mcpServers"]["peek"]
+    except (OSError, json.JSONDecodeError, KeyError, TypeError):
+        return False
+    arquivo.write_text(json.dumps(dados, ensure_ascii=False, indent=2), encoding="utf-8")
+    return True
+
+
 def abrir_com_o_windows(ligar: bool | None = None) -> bool:
     """Lê ou troca o início automático. Só existe no programa instalado."""
     if sys.platform != "win32" or not getattr(sys, "frozen", False):

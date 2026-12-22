@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import shutil
+import sys
 import tarfile
 import urllib.request
 from collections.abc import Callable
@@ -29,8 +31,11 @@ ARQUIVOS = {
 
 
 def pasta() -> Path:
-    destino = pasta_de_dados() / "modelos"
-    destino.mkdir(exist_ok=True)
+    base = pasta_de_dados()
+    if sys.platform == "win32" and not os.environ.get("PEEK_PASTA") and (local := os.environ.get("LOCALAPPDATA")):
+        base = Path(local) / "peek"  # em rede de empresa, o que fica em APPDATA viaja a cada login
+    destino = base / "modelos"
+    destino.mkdir(parents=True, exist_ok=True)
     return destino
 
 

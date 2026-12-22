@@ -51,3 +51,35 @@ jobs:
         run: |
           $env:PEEK_PASTA = "$env:RUNNER_TEMP\peek"; mkdir $env:PEEK_PASTA | Out-Null
           python tests/e2e/voz_windows.py
+  instalador:
+    runs-on: windows-latest
+    env: { PYTHONUTF8: "1", PYTHONUNBUFFERED: "1" }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.13" }
+      - run: pip install -e ".[assistente]" pyinstaller
+      - run: npm install agent-desktop@1.4.1 --prefix ferramenta
+      - shell: pwsh
+        run: |
+          $env:AGENT_DESKTOP = "$PWD\ferramenta\node_modules\agent-desktop\bin"
+          pyinstaller instalador/peek.spec --noconfirm --log-level ERROR
+          $env:VERSAO = python -c "import peek; print(peek.__version__)"
+          Copy-Item LICENSE, LICENCAS.md dist\Peek
+          iscc /Q instalador\peek.iss; if ($LASTEXITCODE) { exit 1 }
+          Get-Item Peek-instalador.exe | Format-List Length
+          "{0:N0} MB na pasta" -f ((Get-ChildItem dist\Peek -Recurse | Measure-Object Length -Sum).Sum / 1MB)
+          Get-ChildItem dist\Peek -Recurse -File | Sort-Object Length -Descending | Select-Object -First 14 Length, Name | Format-Table
+          Start-Process .\Peek-instalador.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/TASKS=mesa' -Wait
+          $casa = "$env:LOCALAPPDATA\Programs\Peek"
+          & "$casa\peek-terminal.exe" diagnostico; if ($LASTEXITCODE) { exit 1 }
+          Test-Path "$([Environment]::GetFolderPath('Desktop'))\Peek.lnk"
+          $env:FOTOS = "$env:RUNNER_TEMP\fotos"; mkdir $env:FOTOS | Out-Null
+          $app = Start-Process "$casa\Peek.exe" -PassThru; Start-Sleep 12
+          if ($app.HasExited) { Write-Error "O Peek fechou sozinho"; exit 1 }
+          $env:PEEK_AGENT_DESKTOP = "$env:AGENT_DESKTOP\agent-desktop-win32-x64.exe"
+          python -c "import os,pathlib; from PIL import Image; from peek.mao import Mao; p=os.environ['FOTOS']+'\\t.png'; Mao().foto_do_monitor(0,p); Image.open(p).convert('RGB').save(os.environ['FOTOS']+'\\primeira.jpg',quality=70); print([j['title'] for j in Mao().janelas()])"
+          Get-Content "$env:APPDATA\peek\peek.log" -ErrorAction SilentlyContinue
+          Start-Process "$casa\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait; Start-Sleep 3
+          "sobrou programa: $(Test-Path "$casa\Peek.exe"); ainda aberto: $(-not $app.HasExited)"
+          python -c "import base64,pathlib,os; [print(f'@@{p.name}@@{i:05d}@@{t[i:i+3000]}') for p in sorted(pathlib.Path(os.environ['FOTOS']).glob('*.jpg')) for t in [base64.b64encode(p.read_bytes()).decode()] for i in range(0,len(t),3000)]"

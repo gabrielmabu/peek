@@ -184,13 +184,15 @@ def test_conversa_com_outro_modelo_usa_as_mesmas_regras():
 
 
 def test_ligar_ao_claude_preserva_o_que_ja_existe(tmp_path):
-    from peek.assistente.config import ligar_ao_claude
+    from peek.assistente.config import desligar_do_claude, ligar_ao_claude
 
     arquivo = tmp_path / "claude_desktop_config.json"
     arquivo.write_text('{"tema": 1, "mcpServers": {"outro": {"command": "x"}}}', encoding="utf-8")
     ligar_ao_claude(arquivo)
     dados = json.loads(arquivo.read_text(encoding="utf-8"))
     assert dados["tema"] == 1 and set(dados["mcpServers"]) == {"outro", "peek"}
+    assert desligar_do_claude(arquivo) and not desligar_do_claude(arquivo)
+    assert json.loads(arquivo.read_text(encoding="utf-8")) == {"tema": 1, "mcpServers": {"outro": {"command": "x"}}}
     arquivo.write_text("{quebrado", encoding="utf-8")
     with pytest.raises(ValueError):
         ligar_ao_claude(arquivo)
