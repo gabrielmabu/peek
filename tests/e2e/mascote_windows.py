@@ -15,10 +15,10 @@ from claude_falso import servir  # noqa: E402
 from PySide6.QtCore import QPoint, QTimer  # noqa: E402
 from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
 
-from peek import teclado  # noqa: E402
-from peek.assistente.app import Assistente  # noqa: E402
-from peek.mao import Mao  # noqa: E402
-from peek.teclado import janela_da_frente  # noqa: E402
+from piqui import teclado  # noqa: E402
+from piqui.assistente.app import Assistente  # noqa: E402
+from piqui.mao import Mao  # noqa: E402
+from piqui.teclado import janela_da_frente  # noqa: E402
 
 FOTOS, SAIDA = Path(os.environ["FOTOS"]), Path(os.environ["SAIDA"])
 formulario = str(AQUI / "formulario_windows.ps1")

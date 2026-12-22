@@ -202,7 +202,7 @@ class Ferramentas(Mesa):
         except (TypeError, KeyError, ValueError, OSError) as erro:
             return json.dumps({"erro": f"não deu certo: {erro}"}, ensure_ascii=False), True
         except Exception as erro:  # um tropeço numa ferramenta não derruba o pedido inteiro
-            logging.getLogger("peek").exception("ferramenta %s", nome)
+            logging.getLogger("piqui").exception("ferramenta %s", nome)
             return json.dumps({"erro": f"não deu certo: {type(erro).__name__}"}, ensure_ascii=False), True
 
     # --- apoio ---
@@ -288,7 +288,7 @@ class Ferramentas(Mesa):
                 "minimizada": bool(j.get("minimized")),
             }
             for j in self.mao.janelas()
-            if j.get("title") and not j["title"].startswith("Peek")
+            if j.get("title") and not j["title"].startswith("Piqui")
         ]
         return {"janelas": janelas[:25], "perfis": self._perfis()}
 
@@ -526,7 +526,7 @@ class Ferramentas(Mesa):
         novas = [
             {"id": self._apelido(j["id"]), "titulo": j.get("title", "")}
             for j in abertas
-            if j["id"] not in ids and j.get("title") and not j["title"].startswith("Peek")
+            if j["id"] not in ids and j.get("title") and not j["title"].startswith("Piqui")
         ]
         if self._real(janela) not in {j["id"] for j in abertas}:
             return {"feito": True, "janela_fechou": True, "janelas_novas": novas}

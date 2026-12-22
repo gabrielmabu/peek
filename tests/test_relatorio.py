@@ -4,16 +4,16 @@ import openpyxl
 import pytest
 from test_assistente import MaoFalsa
 
-from peek.assistente.ferramentas import Ferramentas
-from peek.planilha import PlanilhaInvalida
-from peek.relatorio import criar
+from piqui.assistente.ferramentas import Ferramentas
+from piqui.planilha import PlanilhaInvalida
+from piqui.relatorio import criar
 
 
 @pytest.fixture(autouse=True)
 def pasta(tmp_path, monkeypatch):
-    monkeypatch.setenv("PEEK_PASTA", str(tmp_path))
-    monkeypatch.setenv("PEEK_RELATORIOS", str(tmp_path / "saida"))
-    monkeypatch.setattr("peek.assistente.ferramentas.abrir_arquivo", lambda _: True)
+    monkeypatch.setenv("PIQUI_PASTA", str(tmp_path))
+    monkeypatch.setenv("PIQUI_RELATORIOS", str(tmp_path / "saida"))
+    monkeypatch.setattr("piqui.assistente.ferramentas.abrir_arquivo", lambda _: True)
 
 
 def test_relatorio_por_cliente(tmp_path):

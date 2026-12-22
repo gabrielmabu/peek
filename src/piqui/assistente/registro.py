@@ -20,9 +20,9 @@ PRECOS = {
 
 
 def iniciar() -> logging.Logger:
-    registro = logging.getLogger("peek")
+    registro = logging.getLogger("piqui")
     if not registro.handlers:
-        saida = RotatingFileHandler(pasta_de_dados() / "peek.log", maxBytes=200_000, backupCount=1, encoding="utf-8")
+        saida = RotatingFileHandler(pasta_de_dados() / "piqui.log", maxBytes=200_000, backupCount=1, encoding="utf-8")
         saida.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s", "%d/%m %H:%M:%S"))
         registro.addHandler(saida)
         registro.setLevel(logging.INFO)
@@ -31,10 +31,10 @@ def iniciar() -> logging.Logger:
 
 def diagnostico(modelo: str, extra: dict) -> str:
     try:
-        fim = (pasta_de_dados() / "peek.log").read_text(encoding="utf-8").splitlines()[-25:]
+        fim = (pasta_de_dados() / "piqui.log").read_text(encoding="utf-8").splitlines()[-25:]
     except OSError:
         fim = []
-    linhas = [f"Peek {__version__}", platform.platform(), f"modelo: {modelo}"]
+    linhas = [f"Piqui {__version__}", platform.platform(), f"modelo: {modelo}"]
     linhas += [f"{k}: {v}" for k, v in extra.items()]
     return "\n".join([*linhas, "", *fim])
 

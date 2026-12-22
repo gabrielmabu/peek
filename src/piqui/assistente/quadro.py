@@ -50,7 +50,7 @@ class Lousa(QWidget):
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
-        self.setWindowTitle("Peek: desenho")
+        self.setWindowTitle("Piqui: desenho")
         self.tela = tela
         self.formas: list[dict] = []
         self.relogio = QTimer(self)
@@ -154,7 +154,7 @@ class Quadro(QObject):
     def __init__(self):
         super().__init__()
         # Sem composição (alguns Linux), a janela transparente vira um tapume preto.
-        self.disponivel = sys.platform != "linux" or bool(os.environ.get("PEEK_COMPOSITOR"))
+        self.disponivel = sys.platform != "linux" or bool(os.environ.get("PIQUI_COMPOSITOR"))
         self.lousas: dict[str, Lousa] = {}
         self._mostrar.connect(self._por)
         self._limpar.connect(lambda: [x.limpar() for x in self.lousas.values()])

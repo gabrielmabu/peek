@@ -9,8 +9,8 @@ from pathlib import Path
 
 AQUI = Path(__file__).parent
 sys.path.insert(0, str(AQUI.parent.parent / "src"))
-from peek.assistente.ferramentas import Ferramentas  # noqa: E402
-from peek.mao import Mao  # noqa: E402
+from piqui.assistente.ferramentas import Ferramentas  # noqa: E402
+from piqui.mao import Mao  # noqa: E402
 
 saida = Path(os.environ["SAIDA"])
 programa = subprocess.Popen(

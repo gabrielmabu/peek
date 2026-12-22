@@ -224,7 +224,7 @@ class Claude:
             try:
                 import anthropic
             except ImportError:
-                raise ErroCerebro('falta instalar: pip install "peek-assistente[claude]"') from None
+                raise ErroCerebro('falta instalar: pip install "piqui-assistente[claude]"') from None
             if not (os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN")):
                 raise ErroCerebro("falta a chave: defina ANTHROPIC_API_KEY")
             cliente = anthropic.Anthropic(timeout=30, max_retries=2)
@@ -292,7 +292,7 @@ class Compativel:
             },
         }
         pedido = urllib.request.Request(
-            self.url, json.dumps(corpo).encode(), {"content-type": "application/json", "user-agent": "peek"}
+            self.url, json.dumps(corpo).encode(), {"content-type": "application/json", "user-agent": "piqui"}
         )
         if self.chave:
             pedido.add_header("authorization", f"Bearer {self.chave}")
@@ -368,9 +368,9 @@ def ligar_colunas(cerebro, colunas: list[str], campos, perfil: Perfil) -> dict[s
 
 def escolher(tipo: str = "", modelo: str = "", url: str = ""):
     """Sem dizer nada: Claude se houver chave; senão, sem IA."""
-    tipo = tipo or os.environ.get("PEEK_CEREBRO", "")
-    modelo = modelo or os.environ.get("PEEK_MODELO", "")
-    url = url or os.environ.get("PEEK_URL", "")
+    tipo = tipo or os.environ.get("PIQUI_CEREBRO", "")
+    modelo = modelo or os.environ.get("PIQUI_MODELO", "")
+    url = url or os.environ.get("PIQUI_URL", "")
     if not tipo:
         tipo = "compativel" if url else "claude" if os.environ.get("ANTHROPIC_API_KEY") else "nenhum"
     if tipo == "nenhum":
@@ -378,5 +378,5 @@ def escolher(tipo: str = "", modelo: str = "", url: str = ""):
     if tipo == "claude":
         return Claude(modelo)
     if tipo == "compativel":
-        return Compativel(url or "http://localhost:11434/v1", modelo, os.environ.get("PEEK_CHAVE", ""))
+        return Compativel(url or "http://localhost:11434/v1", modelo, os.environ.get("PIQUI_CHAVE", ""))
     raise ErroCerebro(f"não conheço o cérebro “{tipo}”. Use claude, compativel ou nenhum")

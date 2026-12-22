@@ -19,7 +19,7 @@ QUADRO = 160  # 10 ms
 
 
 class Eco:
-    """Tira do microfone a voz do próprio Peek (WebRTC). Sem a biblioteca, avisa que não dá."""
+    """Tira do microfone a voz do próprio Piqui (WebRTC). Sem a biblioteca, avisa que não dá."""
 
     def __init__(self):
         try:

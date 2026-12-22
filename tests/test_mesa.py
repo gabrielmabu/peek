@@ -7,13 +7,13 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from arvores import arvore, campo, no, texto
 
-from peek.assistente import mesa, receitas
-from peek.assistente.agente import Agente
-from peek.assistente.atalho import DoisEsc
-from peek.assistente.ferramentas import ESQUEMAS, Ferramentas
-from peek.assistente.rapido import interpretar
-from peek.teclado import PessoaNoComando, Vez
-from peek.visao import Foto
+from piqui.assistente import mesa, receitas
+from piqui.assistente.agente import Agente
+from piqui.assistente.atalho import DoisEsc
+from piqui.assistente.ferramentas import ESQUEMAS, Ferramentas
+from piqui.assistente.rapido import interpretar
+from piqui.teclado import PessoaNoComando, Vez
+from piqui.visao import Foto
 
 BARRA = "Barra de endereço e de pesquisa"
 CAIXA = {"x": 100, "y": 50, "width": 800, "height": 600}
@@ -63,7 +63,7 @@ class MaoDeMesa:
 
 @pytest.fixture
 def bancada(tmp_path, monkeypatch):
-    monkeypatch.setenv("PEEK_PASTA", str(tmp_path))
+    monkeypatch.setenv("PIQUI_PASTA", str(tmp_path))
     monkeypatch.setattr(mesa.time, "sleep", lambda _: None)
 
     def montar(respostas=(), **mao):

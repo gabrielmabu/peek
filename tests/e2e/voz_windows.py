@@ -7,9 +7,9 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
-from peek.assistente import modelos  # noqa: E402
-from peek.assistente.atencao import Atencao  # noqa: E402
-from peek.assistente.som import Eco, Ouvido, Transcritor, Voz  # noqa: E402
+from piqui.assistente import modelos  # noqa: E402
+from piqui.assistente.atencao import Atencao  # noqa: E402
+from piqui.assistente.som import Eco, Ouvido, Transcritor, Voz  # noqa: E402
 
 t = time.perf_counter()
 modelos.baixar(lambda _: None)

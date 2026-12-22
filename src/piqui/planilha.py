@@ -77,7 +77,7 @@ def _ler_excel(arquivo: Path, aba: str) -> list[list]:
     try:
         import openpyxl
     except ImportError:
-        raise PlanilhaInvalida('falta instalar: pip install "peek-assistente[planilha]"') from None
+        raise PlanilhaInvalida('falta instalar: pip install "piqui-assistente[planilha]"') from None
     valores = openpyxl.load_workbook(arquivo, data_only=True)
     if aba and aba not in valores.sheetnames:
         raise PlanilhaInvalida(f"não há aba “{aba}”. As abas são: {', '.join(valores.sheetnames)}")

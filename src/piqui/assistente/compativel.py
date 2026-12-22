@@ -41,7 +41,7 @@ def pedir(url: str, chave: str, corpo: dict | None = None, prazo: float = 180) -
     if not endereco or (endereco[1] == "http" and endereco[2] not in ("localhost", "127.0.0.1")):
         raise RuntimeError("O endereço do modelo precisa ser https, ou http só neste computador.")
     dados = json.dumps(corpo).encode() if corpo is not None else None
-    pedido = urllib.request.Request(url, dados, {"content-type": "application/json", "user-agent": "peek"})
+    pedido = urllib.request.Request(url, dados, {"content-type": "application/json", "user-agent": "piqui"})
     if chave:
         pedido.add_header("authorization", f"Bearer {chave}")
     try:

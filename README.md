@@ -1,14 +1,14 @@
 <p align="center"><img src="docs/imagens/icone.png" width="120" alt=""></p>
-<h1 align="center">Peek</h1>
+<h1 align="center">Piqui</h1>
 <p align="center">Fale o que precisa. Ele usa o computador.<br>Assistente de voz aberto e em português para Windows.</p>
-<p align="center"><a href="https://github.com/gabrielmabu/peek/releases/latest"><b>Baixar para Windows</b></a> · <a href="https://gabrielmabu.github.io/peek/">Página do projeto</a></p>
+<p align="center"><a href="https://github.com/gabrielmabu/piqui/releases/latest"><b>Baixar para Windows</b></a> · <a href="https://gabrielmabu.github.io/piqui/">Página do projeto</a></p>
 
-![O Peek ouve um pedido, preenche a tela de vendas, mostra o cartão de autorização e salva](docs/imagens/demo.gif)
+![O Piqui ouve um pedido, preenche a tela de vendas, mostra o cartão de autorização e salva](docs/imagens/demo.gif)
 
 *Gravado num Windows de verdade. O pedido falado e as respostas da IA foram simulados; a leitura da tela, o
 preenchimento e os cliques são reais.*
 
-O Peek é um mascote que mora na sua tela. Você fala, e ele abre, lê, preenche, clica e escreve nos programas que já
+O Piqui é um mascote que mora na sua tela. Você fala, e ele abre, lê, preenche, clica e escreve nos programas que já
 estão no computador. Antes de salvar, enviar, comprar ou apagar, ele mostra um cartão e espera o seu sim.
 
 > **Versão experimental (0.3).** Comece por um ambiente de teste do seu sistema, com dados que possam ser corrigidos.
@@ -17,7 +17,7 @@ estão no computador. Antes de salvar, enviar, comprar ou apagar, ele mostra um 
 
 | Onde | Exemplo |
 | --- | --- |
-| Sistema da empresa, instalado ou no navegador | "Peek, lança 50 galões pro Mercado São João, entrega amanhã" |
+| Sistema da empresa, instalado ou no navegador | "Piqui, lança 50 galões pro Mercado São João, entrega amanhã" |
 | Grade de itens do pedido | "Digita esses três produtos na tabela" |
 | Excel aberto | "Soma a coluna C e faz um gráfico por mês" |
 | Relatório a partir de uma planilha | "Faz um relatório de vendas por vendedor, com gráfico" |
@@ -30,12 +30,12 @@ Ele também guarda preferências ("lembra que o Mercado Bom é o cliente 1050") 
 
 ## Instalar
 
-1. Baixe o **Peek-instalador.exe** em [Releases](https://github.com/gabrielmabu/peek/releases/latest) e abra.
+1. Baixe o **Piqui-instalador.exe** em [Releases](https://github.com/gabrielmabu/piqui/releases/latest) e abra.
    O programa ainda não é assinado, então o Windows avisa: **Mais informações > Executar assim mesmo**. Não pede senha
    de administrador.
 2. Escolha a IA e cole a sua chave na janela que abre. Ela fica no cofre do Windows.
 3. Toque no mascote para ligar o microfone. Na primeira vez ele baixa a voz: cerca de 620 MB.
-4. Diga **"Peek"** e o pedido. Para escrever, aperte **Ctrl+Alt+P**.
+4. Diga **"Piqui"** e o pedido. Para escrever, aperte **Ctrl+Alt+P**.
 
 Precisa de Windows 10 ou 11 de 64 bits. Com a voz ligada, ele usa cerca de 1,3 GB de memória e 820 MB de disco.
 
@@ -45,10 +45,10 @@ Precisa de Windows 10 ou 11 de 64 bits. Com a voz ligada, ele usa cerca de 1,3 G
 | --- | --- | --- |
 | Claude, com chave da API | por uso | padrão; [platform.claude.com](https://platform.claude.com) |
 | Gemini, com chave da API | grátis com limite, ou por uso | no grátis, o Google pode usar e ler os dados |
-| Aplicativo do Claude | incluído no seu plano | o pedido é feito no aplicativo, e o Peek executa |
+| Aplicativo do Claude | incluído no seu plano | o pedido é feito no aplicativo, e o Piqui executa |
 | Modelo no próprio computador (Ollama) | grátis | precisa de um computador potente e de um modelo que use ferramentas |
 
-O Peek não entra com o login do Claude por conta própria: a Anthropic não permite isso em programas de terceiros.
+O Piqui não entra com o login do Claude por conta própria: a Anthropic não permite isso em programas de terceiros.
 
 ## Quem manda é você
 
@@ -67,56 +67,56 @@ O Peek não entra com o login do Claude por conta própria: a Anthropic não per
 | Fica aqui | Vai para a IA que você escolheu |
 | --- | --- |
 | O som do microfone, que vira texto no próprio computador e não é gravado | O texto do pedido |
-| O que for dito sem chamar o Peek pelo nome | O texto das janelas que ele ler para atender, e os títulos das abertas |
+| O que for dito sem chamar o Piqui pelo nome | O texto das janelas que ele ler para atender, e os títulos das abertas |
 | A chave, no cofre do Windows | Uma imagem da janela, só se você autorizar |
 
 Numa empresa, combine antes com a TI e avise quem trabalha perto do microfone.
 
 ## Como funciona
 
-A maior parte do trabalho não usa imagem. O Peek lê os botões e campos pela acessibilidade do Windows, a mesma usada
+A maior parte do trabalho não usa imagem. O Piqui lê os botões e campos pela acessibilidade do Windows, a mesma usada
 por leitores de tela, com o [agent-desktop](https://github.com/vercel-labs/agent-desktop). A IA escolhe o que fazer
 entre 30 ferramentas, e o código confere data, número, CPF e CNPJ, escreve e relê cada campo. Quando a tela é só
 desenho, ele pede uma imagem dela.
 
 ```
-src/peek/                 leitura da tela, preenchimento, Excel, planilhas
-src/peek/assistente/      mascote, voz, conversa com a IA, permissões
+src/piqui/                 leitura da tela, preenchimento, Excel, planilhas
+src/piqui/assistente/      mascote, voz, conversa com a IA, permissões
 tests/e2e/                testes com programas de verdade, no Windows e no Linux
 ```
 
-### Peek e Skydive
+### Piqui e Skydive
 
-O [Skydive](https://openai.com), da OpenAI, acompanha a tela como vídeo ao vivo e conversa quase sem intervalo. O Peek
+O [Skydive](https://openai.com), da OpenAI, acompanha a tela como vídeo ao vivo e conversa quase sem intervalo. O Piqui
 não chega a isso. Em troca, o código é aberto, a voz é processada no seu computador, você escolhe a IA e dá para
 adaptar aos programas da sua empresa.
 
 ## Lançar uma planilha inteira
 
 Com um perfil do programa, a IA nem é usada. O código lança linha por linha, confere e guarda um diário, para não
-repetir pedido se a luz cair no meio. No terminal, com o `peek-terminal.exe` da pasta do programa:
+repetir pedido se a luz cair no meio. No terminal, com o `piqui-terminal.exe` da pasta do programa:
 
 ```
-peek-terminal diagnostico
-peek-terminal novo pedidos --janela "Pedido de Venda"
-peek-terminal planilha pedidos pedidos.xlsx
+piqui-terminal diagnostico
+piqui-terminal novo pedidos --janela "Pedido de Venda"
+piqui-terminal planilha pedidos pedidos.xlsx
 ```
 
-- **Campos sem nome:** `peek-terminal mapear pedidos` numera os campos numa foto, e você dá nome a eles uma vez.
+- **Campos sem nome:** `piqui-terminal mapear pedidos` numera os campos numa foto, e você dá nome a eles uma vez.
 - **Só calcula ao sair do campo:** troque `modo = "direto"` por `modo = "teclado"` no perfil.
 
 ## O que já foi testado
 
-A cada mudança, o GitHub roda o Peek num Windows de verdade: formulário e grade de Windows Forms, Bloco de Notas,
+A cada mudança, o GitHub roda o Piqui num Windows de verdade: formulário e grade de Windows Forms, Bloco de Notas,
 Chrome e Edge com uma página que imita ERP, conversa e planilha, janela de confirmação, tela em 150% e instalador.
 
 Ainda não foi testado com contas reais de WhatsApp, Instagram, Gmail e Outlook, com o Excel de verdade nem com ERPs do
-mercado. Se você testar, [conte como foi](https://github.com/gabrielmabu/peek/issues).
+mercado. Se você testar, [conte como foi](https://github.com/gabrielmabu/piqui/issues).
 
 ## Limites de hoje
 
 - Programa que desenha a própria tela ou roda por acesso remoto só funciona por imagem, que é mais lento.
-- Se o sistema roda como administrador, o Peek precisa rodar também.
+- Se o sistema roda como administrador, o Piqui precisa rodar também.
 - A voz às vezes troca uma palavra. Confira nomes e números no cartão.
 - Só há versão para Windows. No Linux, ele serve para desenvolver.
 
@@ -127,7 +127,7 @@ Precisa de Python 3.11 ou mais novo e de Node.js.
 ```
 npm install -g agent-desktop@1.4.1
 pip install -e ".[assistente,dev]"
-peek
+piqui
 pytest
 ```
 

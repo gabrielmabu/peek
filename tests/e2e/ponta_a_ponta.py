@@ -52,13 +52,13 @@ def roteiro(n, corpo):
     return [{"type": "text", "text": "Pronto, pedido salvo."}]
 
 
-os.environ["PEEK_COMPOSITOR"] = "1"
+os.environ["PIQUI_COMPOSITOR"] = "1"
 import anthropic  # noqa: E402
 from PySide6.QtCore import QTimer  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from peek.assistente.app import Assistente  # noqa: E402
-from peek.assistente.som import Ouvido, Transcritor, Voz  # noqa: E402
+from piqui.assistente.app import Assistente  # noqa: E402
+from piqui.assistente.som import Ouvido, Transcritor, Voz  # noqa: E402
 
 form = subprocess.Popen(["/usr/bin/python3.12", str(AQUI / "formulario_gtk.py"), str(SAIDA), "--sem-rotulo"])
 time.sleep(2)

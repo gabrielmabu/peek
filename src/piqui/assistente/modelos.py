@@ -34,8 +34,8 @@ ARQUIVOS = {
 
 def pasta() -> Path:
     base = pasta_de_dados()
-    if sys.platform == "win32" and not os.environ.get("PEEK_PASTA") and (local := os.environ.get("LOCALAPPDATA")):
-        base = Path(local) / "peek"  # em rede de empresa, o que fica em APPDATA viaja a cada login
+    if sys.platform == "win32" and not os.environ.get("PIQUI_PASTA") and (local := os.environ.get("LOCALAPPDATA")):
+        base = Path(local) / "piqui"  # em rede de empresa, o que fica em APPDATA viaja a cada login
     destino = base / "modelos"
     destino.mkdir(parents=True, exist_ok=True)
     return destino

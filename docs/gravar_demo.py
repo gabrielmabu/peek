@@ -21,9 +21,9 @@ from claude_falso import servir  # noqa: E402
 from PySide6.QtCore import QPoint, Qt, QTimer  # noqa: E402
 from PySide6.QtWidgets import QApplication, QPushButton, QWidget  # noqa: E402
 
-from peek.assistente.app import Assistente  # noqa: E402
-from peek.mao import Mao  # noqa: E402
-from peek.teclado import mouse_em  # noqa: E402
+from piqui.assistente.app import Assistente  # noqa: E402
+from piqui.mao import Mao  # noqa: E402
+from piqui.teclado import mouse_em  # noqa: E402
 
 destino = Path(sys.argv[1])
 destino.mkdir(parents=True, exist_ok=True)
@@ -48,7 +48,7 @@ app.setQuitOnLastWindowClosed(False)
 tela = app.primaryScreen()
 dpr = tela.devicePixelRatio()
 fundo = QWidget()  # um fundo liso no lugar da área de trabalho da máquina de teste
-fundo.setWindowTitle("Peek: fundo")
+fundo.setWindowTitle("Piqui: fundo")
 fundo.setStyleSheet("background: #CFC6FF")
 fundo.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnBottomHint)
 fundo.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
@@ -97,7 +97,7 @@ def quadro():
     quadros.append({"t": round(time.perf_counter() - inicio, 3), "mouse": mouse_em()})
 
 
-FALA = "Peek, lança cinquenta galões pro Mercado São João, entrega amanhã".split()
+FALA = "Piqui, lança cinquenta galões pro Mercado São João, entrega amanhã".split()
 
 
 def falar(i=1):

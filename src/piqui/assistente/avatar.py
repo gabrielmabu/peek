@@ -118,7 +118,7 @@ def desenhar(p: QPainter, estado: str, t: float, nivel: float, olhar=(0.0, 0.0))
 
 
 def nao_roubar_foco(janela: QWidget) -> None:
-    """No Windows, garante que clicar no Peek não tire o cursor do programa em uso."""
+    """No Windows, garante que clicar no Piqui não tire o cursor do programa em uso."""
     if sys.platform != "win32":
         return
     u = ctypes.windll.user32
@@ -132,7 +132,7 @@ def nao_roubar_foco(janela: QWidget) -> None:
 
 
 def atravessar(janela: QWidget, sim: bool) -> None:
-    """Liga ou desliga a passagem do mouse pela janela, para o Peek não clicar nele mesmo."""
+    """Liga ou desliga a passagem do mouse pela janela, para o Piqui não clicar nele mesmo."""
     if not janela.isVisible():
         return
     if sys.platform == "win32":
@@ -176,7 +176,7 @@ class Avatar(QWidget):
     def __init__(self):
         super().__init__()
         _flutuar(self)
-        self.setWindowTitle("Peek")
+        self.setWindowTitle("Piqui")
         self.setFixedSize(LADO, LADO + 16)
         self.setCursor(Qt.CursorShape.OpenHandCursor)
         self.setToolTip("Toque para ligar ou desligar o microfone. Botão direito abre o menu.")
@@ -300,7 +300,7 @@ class Balao(QWidget):
     def __init__(self):
         super().__init__()
         _flutuar(self)
-        self.setWindowTitle("Peek: balão")
+        self.setWindowTitle("Piqui: balão")
         self.setFixedWidth(340)
         self.setStyleSheet(ESTILO)
         fora = QVBoxLayout(self)
@@ -424,7 +424,7 @@ class Escrever(QWidget):
     def __init__(self):
         super().__init__()
         _flutuar(self, com_foco=True)
-        self.setWindowTitle("Peek: escrever")
+        self.setWindowTitle("Piqui: escrever")
         self.setStyleSheet(ESTILO)
         self.setFixedSize(340, 60)
         fora = QVBoxLayout(self)

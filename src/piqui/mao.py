@@ -18,7 +18,7 @@ from pathlib import Path
 VERSAO_MINIMA = (1, 4, 0)
 
 # Nenhuma chave de IA passa para o programa que mexe na tela.
-_SEGREDOS = ("ANTHROPIC", "OPENAI", "PEEK_CHAVE", "OPENROUTER", "GEMINI", "GOOGLE_API")
+_SEGREDOS = ("ANTHROPIC", "OPENAI", "PIQUI_CHAVE", "OPENROUTER", "GEMINI", "GOOGLE_API")
 
 
 class ErroMao(Exception):
@@ -50,11 +50,11 @@ def achar_programa() -> str:
     interpretaria o que estivesse nos valores digitados. Por isso procuramos
     o .exe de dentro do pacote.
     """
-    escolhido = os.environ.get("PEEK_AGENT_DESKTOP")
+    escolhido = os.environ.get("PIQUI_AGENT_DESKTOP")
     if escolhido:
         if Path(escolhido).is_file():
             return escolhido
-        raise ErroMao("SEM_AGENT_DESKTOP", f"PEEK_AGENT_DESKTOP aponta para {escolhido}, que não existe")
+        raise ErroMao("SEM_AGENT_DESKTOP", f"PIQUI_AGENT_DESKTOP aponta para {escolhido}, que não existe")
 
     if pacote := getattr(sys, "_MEIPASS", None):  # versão instalada: o programa vem junto
         junto = Path(pacote) / _nome_nativo()

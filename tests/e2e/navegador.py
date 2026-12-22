@@ -15,8 +15,8 @@ from pathlib import Path
 
 AQUI = Path(__file__).parent
 sys.path.insert(0, str(AQUI.parent.parent / "src"))
-from peek.assistente.ferramentas import Ferramentas  # noqa: E402
-from peek.mao import Mao  # noqa: E402
+from piqui.assistente.ferramentas import Ferramentas  # noqa: E402
+from piqui.mao import Mao  # noqa: E402
 
 recebidos, cartoes = [], []
 
@@ -99,15 +99,15 @@ def esperar(condicao, segundos=8):
 def achar_janela():
     for _ in range(60):
         for j in json.loads(f.usar("listar_janelas", {})[0])["janelas"]:
-            if "Peek Teste Web" in j["titulo"]:
+            if "Piqui Teste Web" in j["titulo"]:
                 return j["id"]
         time.sleep(1)
 
 
-# A janela do teste começa com "Peek", que as Ferramentas escondem por ser do próprio programa.
+# A janela do teste começa com "Piqui", que as Ferramentas escondem por ser do próprio programa.
 Ferramentas_listar = f.mao.janelas
 f.mao.janelas = lambda: [
-    {**j, "title": j["title"].replace("Peek Teste", "Site: Peek Teste")} if j.get("title") else j
+    {**j, "title": j["title"].replace("Piqui Teste", "Site: Piqui Teste")} if j.get("title") else j
     for j in Ferramentas_listar()
 ]
 try:

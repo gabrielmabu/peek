@@ -38,7 +38,7 @@ class Foto:
 def fotografar(mao: Mao, janela: dict | None) -> Foto:
     from PIL import Image
 
-    punho, caminho = tempfile.mkstemp(suffix=".png", prefix="peek-")
+    punho, caminho = tempfile.mkstemp(suffix=".png", prefix="piqui-")
     os.close(punho)
     arquivo = Path(caminho)
     arquivo.unlink()  # o agent-desktop só grava em arquivo novo

@@ -48,7 +48,7 @@ def _linha(texto: str, nome: str = "") -> QLabel:
 class Janela(QDialog):
     """Fica por cima: o mascote não tem foco, e uma janela comum poderia abrir atrás das outras."""
 
-    def __init__(self, titulo: str = "Peek"):
+    def __init__(self, titulo: str = "Piqui"):
         super().__init__()
         self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint)
         self.setWindowTitle(titulo)
@@ -102,7 +102,7 @@ def pedir_texto(texto: str, inicial: str = "", segredo: bool = False) -> str:
 
 
 class BoasVindas(Janela):
-    """Primeira abertura: escolher como o Peek vai pensar."""
+    """Primeira abertura: escolher como o Piqui vai pensar."""
 
     def __init__(self):
         super().__init__()
@@ -116,7 +116,7 @@ class BoasVindas(Janela):
         topo.addWidget(Retrato(84))
         textos = QVBoxLayout()
         textos.addStretch()
-        textos.addWidget(_linha("Oi, eu sou o Peek!", "grande"))
+        textos.addWidget(_linha("Oi, eu sou o Piqui!", "grande"))
         textos.addWidget(_linha("Eu ouço, vejo a tela e uso os programas com você.", "fraco"))
         textos.addStretch()
         topo.addLayout(textos, 1)
@@ -138,7 +138,7 @@ class Ajustes(Janela):
     """Instruções da pessoa e o que ele anotou."""
 
     def __init__(self, instrucoes: str, notas: list[str]):
-        super().__init__("Peek: o que eu sei de você")
+        super().__init__("Piqui: o que eu sei de você")
         self.setMinimumSize(520, 480)
         fora = QVBoxLayout(self)
         fora.setContentsMargins(24, 20, 24, 20)

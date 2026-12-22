@@ -1,4 +1,4 @@
-"""Perfil: o que o Peek precisa saber sobre um programa, num arquivo TOML."""
+"""Perfil: o que o Piqui precisa saber sobre um programa, num arquivo TOML."""
 
 from __future__ import annotations
 
@@ -61,12 +61,12 @@ class Perfil:
 
 
 def pasta_de_dados() -> Path:
-    if escolhida := os.environ.get("PEEK_PASTA"):
+    if escolhida := os.environ.get("PIQUI_PASTA"):
         pasta = Path(escolhida)
     elif sys.platform == "win32":
-        pasta = Path(os.environ.get("APPDATA", Path.home())) / "peek"
+        pasta = Path(os.environ.get("APPDATA", Path.home())) / "piqui"
     else:
-        pasta = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "peek"
+        pasta = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "piqui"
     pasta.mkdir(parents=True, exist_ok=True)
     return pasta
 
@@ -165,7 +165,7 @@ def carregar(nome: str) -> Perfil:
         conteudo = arquivo.read_text(encoding="utf-8-sig")
     except FileNotFoundError:
         raise PerfilInvalido(
-            f'não existe o perfil {arquivo}. Crie com: peek novo {arquivo.stem} --janela "título da janela"'
+            f'não existe o perfil {arquivo}. Crie com: piqui novo {arquivo.stem} --janela "título da janela"'
         ) from None
     return interpretar(conteudo, arquivo.stem)
 
@@ -220,7 +220,7 @@ def modelo(janela: str, programa: str, rotulos: list[str], botoes: list[str]) ->
     """Um perfil inicial, já com os campos que estão na tela, para a pessoa ajustar."""
     salvar = next((b for b in botoes if normalizar(b) in ("salvar", "gravar", "confirmar", "ok")), "")
     linhas = [
-        "# Perfil do Peek. Tudo que começa com # é explicação e não faz nada.",
+        "# Perfil do Piqui. Tudo que começa com # é explicação e não faz nada.",
         "",
         "[abrir]",
         f"janela = {_aspas(janela)}  # um pedaço do título da janela que tem os campos",

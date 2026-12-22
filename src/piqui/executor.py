@@ -59,7 +59,7 @@ def ler_janela(mao: Mao, janela_id: str, perfil: Perfil | None = None) -> Tela:
     mapa = ler_mapa(perfil) if perfil else None
     if mapa:
         if mapa["assinatura"] != tela.assinatura:
-            raise NaoDeu(f"a tela mudou desde o mapa. Refaça com: peek mapear {perfil.nome}")
+            raise NaoDeu(f"a tela mudou desde o mapa. Refaça com: piqui mapear {perfil.nome}")
         tela = ler(dados, mapa["rotulos"])
     return tela
 
@@ -71,7 +71,7 @@ def pronta(tela: Tela) -> Tela:
     if not tela.completa:
         raise NaoDeu("não consegui ler a tela inteira. Espere ela terminar de carregar e tente de novo")
     if not tela.campos:
-        raise NaoDeu("não achei nenhum campo nessa janela. Rode “peek diagnostico” para ver as opções")
+        raise NaoDeu("não achei nenhum campo nessa janela. Rode “piqui diagnostico” para ver as opções")
     return tela
 
 
@@ -204,7 +204,7 @@ def _explicar(erro: ErroMao) -> str:
         "AMBIGUOUS_TARGET": "há outro campo idêntico e não dá para saber qual é",
         "STALE_REF": "o campo sumiu ou mudou antes de eu escrever",
         "POLICY_DENIED": 'o programa só aceita teclado. Use modo = "teclado" no perfil',
-        "PERM_DENIED": "o programa roda como administrador. Rode o Peek como administrador também",
+        "PERM_DENIED": "o programa roda como administrador. Rode o Piqui como administrador também",
         "ACTION_FAILED": "o programa recusou ou trocou o valor",
     }.get(erro.codigo, str(erro))
 

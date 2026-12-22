@@ -4,7 +4,7 @@ import datetime as dt
 
 import pytest
 
-from peek.excel_vivo import Excel, ExcelIndisponivel, _para_excel
+from piqui.excel_vivo import Excel, ExcelIndisponivel, _para_excel
 
 
 class Faixa:
@@ -94,7 +94,7 @@ class com_error(Exception):  # mesmo nome do erro do pywin32
 
 
 def test_excel_ocupado_espera_e_depois_explica(monkeypatch):
-    from peek import excel_vivo
+    from piqui import excel_vivo
 
     monkeypatch.setattr(excel_vivo.time, "sleep", lambda _: None)
     app, vezes = Falso(), []

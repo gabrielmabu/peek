@@ -1,4 +1,4 @@
-"""Um atalho chama o Peek de qualquer programa. Esc duas vezes manda parar."""
+"""Um atalho chama o Piqui de qualquer programa. Esc duas vezes manda parar."""
 
 from __future__ import annotations
 

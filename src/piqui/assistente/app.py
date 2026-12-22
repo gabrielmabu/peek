@@ -183,7 +183,7 @@ class Assistente(QObject):
             return
         if QSystemTrayIcon.isSystemTrayAvailable():
             self.bandeja = QSystemTrayIcon(icone(), self)
-            self.bandeja.setToolTip("Peek")
+            self.bandeja.setToolTip("Piqui")
             self.bandeja.activated.connect(lambda _: self.abrir_menu(self.avatar.pos()))
             self.bandeja.show()
         self.atalho = escutar_atalho(self.chamado.emit)
@@ -305,7 +305,7 @@ class Assistente(QObject):
             self.balao.mostrar("", "Tudo certo com a chave. Toque em mim para eu ouvir.", 8)
 
     def ligar_ao_claude(self) -> bool:
-        texto = "Acrescentar o Peek ao aplicativo do Claude?\n\nDepois, feche o Claude por completo e abra."
+        texto = "Acrescentar o Piqui ao aplicativo do Claude?\n\nDepois, feche o Claude por completo e abra."
         if not sim_ou_nao(texto, "Acrescentar"):
             return False
         try:
@@ -465,7 +465,7 @@ class Assistente(QObject):
             self.balao.mostrar("", f"Não consegui ligar a escuta: {erro}", 12)
             return
         self._descansar()
-        dica = "Diga “Peek” e o pedido." if self.config.chamar_pelo_nome else "Pode falar."
+        dica = "Diga “Piqui” e o pedido." if self.config.chamar_pelo_nome else "Pode falar."
         self.balao.mostrar("", f"Estou ouvindo. {dica}", 6)
 
     def _nivel(self, nivel: float, estado: str) -> None:
@@ -731,7 +731,7 @@ class Assistente(QObject):
         ponto = lambda fx, fy: (g.x() + g.width() * dpr * fx, g.y() + g.height() * dpr * fy)  # noqa: E731
         meio, canto = ponto(0.5, 0.42), ponto(0.72, 0.62)
         cenas = (
-            (0, "Oi! Eu sou o Peek. Fale comigo ou escreva, e eu uso os programas com você.", None),
+            (0, "Oi! Eu sou o Piqui. Fale comigo ou escreva, e eu uso os programas com você.", None),
             (
                 5200,
                 "Eu mostro onde fica cada coisa.",
@@ -892,12 +892,12 @@ def icone() -> QIcon:
 
 def rodar() -> int:
     app = QApplication.instance() or QApplication(sys.argv[:1])
-    app.setApplicationName("Peek")
+    app.setApplicationName("Piqui")
     app.setQuitOnLastWindowClosed(False)
     app.setWindowIcon(icone())
     trava = QLockFile(str(pasta_de_dados() / "aberto.lock"))
     if not trava.tryLock(200):
-        aviso("O Peek já está aberto. Procure o mascote na tela ou o ícone perto do relógio.")
+        aviso("O Piqui já está aberto. Procure o mascote na tela ou o ícone perto do relógio.")
         return 0
     assistente = Assistente()
     assistente.mostrar()

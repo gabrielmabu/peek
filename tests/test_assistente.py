@@ -3,9 +3,9 @@ import json
 import pytest
 from arvores import arvore, campo, no, texto
 
-from peek.assistente.agente import separar_frases
-from peek.assistente.atencao import Atencao, resposta, tirar_nome
-from peek.assistente.ferramentas import ESQUEMAS, Ferramentas
+from piqui.assistente.agente import separar_frases
+from piqui.assistente.atencao import Atencao, resposta, tirar_nome
+from piqui.assistente.ferramentas import ESQUEMAS, Ferramentas
 
 
 class MaoFalsa:
@@ -34,7 +34,7 @@ class MaoFalsa:
 
 @pytest.fixture(autouse=True)
 def pasta(tmp_path, monkeypatch):
-    monkeypatch.setenv("PEEK_PASTA", str(tmp_path))
+    monkeypatch.setenv("PIQUI_PASTA", str(tmp_path))
 
 
 def preparar(resposta_da_pessoa=False):
@@ -159,7 +159,7 @@ def test_conversa_com_outro_modelo_usa_as_mesmas_regras():
     import threading
     from http.server import BaseHTTPRequestHandler, HTTPServer
 
-    from peek.assistente.compativel import AgenteCompativel
+    from piqui.assistente.compativel import AgenteCompativel
 
     mao, f, pedidos = preparar(resposta_da_pessoa=False)
     chamada = {
@@ -197,13 +197,13 @@ def test_conversa_com_outro_modelo_usa_as_mesmas_regras():
 
 
 def test_ligar_ao_claude_preserva_o_que_ja_existe(tmp_path):
-    from peek.assistente.config import desligar_do_claude, ligar_ao_claude
+    from piqui.assistente.config import desligar_do_claude, ligar_ao_claude
 
     arquivo = tmp_path / "claude_desktop_config.json"
     arquivo.write_text('{"tema": 1, "mcpServers": {"outro": {"command": "x"}}}', encoding="utf-8")
     ligar_ao_claude(arquivo)
     dados = json.loads(arquivo.read_text(encoding="utf-8"))
-    assert dados["tema"] == 1 and set(dados["mcpServers"]) == {"outro", "peek"}
+    assert dados["tema"] == 1 and set(dados["mcpServers"]) == {"outro", "piqui"}
     assert desligar_do_claude(arquivo) and not desligar_do_claude(arquivo)
     assert json.loads(arquivo.read_text(encoding="utf-8")) == {"tema": 1, "mcpServers": {"outro": {"command": "x"}}}
     arquivo.write_text("{quebrado", encoding="utf-8")
@@ -216,7 +216,7 @@ def test_download_da_voz_continua_de_onde_parou(tmp_path):
     import threading
     from http.server import BaseHTTPRequestHandler, HTTPServer
 
-    from peek.assistente import modelos
+    from piqui.assistente import modelos
 
     conteudo, pedidos = bytes(range(256)) * 9000, []
 

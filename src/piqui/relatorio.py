@@ -89,14 +89,14 @@ def resumir(
 
 
 def pasta_de_relatorios() -> Path:
-    if escolhida := os.environ.get("PEEK_RELATORIOS"):
+    if escolhida := os.environ.get("PIQUI_RELATORIOS"):
         pasta = Path(escolhida)
     else:
         casa = Path.home()
         nuvem = os.environ.get("OneDriveCommercial") or os.environ.get("OneDrive")
         candidatas = [Path(nuvem) / n for n in ("Documentos", "Documents")] if nuvem else []
         candidatas += [casa / "Documents", casa / "Documentos"]
-        pasta = next((c for c in candidatas if c.is_dir()), casa) / "Peek"
+        pasta = next((c for c in candidatas if c.is_dir()), casa) / "Piqui"
     pasta.mkdir(parents=True, exist_ok=True)
     return pasta
 
@@ -127,7 +127,7 @@ def criar(
         from openpyxl.styles import Font, PatternFill
         from openpyxl.utils import get_column_letter
     except ImportError:
-        raise PlanilhaInvalida('falta instalar: pip install "peek-assistente[planilha]"') from None
+        raise PlanilhaInvalida('falta instalar: pip install "piqui-assistente[planilha]"') from None
     if not colunas or not linhas:
         raise PlanilhaInvalida("a planilha precisa de títulos e de ao menos uma linha")
     if len(linhas) > MAX_LINHAS or any(len(x) != len(colunas) for x in linhas):

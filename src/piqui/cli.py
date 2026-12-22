@@ -90,9 +90,9 @@ def pedir_confianca(perfil: Perfil) -> None:
 def _cofre() -> str:
     import keyring
 
-    keyring.set_password("peek-teste", "teste", "abc")
-    lido = keyring.get_password("peek-teste", "teste")
-    keyring.delete_password("peek-teste", "teste")
+    keyring.set_password("piqui-teste", "teste", "abc")
+    lido = keyring.get_password("piqui-teste", "teste")
+    keyring.delete_password("piqui-teste", "teste")
     if lido != "abc":
         raise OSError("o cofre não devolveu o que foi guardado")
     return type(keyring.get_keyring()).__name__
@@ -135,7 +135,7 @@ PARTES = {"Cofre de chaves": _cofre, "Voz": _voz, "Eco": _eco, "Excel": _planilh
 
 
 def cmd_diagnostico(_) -> int:
-    print(f"Peek {__version__}, Python {sys.version.split()[0]}, {sys.platform}")
+    print(f"Piqui {__version__}, Python {sys.version.split()[0]}, {sys.platform}")
     mao = Mao()
     versao = mao.versao()
     texto = ".".join(map(str, versao))
@@ -189,7 +189,7 @@ def cmd_campos(args) -> int:
     print(f"{tela.titulo}: {len(tela.campos)} campos, lidos em {_segundos(inicio)}")
     mostrar_campos(tela)
     if tela.sem_nome:
-        print("Há campos sem nome. Crie o perfil e rode “peek mapear” para dar nome a eles.")
+        print("Há campos sem nome. Crie o perfil e rode “piqui mapear” para dar nome a eles.")
     return 0
 
 
@@ -212,7 +212,7 @@ def cmd_novo(args) -> int:
     arquivo.write_text(texto, encoding="utf-8")
     print(f"Perfil criado em {arquivo}")
     mostrar_campos(tela)
-    proximo = f"peek mapear {args.perfil}" if tela.sem_nome else f'peek fazer {args.perfil} "seu pedido"'
+    proximo = f"piqui mapear {args.perfil}" if tela.sem_nome else f'piqui fazer {args.perfil} "seu pedido"'
     print(f"Próximo passo: {proximo}")
     return 0
 
@@ -283,7 +283,7 @@ def cmd_fazer(args) -> int:
     mao = Mao()
     tela = pronta(ler_janela(mao, abrir(mao, perfil, perguntar), perfil))
     if not disponiveis(tela.campos):
-        raise NaoDeu(f"nenhum campo tem nome. Rode antes: peek mapear {perfil.nome}")
+        raise NaoDeu(f"nenhum campo tem nome. Rode antes: piqui mapear {perfil.nome}")
 
     hoje = dt.date.today()
     inicio = time.perf_counter()
@@ -371,7 +371,7 @@ def cmd_assistente(_) -> int:
     try:
         from .assistente.app import rodar
     except ImportError as erro:
-        print(f'Falta instalar: pip install "peek-assistente[assistente]" ({erro.name})', file=sys.stderr)
+        print(f'Falta instalar: pip install "piqui-assistente[assistente]" ({erro.name})', file=sys.stderr)
         return 1
     return rodar()
 
@@ -380,7 +380,7 @@ def cmd_conector(args) -> int:
     if args.desligar:
         from .assistente.config import desligar_do_claude
 
-        print("Pronto." if desligar_do_claude() else "O Peek não estava no aplicativo do Claude.")
+        print("Pronto." if desligar_do_claude() else "O Piqui não estava no aplicativo do Claude.")
         return 0
     from .assistente.conector import rodar
 
@@ -388,7 +388,7 @@ def cmd_conector(args) -> int:
 
 
 def montar_argumentos() -> argparse.ArgumentParser:
-    raiz = argparse.ArgumentParser(prog="peek", description="Assistente que vê a tela e usa os programas com você.")
+    raiz = argparse.ArgumentParser(prog="piqui", description="Assistente que vê a tela e usa os programas com você.")
     raiz.add_argument("--versao", action="version", version=__version__)
     comandos = raiz.add_subparsers(dest="comando")
 
@@ -397,7 +397,7 @@ def montar_argumentos() -> argparse.ArgumentParser:
     c.set_defaults(funcao=cmd_assistente)
 
     c = comandos.add_parser("conector", help="usado pelo aplicativo do Claude (servidor MCP)")
-    c.add_argument("--desligar", action="store_true", help="tira o Peek da configuração do aplicativo do Claude")
+    c.add_argument("--desligar", action="store_true", help="tira o Piqui da configuração do aplicativo do Claude")
     c.set_defaults(funcao=cmd_conector)
 
     c = comandos.add_parser("diagnostico", help="confere a instalação e lista as janelas abertas")

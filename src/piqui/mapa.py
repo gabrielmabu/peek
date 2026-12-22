@@ -1,7 +1,7 @@
 """Dá nome aos campos que o programa não identifica.
 
 Alguns ERPs desenham o rótulo direto na tela, e a acessibilidade não o vê.
-A saída é olhar a tela uma vez: o Peek tira uma foto, desenha um número em
+A saída é olhar a tela uma vez: o Piqui tira uma foto, desenha um número em
 cada campo e pergunta o nome. Depois disso não precisa mais de imagem.
 """
 
@@ -22,7 +22,7 @@ def numerar(foto: str, janela: dict, tela: Tela, escala: float = 1.0) -> bytes:
     try:
         from PIL import Image, ImageDraw, ImageFont
     except ImportError:
-        raise SemImagem('falta instalar: pip install "peek-assistente[mapa]"') from None
+        raise SemImagem('falta instalar: pip install "piqui-assistente[mapa]"') from None
     imagem = Image.open(foto).convert("RGB")
     desenho = ImageDraw.Draw(imagem)
     origem = janela["bounds"]

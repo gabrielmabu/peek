@@ -2,7 +2,7 @@ import datetime as dt
 
 import pytest
 
-from peek.formatos import ValorInvalido, adivinhar, cnpj, cpf, data, iguais, preparar
+from piqui.formatos import ValorInvalido, adivinhar, cnpj, cpf, data, iguais, preparar
 
 HOJE = dt.date(2026, 12, 21)
 

@@ -1,6 +1,6 @@
 """Mouse, teclado, janelas, sites e desenho na tela.
 
-Regra geral: a primeira vez que o Peek precisa do mouse ou do teclado numa
+Regra geral: a primeira vez que o Piqui precisa do mouse ou do teclado numa
 janela, a pessoa autoriza aquela janela, só para aquele pedido. Mesmo assim,
 o que envia, grava, compra ou apaga abre um cartão próprio toda vez.
 """
@@ -379,7 +379,7 @@ class Mesa:
             if not j.get("minimized")
             and j["bounds"]["x"] <= x <= j["bounds"]["x"] + j["bounds"]["width"]
             and j["bounds"]["y"] <= y <= j["bounds"]["y"] + j["bounds"]["height"]
-            and not j.get("title", "").startswith("Peek")
+            and not j.get("title", "").startswith("Piqui")
         ]
         frente = [j for j in achadas if j.get("is_focused")] or achadas
         if len(frente) != 1:
@@ -649,7 +649,7 @@ class Mesa:
             mudou = [
                 j
                 for j in self.mao.janelas()
-                if j.get("title") and antes.get(j["id"]) != j["title"] and not j["title"].startswith("Peek")
+                if j.get("title") and antes.get(j["id"]) != j["title"] and not j["title"].startswith("Piqui")
             ]
             if mudou:
                 j = next((k for k in mudou if k.get("is_focused")), mudou[0])

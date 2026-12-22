@@ -1,7 +1,7 @@
 """O diário: lembra o que já foi lançado, para nunca gravar a mesma linha duas vezes.
 
 Cada linha da planilha é anotada antes do clique em salvar e de novo depois.
-Se a energia cair no meio, a linha fica como "iniciado" e o Peek pergunta
+Se a energia cair no meio, a linha fica como "iniciado" e o Piqui pergunta
 em vez de repetir. O diário guarda uma impressão da linha, não os dados.
 """
 

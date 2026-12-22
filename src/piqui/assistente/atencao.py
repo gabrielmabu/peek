@@ -1,4 +1,4 @@
-"""Decide se a fala é com o Peek. Tudo aqui roda no computador, antes de qualquer envio."""
+"""Decide se a fala é com o Piqui. Tudo aqui roda no computador, antes de qualquer envio."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import time
 
 from ..texto import normalizar
 
-# "Peek" é curto e inglês: a transcrição escreve de muitos jeitos (Piki, Pique, Picchi, Hey Picky, Eipiki).
+# "Piqui" é curto: a transcrição escreve de muitos jeitos (Piki, Pique, Picchi, Hey Picky, Eipiki).
 # O padrão vale só para o começo da fala, com ou sem cumprimento grudado.
 NOME = re.compile(r"(?:oi|ei|ey|hey|hoy|ola|a)?p(?:i|ee|ea)(?:que|qui|c?ch|ck|k|c)(?:i|y|ei|n)?")
 PARTIDO = re.compile(r"p(?:i|e|ee)? (?:key|que|qui|ki|quei)")  # "P Key, abre o Excel"
@@ -27,7 +27,7 @@ SIM_ENVIAR = {
     "sim manda",
 }
 NAO = {"nao", "nao pode", "cancela", "cancelar", "espera", "para", "pare", "nao salva"}
-PARAR = {"para", "pare", "chega", "silencio", "para peek", "peek para", "piki para"}
+PARAR = {"para", "pare", "chega", "silencio", "para piqui", "piqui para", "piki para"}
 
 
 def tirar_nome(texto: str) -> str | None:

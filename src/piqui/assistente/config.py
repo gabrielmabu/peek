@@ -11,7 +11,7 @@ from pathlib import Path
 
 from ..perfil import pasta_de_dados
 
-SERVICO = "peek"
+SERVICO = "piqui"
 
 
 @dataclass
@@ -67,7 +67,7 @@ def guardar_chave(chave: str, conta: str = "anthropic") -> None:
 
 
 def ligar_ao_claude(arquivo: Path | None = None) -> Path:
-    """Acrescenta o Peek à configuração do Claude Desktop, sem tocar no resto e com cópia de segurança."""
+    """Acrescenta o Piqui à configuração do Claude Desktop, sem tocar no resto e com cópia de segurança."""
     base = Path(os.environ.get("APPDATA") or Path.home() / ".config") / "Claude"
     arquivo = arquivo or base / "claude_desktop_config.json"
     dados = {}
@@ -76,26 +76,26 @@ def ligar_ao_claude(arquivo: Path | None = None) -> Path:
         dados = json.loads(texto) if texto.strip() else {}
         if not isinstance(dados, dict) or not isinstance(dados.get("mcpServers", {}), dict):
             raise ValueError("a configuração do Claude está num formato que não conheço")
-        arquivo.with_suffix(".antes-do-peek.json").write_text(texto, encoding="utf-8")
+        arquivo.with_suffix(".antes-do-piqui.json").write_text(texto, encoding="utf-8")
     elif not arquivo.parent.exists():
         raise FileNotFoundError("não achei o aplicativo do Claude neste computador")
     if getattr(sys, "frozen", False):
-        nome = "peek-terminal.exe" if sys.platform == "win32" else "peek-terminal"
+        nome = "piqui-terminal.exe" if sys.platform == "win32" else "piqui-terminal"
         comando = {"command": str(Path(sys.executable).with_name(nome)), "args": ["conector"]}
     else:
-        comando = {"command": sys.executable, "args": ["-m", "peek", "conector"]}
-    dados.setdefault("mcpServers", {})["peek"] = comando
+        comando = {"command": sys.executable, "args": ["-m", "piqui", "conector"]}
+    dados.setdefault("mcpServers", {})["piqui"] = comando
     arquivo.write_text(json.dumps(dados, ensure_ascii=False, indent=2), encoding="utf-8")
     return arquivo
 
 
 def desligar_do_claude(arquivo: Path | None = None) -> bool:
-    """Tira só o Peek da configuração do Claude Desktop. Usado na desinstalação."""
+    """Tira só o Piqui da configuração do Claude Desktop. Usado na desinstalação."""
     base = Path(os.environ.get("APPDATA") or Path.home() / ".config") / "Claude"
     arquivo = arquivo or base / "claude_desktop_config.json"
     try:
         dados = json.loads(arquivo.read_text(encoding="utf-8-sig"))
-        del dados["mcpServers"]["peek"]
+        del dados["mcpServers"]["piqui"]
     except (OSError, json.JSONDecodeError, KeyError, TypeError):
         return False
     arquivo.write_text(json.dumps(dados, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -111,11 +111,11 @@ def abrir_com_o_windows(ligar: bool | None = None) -> bool:
     caminho = r"Software\Microsoft\Windows\CurrentVersion\Run"
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, caminho) as chave:
         if ligar is True:
-            winreg.SetValueEx(chave, "Peek", 0, winreg.REG_SZ, f'"{sys.executable}"')
+            winreg.SetValueEx(chave, "Piqui", 0, winreg.REG_SZ, f'"{sys.executable}"')
         elif ligar is False:
             with contextlib.suppress(FileNotFoundError):
-                winreg.DeleteValue(chave, "Peek")
+                winreg.DeleteValue(chave, "Piqui")
         try:
-            return bool(winreg.QueryValueEx(chave, "Peek")[0])
+            return bool(winreg.QueryValueEx(chave, "Piqui")[0])
         except FileNotFoundError:
             return False
