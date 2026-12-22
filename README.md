@@ -5,7 +5,7 @@ campos, confere e só salva depois do seu "sim". Powered by Claude.
 
 ![O mascote em repouso, ouvindo, pensando, falando e dormindo](docs/imagens/estados.png)
 
-> **Versão inicial.** Testada com um formulário de verdade no Linux. No Windows, com o seu ERP, comece por um
+> **Versão inicial.** Testada com formulários de teste no Windows e no Linux. Com o seu ERP, comece por um
 > ambiente de teste.
 
 ## Instalar no Windows
@@ -72,7 +72,7 @@ peek
 
 ## Limites de hoje
 
-- Não preenche grade de itens (tabelas dentro da tela).
+- Não preenche grade de itens: a tabela dentro do pedido em que cada linha é um produto. Campos soltos funcionam.
 - Programa que desenha a própria tela, ou aberto por acesso remoto, pode não mostrar os campos.
 - Se o ERP roda como administrador, o Peek precisa rodar também.
 

@@ -14,8 +14,8 @@ jobs:
         os: [windows-latest, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with: { python-version: "3.13" }
       - run: pip install -e ".[planilha,mapa,claude,dev]"
       - run: ruff check src tests
@@ -25,8 +25,8 @@ jobs:
     env:
       PYTHONUTF8: "1"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with: { python-version: "3.13" }
       - run: pip install -e .
       - run: npm install -g agent-desktop@1.4.1
@@ -45,8 +45,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with: { python-version: "3.13" }
       - run: pip install -e ".[assistente]" pyinstaller
       - run: npm install agent-desktop@1.4.1 --prefix ferramenta
@@ -55,6 +55,16 @@ jobs:
         run: |
           $env:AGENT_DESKTOP = "$PWD\ferramenta\node_modules\agent-desktop\bin"
           pyinstaller instalador/peek.spec --noconfirm
+          dist\Peek\peek-terminal.exe diagnostico
+          if ($LASTEXITCODE) { exit 1 }
+          pip install -q mcp
+          $env:PEEK_CONECTOR = "$PWD\dist\Peek\peek-terminal.exe conector".Replace('\', '/')
+          python tests/e2e/conector.py
+          if ($LASTEXITCODE) { exit 1 }
+          $app = Start-Process dist\Peek\Peek.exe -PassThru
+          Start-Sleep 10
+          if ($app.HasExited) { Write-Error "O Peek fechou sozinho"; exit 1 }
+          Stop-Process -Id $app.Id
           Copy-Item LICENSE, LICENCAS.md dist\Peek
           Compress-Archive dist\Peek Peek-windows.zip
           Get-FileHash Peek-windows.zip | Format-List
