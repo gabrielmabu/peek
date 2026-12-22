@@ -103,9 +103,9 @@ class Tela:
     tabelas: tuple[Caixa, ...] = ()  # onde ficam as grades de um programa instalado
     colunas: tuple[str, ...] = ()  # os títulos das colunas das tabelas, na ordem
     pagina: bool = False  # é um site: os campos são da página, não do navegador
+    area: Caixa | None = None  # onde a página está, sem as barras do navegador
     endereco: str = ""  # como aparece na barra
     site: str = ""  # o endereço inteiro, como a própria página diz
-    folha: Caixa | None = None  # onde fica a página. Fora dela são os botões do navegador
     escritos: tuple[tuple[str, Caixa], ...] = ()  # os textos da página, com o lugar de cada um
     abas: tuple[Botao, ...] = ()
     foco_na_barra: bool = False
@@ -127,8 +127,8 @@ class Tela:
 
     def no_navegador(self, x: float, y: float) -> bool:
         """O ponto é da moldura: voltar, favoritos, downloads."""
-        f = self.folha
-        return f is not None and not (f.x <= x <= f.direita and f.y <= y <= f.base)
+        a = self.area
+        return a is not None and not (a.x <= x <= a.direita and a.y <= y <= a.base)
 
     def escrito_em(self, x: float, y: float) -> str:
         """O texto da página nesse ponto, com uma folga pequena. Serve para o menu que não é botão nem link."""
@@ -141,11 +141,11 @@ class Tela:
 
     def onde_esta_escrito(self, nome: str) -> Caixa | None:
         """O lugar desse texto na página, se ele aparecer uma vez só e estiver à vista."""
-        f, achados = self.folha, [c for t, c in self.escritos if normalizar(t) == normalizar(nome)]
-        if len(achados) != 1 or not f:
+        a, achados = self.area, [c for t, c in self.escritos if normalizar(t) == normalizar(nome)]
+        if len(achados) != 1 or not a:
             return None
         c = achados[0]
-        a_vista = f.x <= c.x + c.largura / 2 <= f.direita and f.y <= c.meio <= f.base
+        a_vista = a.x <= c.x + c.largura / 2 <= a.direita and a.y <= c.meio <= a.base
         return c if a_vista else None
 
     def botao(self, nome: str) -> Botao | None:
@@ -199,8 +199,6 @@ class _Moldura:
     paginas: list[dict] = field(default_factory=list)
     abas: list[Botao] = field(default_factory=list)
     endereco: str = ""
-    site: str = ""
-    folha: Caixa | None = None
     foco: tuple[str, str] | None = None
 
 
@@ -211,8 +209,6 @@ def _separar_pagina(arvore: dict) -> _Moldura:
         papel, nome, estados = no.get("role", ""), no.get("name") or "", no.get("states") or []
         if _e_pagina(no) or no.get("subrole") in ("alertdialog", "dialog") or papel == "dialog":
             m.paginas.append(no)  # um aviso do navegador, como “Tem certeza?”, também interessa
-            if _e_pagina(no) and (caixa := _caixa(no)) and caixa.largura * caixa.altura > 0:
-                m.site, m.folha = m.site or no.get("value") or "", m.folha or caixa
             return
         if papel == "tab" and nome and no.get("ref_id"):
             m.abas.append(Botao(MEMORIA.sub("", limpar_rotulo(nome)), no["ref_id"], False, _caixa(no), "tab"))
@@ -444,6 +440,10 @@ def ler(dados: dict, rotulos: list[str] | None = None, escritos: Sequence[tuple[
         ]
 
     janela = dados.get("window") or {}
+    paginas = [
+        (c.largura * c.altura, c, p.get("value") or "") for p in moldura.paginas if _e_pagina(p) and (c := _caixa(p))
+    ]
+    _, area, site = max(paginas, key=lambda p: p[0], default=(0, None, ""))
     return Tela(
         janela=janela.get("id", ""),
         titulo=janela.get("title", ""),
@@ -461,9 +461,9 @@ def ler(dados: dict, rotulos: list[str] | None = None, escritos: Sequence[tuple[
         tabelas=() if moldura.paginas else tuple(tabelas),  # site usa tabela também para arrumar os campos
         colunas=tuple(dict.fromkeys(colunas))[:60],
         pagina=bool(moldura.paginas),
+        area=area,
         endereco=moldura.endereco,
-        site=moldura.site if moldura.site.startswith("http") else "",
-        folha=moldura.folha,
+        site=site if site.startswith("http") else "",
         escritos=tuple((" ".join(t.split()), c) for t, c in textos if c and t.strip()) if moldura.paginas else (),
         abas=tuple(moldura.abas),
         foco_na_barra=bool(moldura.foco),

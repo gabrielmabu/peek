@@ -3,8 +3,10 @@
 ## 0.3.1
 
 - **Não clica mais no lugar de antes.** Depois de cada clique, ele espera a tela responder e olha de novo. O botão mudar
-  de cor ainda não conta como resposta. Se a tela mudou desde a imagem em que a IA escolheu o ponto, ele não clica:
-  mostra a tela nova e escolhe outra vez.
+  de cor, o relógio da página ou a barra do navegador ainda não contam como resposta. Se a tela mudou desde a imagem em
+  que a IA escolheu o ponto, ele não clica: mostra a tela nova e escolhe outra vez. Se a página ainda estava carregando,
+  ele espera um segundo e confere o botão de novo. Em vídeo e animação, que mudam sem parar, o clique vale na segunda
+  tentativa.
 - **Avisa quando nada mudou** depois de um clique, em vez de seguir como se tivesse dado certo.
 - **"Salvar como" e outras janelas que o programa abre por cima** são lidas na hora, também quando quem abre é um site.
   Enquanto uma delas está aberta, ele não clica na de trás. Se o relatório demora, ele espera e volta assim que ela abre.

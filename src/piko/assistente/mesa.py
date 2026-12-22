@@ -20,9 +20,9 @@ from ..executor import NaoDeu
 from ..mao import ErroMao
 from ..perfil import PERIGOSOS
 from ..teclado import NO_WINDOWS, Vez, bloqueada, digitar, dona, mouse_em, ponto_livre, tecla
-from ..tela import Campo, Tela
+from ..tela import Caixa, Campo, Tela
 from ..texto import contem, normalizar
-from ..visao import Foto, fotografar, mudou
+from ..visao import EM_VOLTA, Foto, carregou, fotografar, ja_mudava, mudou
 from . import receitas
 
 GRAVAM = set(PERIGOSOS) | {
@@ -54,7 +54,8 @@ TECLAS_COM_LICENCA = {
 TECLAS_F = {"f2", "f3", "f5"}
 BOTOES = {"button", "menubutton", "menuitem", "link", "tab"}
 VALIDADE = 180  # segundos sem uso até a licença da janela cair
-RESPONDE, ASSENTA = 4, 10  # fotos à espera de a tela responder a um clique, e de ela parar de mudar
+RESPONDE, ASSENTA = 5, 10  # fotos à espera de a tela responder a um clique, e de ela parar de mudar
+SEM_RECUSA = ("", None, [], 0)
 
 
 def _numero(descricao: str) -> dict:
@@ -202,6 +203,11 @@ NADA_MUDOU = (
     "nada mudou na tela ainda. Se era algo demorado, como exportar ou baixar, use esperar. Se não era, o lugar pode "
     "estar errado: confira antes de repetir ou de seguir"
 )
+SO_O_BOTAO = "até agora só mudou o lugar do clique. Se ele faz algo demorado, como exportar ou baixar, use esperar"
+SO_O_NAVEGADOR = (
+    "a página ainda não mudou, só o navegador em volta dela. Veja na imagem se algo abriu ou foi baixado. Se for "
+    "demorado, use esperar"
+)
 
 
 class Coberto(NaoDeu):
@@ -256,6 +262,7 @@ class Mesa:
         self.liberar = lambda programa: None
         self.fotos: dict[str, Foto] = {}
         self.vistas: dict[str, Foto] | None = None  # as que a IA já viu. None: quem chama vê cada resposta na hora
+        self.recusado = SEM_RECUSA  # (janela, imagem, pontos, quantas vezes) do clique que a tela em mudança segurou
         self.de_zero_a_mil = False  # o Gemini aponta sempre de 0 a 1000, seja qual for o tamanho da imagem
         self.enxerga = True  # há modelo que só recebe texto
         self.sem_tab: set[str] = set()  # grades em que o Tab não passa para a linha de baixo
@@ -269,7 +276,7 @@ class Mesa:
         self.licencas.clear()
         self.digitado.clear()
         self.levados.clear()
-        self.imagem = ""
+        self.imagem, self.recusado = "", SEM_RECUSA
         self.vez.terminei()  # o que ela fez antes de pedir não é interrupção
 
     def nova_volta(self) -> None:
@@ -505,15 +512,40 @@ class Mesa:
         depois. Clicar assim mesmo é acertar o que tomou o lugar do botão."""
         vista, agora = self._vista(janela), self._fotografar(janela)
         fx, fy = self._fator(vista)
-        if any(mudou(vista, agora, (x * fx, y * fy)) for x, y in pontos):
-            ja_foi = self.fotos.get(janela)
-            if ja_foi is vista or mudou(ja_foi, agora):  # senão, a imagem nova já vai na resposta da ação anterior
-                self._mostrar(janela, agora)
-            raise NaoDeu(
-                "não cliquei: a tela mudou depois da imagem em que você escolheu esse ponto. Veja a imagem nova e "
-                "escolha de novo"
-            )
-        return agora
+        pontos = [(x * fx, y * fy) for x, y in pontos]
+        if not any(mudou(vista, agora, p) for p in pontos):
+            self.recusado = SEM_RECUSA
+            return agora
+        if self._muda_sempre(janela, vista, agora, pontos):
+            return agora
+        ja_foi = self.fotos.get(janela)
+        if ja_foi is vista or mudou(ja_foi, agora):  # senão, a imagem nova já vai na resposta da ação anterior
+            self._mostrar(janela, agora)
+        raise NaoDeu(
+            "não cliquei: a tela mudou depois da imagem em que você escolheu esse ponto. Veja a imagem nova e "
+            "escolha de novo"
+        )
+
+    def _muda_sempre(self, janela: str, vista: Foto, agora: Foto, pontos: list[tuple[float, float]]) -> bool:
+        """Um vídeo nunca fica igual à imagem, e recusar sempre gastaria o pedido inteiro em tentativas.
+
+        Só vale se a IA já viu uma imagem mais nova e escolheu o mesmo lugar, e se ele continua mudando sem parar.
+        Quanto mais ela insiste, menos ele precisa se mexer: um aviso que pisca muda devagar."""
+        quem, velha, onde, vezes = self.recusado
+        perto = quem == janela and len(onde) == len(pontos)
+        for (x1, y1), (x2, y2) in zip(onde, pontos, strict=False):
+            perto = perto and abs(x1 - x2) <= EM_VOLTA[0] and abs(y1 - y2) <= EM_VOLTA[1]
+        if perto and vista is velha:
+            return False  # outra ação do mesmo lote: a imagem nova ela ainda não viu
+        vezes, mudancas = vezes if perto else 0, 0
+        for _ in range(3 if vezes else 0):
+            time.sleep(0.3)
+            antes, agora = agora, self._fotografar(janela)
+            mudancas += any(mudou(antes, agora, p) for p in pontos)
+        if mudancas and vezes + mudancas > 3:
+            return True
+        self.recusado = (janela, vista, pontos, vezes + 1)
+        return False
 
     def _ponto(self, janela: str, x: float, y: float) -> tuple[dict, float, float]:
         foto = self._vista(janela)
@@ -548,22 +580,24 @@ class Mesa:
         self._impedir(frente[0])
         return frente[0]
 
-    def _embaixo(self, j: dict, x: float, y: float) -> tuple[str, bool]:
-        """(nome do controle sob o ponto, é um campo de escrever?)."""
+    def _embaixo(self, j: dict, x: float, y: float) -> tuple[str, bool, Caixa | None]:
+        """(nome do controle sob o ponto, é um campo de escrever?, a área da página, se o ponto está num site)."""
         try:
             tela = self._ler(j["id"])
         except ErroMao:
-            return "", False
+            return "", False, None
+        a = tela.area
+        area = a if a and a.x <= x <= a.direita and a.y <= y <= a.base else None
         dentro = [
             (c.caixa.largura * c.caixa.altura, c.rotulo, isinstance(c, Campo) and c.tipo == "texto")
             for c in (*tela.botoes, *tela.campos)
             if c.caixa and c.caixa.x <= x <= c.caixa.direita and c.caixa.y <= y <= c.caixa.base
         ]
-        return min(dentro)[1:] if dentro else ("", False)
+        return (*min(dentro)[1:], area) if dentro else ("", False, area)
 
     def _clicar_em(self, janela: str, x: float, y: float, descricao: str, tipo: str) -> dict:
         j, px, py = self._ponto(janela, x, y)
-        nome, de_escrever = self._embaixo(j, px, py)
+        nome, de_escrever, area = self._embaixo(j, px, py)
         nome = nome or self._desenhado_em(j, px, py)  # quem decide se precisa do cartão é o que está escrito ali
         self._preparar(j)
         foto = self._conferir_vista(janela, (x, y))
@@ -573,14 +607,18 @@ class Mesa:
             self._pedir_para_gravar(j, f"Clicar em “{rotulo}” em {j['title']}?", f"cliquei em {rotulo}")
             self.mao.trazer_para_frente(j["id"])
             foto = self._conferir_vista(janela, (x, y))  # com o cartão aberto, passou tempo
+        velha = self.fotos.get(janela)
+        if carregou(velha, foto):  # e pode não ter terminado: o botão ainda sairia do lugar
+            time.sleep(1)  # um relógio anda nesse tempo, e fica claro o que é ele e o que é a página
+            velha, foto = foto, self._conferir_vista(janela, (x, y))
         if self.devagar:
             time.sleep(0.6)
-        antes = {k["id"] for k in self.mao.janelas()}
+        antes, mouse = {k["id"] for k in self.mao.janelas()}, mouse_em()
         self._clique(j, px, py, "right" if tipo == "direito" else "left", 2 if tipo == "duplo" else 1)
         self.vez.terminei()
         fx, fy = self._fator(foto)
-        saida = self._reolhar(janela, antes, foto, None if de_escrever else (x * fx, y * fy))
-        if de_escrever and saida.get("aviso") == NADA_MUDOU:
+        saida = self._reolhar(janela, antes, foto, velha, None if de_escrever else (x * fx, y * fy), area, mouse)
+        if de_escrever and saida.get("aviso") in (NADA_MUDOU, SO_O_NAVEGADOR):
             del saida["aviso"]  # o cursor entrar num campo quase não aparece
         return saida
 
@@ -608,24 +646,34 @@ class Mesa:
             self._conferir_ponto(j, bx, by)
             self.mao.arrastar((ax, ay), (bx, by))
         self.vez.terminei()
-        return self._reolhar(janela, antes, foto)
+        return self._reolhar(janela, antes, foto, self.fotos.get(janela))
 
     def _reolhar(
-        self, janela: str, antes: set[str], foto: Foto | None = None, botao: tuple[float, float] | None = None
+        self,
+        janela: str,
+        antes: set[str],
+        foto: Foto | None = None,
+        velha: Foto | None = None,
+        botao: tuple[float, float] | None = None,
+        area: Caixa | None = None,
+        mouse: tuple[float, float] | None = None,
     ) -> dict:
         """Depois de agir por imagem, espera a tela responder e parar de mudar, e já devolve a imagem nova.
 
         `foto`: como a tela estava. Uma imagem tirada cedo demais mostra a tela de antes, e a IA clica no que já não
-        está lá. `botao`: onde foi o clique. Ele se destacar não conta como resposta."""
+        está lá. `velha`: a foto anterior a essa. O que mudou entre as duas mudou sozinho, e não é resposta. `botao`:
+        onde foi o clique. Ele se destacar também não é, nem o de onde o `mouse` saiu voltar ao normal. `area`: a da
+        página, num site. A barra do navegador não conta."""
         ultima, respondeu, novas = foto, False, []
         try:
+            sozinho, parado = (ja_mudava(velha, foto, a, mouse) for a in (None, area))
             for vez in range(ASSENTA):
                 time.sleep(0.3)
                 if novas := self._novas(self.mao.janelas(), antes):
                     break
                 agora = self._fotografar(janela)
-                parou, ultima = ultima is not None and not mudou(ultima, agora), agora
-                respondeu = respondeu or mudou(foto, agora, botao, fora=botao is not None)
+                parou, ultima = ultima is not None and not mudou(ultima, agora, menos=parado), agora
+                respondeu = respondeu or mudou(foto, agora, botao, fora=botao is not None, menos=parado)
                 if parou and (respondeu or foto is None or vez + 1 >= RESPONDE):
                     break
             if not novas and janela != "tela" and bloqueada(self._real(janela)):  # abriu enquanto eu fotografava
@@ -636,8 +684,15 @@ class Mesa:
             saida = {"feito": True, "janelas_novas": novas, **self._olhar(janela)}
         except (NaoDeu, ErroMao) as erro:
             return {"feito": True, "janelas_novas": novas, "aviso": str(erro)}
-        if foto and foto.imagem and not novas and "aviso" not in saida and not mudou(foto, self.fotos[janela]):
+        if not foto or not foto.imagem or novas or "aviso" in saida:
+            return saida
+        agora, fora = self.fotos[janela], botao is not None
+        if not mudou(foto, agora, menos=sozinho):
             saida["aviso"] = NADA_MUDOU
+        elif botao and not mudou(foto, agora, botao, fora, menos=sozinho):
+            saida["aviso"] = SO_O_BOTAO
+        elif area and not mudou(foto, agora, botao, fora, menos=parado):
+            saida["aviso"] = SO_O_NAVEGADOR
         return saida
 
     def _apontar(self, janela: str, alvo: str, x: float, y: float, texto: str) -> dict:

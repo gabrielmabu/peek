@@ -523,11 +523,12 @@ def test_gemini_aponta_de_zero_a_mil():
 class MaoQueMuda(MaoDeMesa):
     """Cada clique abre outra tela, como o menu de um botão Exportar. `demora`: quantas fotos até ela aparecer."""
 
-    contorno = False
+    contorno, pisca = False, 0  # pisca: de quantas em quantas fotos muda o desenho em (300, 200). Com 1, é um vídeo
+    balao = False  # o do navegador, por cima da barra dele. Fecha no primeiro clique na página
 
     def __init__(self, demora=0, **resto):
         super().__init__(**resto)
-        self.tela, self.falta, self.demora = 0, 0, demora
+        self.tela, self.falta, self.demora, self.quadro = 0, 0, demora, 0
 
     def clicar_no_ponto(self, x, y, *_):
         self.feito.append(("clicar_no_ponto", x, y))
@@ -544,6 +545,12 @@ class MaoQueMuda(MaoDeMesa):
         ImageDraw.Draw(imagem).rectangle((40 + 60 * self.tela, 40, 90 + 60 * self.tela, 70), fill="navy")
         if self.tela:  # longe do botão, o resto da tela nova
             ImageDraw.Draw(imagem).rectangle((40 * self.tela, 270, 40 * self.tela + 30, 290), fill="navy")
+        if self.pisca:
+            self.quadro += 1
+            x = 280 + 15 * (self.quadro // self.pisca % 3)
+            ImageDraw.Draw(imagem).rectangle((x, 190, x + 10, 210), fill="navy")
+        if self.balao and not feitos(self, "clicar_no_ponto"):
+            ImageDraw.Draw(imagem).rectangle((250, 2, 380, 14), fill="navy")
         if self.contorno and self.falta:  # o botão clicado se destaca na hora, e a tela nova só chega depois
             ImageDraw.Draw(imagem).rectangle((37, 37, 93, 73), outline="black", width=3)
         return Foto("w-1", 100, 50, 800, 600, 0.5, f"tela {self.tela}", (100, 50, 800, 600), imagem)
@@ -587,6 +594,55 @@ def test_a_tela_que_mudou_sozinha_segura_o_clique_e_ja_vai_junto(que_muda):
     assert not f.usar("arrastar", {"janela": "j1", "x1": 300, "y1": 200, "x2": 350, "y2": 250})[1]  # ali nada mudou
 
 
+def test_num_video_o_clique_vale_quando_a_ia_insiste(que_muda):
+    """Um vídeo nunca fica igual à imagem. Recusar sempre gastaria o pedido inteiro em tentativas."""
+    m, f, _ = que_muda()
+    m.pisca = 1
+    ponto = {"janela": "j1", "x": 300, "y": 200, "descricao": "o vídeo", "tipo": "simples"}
+    f.usar("olhar", {"janela": "j1"})
+    f.nova_volta()
+    assert f.usar("clicar_em", ponto)[1]  # pode ser a página que mudou: mostra como está
+    assert f.usar("clicar_em", ponto)[1]  # no mesmo lote, ela ainda não viu a imagem nova
+    f.nova_volta()
+    assert not feitos(m, "clicar_no_ponto")
+    assert not f.usar("clicar_em", {**ponto, "x": 306})[1] and len(feitos(m, "clicar_no_ponto")) == 1
+
+
+def test_com_um_video_na_pagina_o_clique_nao_espera_ela_parar(que_muda):
+    m, f, _ = que_muda()
+    m.pisca = 1
+    f.usar("olhar", {"janela": "j1"})
+    f.nova_volta()
+    antes = m.quadro
+    ponto = {"janela": "j1", "x": 65, "y": 55, "descricao": "botão Exportar", "tipo": "simples"}  # longe do vídeo
+    assert not f.usar("clicar_em", ponto)[1] and f.imagem == "tela 1"
+    assert m.quadro - antes <= 8  # fotos
+
+
+def test_num_aviso_que_pisca_devagar_ela_insiste_um_pouco_mais(que_muda):
+    m, f, _ = que_muda()
+    m.pisca = 3  # muda uma vez a cada três fotos
+    ponto = {"janela": "j1", "x": 300, "y": 200, "descricao": "o aviso", "tipo": "simples"}
+    f.usar("olhar", {"janela": "j1"})
+    tentativas = 0
+    while not feitos(m, "clicar_no_ponto"):
+        f.nova_volta()
+        f.usar("clicar_em", ponto)
+        tentativas += 1
+        assert tentativas < 6
+
+
+def test_insistir_num_lugar_que_mudou_e_parou_nao_vale(que_muda):
+    m, f, _ = que_muda()
+    ponto = {"janela": "j1", "x": 65, "y": 55, "descricao": "botão Exportar", "tipo": "simples"}
+    f.usar("olhar", {"janela": "j1"})
+    for tela in (1, 0, 1, 0, 1, 0):  # a página muda de novo a cada vez que a IA olha
+        f.nova_volta()
+        m.tela = tela
+        assert f.usar("clicar_em", ponto)[1]
+    assert not feitos(m, "clicar_no_ponto")
+
+
 def test_sem_ver_a_imagem_nao_escolhe_ponto(que_muda):
     m, f, _ = que_muda()
     f.nova_volta()  # a IA pediu a imagem e já mandou o clique junto, no palpite
@@ -604,6 +660,18 @@ def test_depois_do_clique_espera_a_tela_responder(que_muda):
     assert m.tela == 1 and f.imagem == "tela 1" and "aviso" not in saida
 
 
+@pytest.mark.parametrize("ritmo", [1, 2, 3])
+def test_relogio_na_pagina_nao_conta_como_resposta(que_muda, ritmo):
+    """Muito sistema mostra a hora ou o tempo da sessão. Os segundos mudavam, e a IA recebia a tela de antes."""
+    m, f, _ = que_muda(demora=4)
+    m.pisca = ritmo
+    f.usar("olhar", {"janela": "j1"})
+    m.quadro += 2 * ritmo  # enquanto a IA pensava, o relógio andou
+    f.nova_volta()
+    f.usar("clicar_em", {"janela": "j1", "x": 65, "y": 55, "descricao": "botão Exportar", "tipo": "simples"})
+    assert m.tela == 1 and f.imagem == "tela 1"
+
+
 def test_o_botao_que_so_se_destaca_ainda_nao_e_a_resposta(que_muda):
     """Num site, o botão ganha um contorno na hora. A tela que interessa vem depois, e a IA recebia a de antes."""
     m, f, _ = que_muda(demora=5)
@@ -613,14 +681,126 @@ def test_o_botao_que_so_se_destaca_ainda_nao_e_a_resposta(que_muda):
     assert f.imagem == "tela 1"
 
 
-def test_clique_que_nao_muda_nada_e_avisado(que_muda):
+def test_o_botao_que_o_mouse_larga_tambem_nao_e_a_resposta(que_muda, monkeypatch):
+    """Exportar, e depois Excel: o mouse sai do primeiro, que perde o contorno. O site ainda nem respondeu."""
+    m, f, _ = que_muda(demora=4)
+    monkeypatch.setattr(mesa, "mouse_em", lambda: (700, 450))  # (300, 200) na foto
+    vazia = m.foto_de_agora
+
+    def foto():
+        tirada = vazia()
+        if not feitos(m, "clicar_no_ponto"):
+            ImageDraw.Draw(tirada.imagem).rectangle((270, 185, 330, 215), outline="black", width=2)
+        return tirada
+
+    m.foto_de_agora = foto
+    f.usar("olhar", {"janela": "j1"})
+    f.usar("clicar_em", {"janela": "j1", "x": 65, "y": 55, "descricao": "botão Excel", "tipo": "simples"})
+    assert f.imagem == "tela 1"
+
+
+def test_quando_so_o_botao_se_destaca_ela_fica_sabendo(que_muda):
+    """O site demorou mais do que a espera. A imagem ainda é a de antes, e a IA seguia como se fosse a nova."""
+    m, f, _ = que_muda(demora=99)
+    f.usar("olhar", {"janela": "j1"})
+    m.contorno = True
+    ponto = {"janela": "j1", "x": 65, "y": 55, "descricao": "botão Exportar", "tipo": "simples"}
+    assert "só mudou o lugar do clique" in json.loads(f.usar("clicar_em", ponto)[0])["aviso"]
+
+
+@pytest.mark.parametrize("demora", [4, 99])
+def test_o_balao_que_o_navegador_fecha_nao_e_a_pagina_respondendo(que_muda, demora):
+    """O primeiro clique num site fecha o balão de tradução ou muda a barra de endereço. A página responde depois."""
+    m, f, _ = que_muda(demora=demora)
+    m.balao = m.contorno = True
+    pagina = no("document", m.titulo, 100, 90, 800, 560, native_id={"value": "RootWebArea"})
+    m.arvore = lambda janela, prazo_ms=0: arvore(pagina, titulo=m.titulo)
+    f.usar("olhar", {"janela": "j1"})
+    ponto = {"janela": "j1", "x": 65, "y": 55, "descricao": "botão Exportar", "tipo": "simples"}
+    saida = json.loads(f.usar("clicar_em", ponto)[0])
+    if demora == 4:
+        assert f.imagem == "tela 1" and "aviso" not in saida
+    else:
+        assert "a página ainda não mudou" in saida["aviso"]  # e a IA não segue como se tivesse mudado
+
+
+@pytest.mark.parametrize("ritmo", [0, 3])
+def test_clique_que_nao_muda_nada_e_avisado(que_muda, ritmo):
     m, f, _ = que_muda()
+    m.pisca = ritmo  # só o relógio andou
     m.clicar_no_ponto = lambda *a: m.feito.append(("clicar_no_ponto", *a))
     f.usar("olhar", {"janela": "j1"})
-    ponto = {"janela": "j1", "x": 300, "y": 200, "descricao": "nada", "tipo": "simples"}
+    m.quadro += 2 * ritmo
+    f.nova_volta()
+    ponto = {"janela": "j1", "x": 65, "y": 55, "descricao": "nada", "tipo": "simples"}
     assert "nada mudou" in json.loads(f.usar("clicar_em", ponto)[0])["aviso"]
     # Na caixa da mensagem, que já estava com o cursor, é assim mesmo. O aviso faria a IA conferir à toa.
     assert "aviso" not in json.loads(f.usar("clicar_em", {**ponto, "x": 50, "y": 230})[0])
+
+
+@pytest.mark.parametrize(("demora", "ritmo"), [(0, 0), (4, 0), (4, 1)])
+def test_menu_sobre_a_tabela_que_acabou_de_carregar_conta_como_resposta(que_muda, demora, ritmo):
+    """O relatório apareceu enquanto a IA pensava, e o menu do Exportar abre por cima dele. A tabela também “mudou
+    sozinha”, mas não é um relógio: avisar que nada mudou faria a IA clicar de novo no botão de trás."""
+    m, f, _ = que_muda(demora=demora)
+    vazia, m.carregou = m.foto_de_agora, False
+
+    def foto():
+        tirada = vazia()
+        lapis = ImageDraw.Draw(tirada.imagem)
+        lapis.rectangle((0, 0, 400, 300), fill="white")
+        lapis.rectangle((40, 40, 90, 70), fill="navy")  # o botão não sai do lugar
+        for y in range(90, 260, 12) if m.carregou else ():
+            lapis.rectangle((30, y, 370, y + 5), fill="gray")
+        if m.tela:
+            lapis.rectangle((40, 100, 160, 180), fill="white", outline="navy")
+        if ritmo:  # e o relógio, no alto da página
+            m.quadro += 1
+            lapis.rectangle((300 + 15 * (m.quadro % 3), 20, 310 + 15 * (m.quadro % 3), 40), fill="navy")
+        return tirada
+
+    m.foto_de_agora = foto
+    f.usar("olhar", {"janela": "j1"})
+    m.carregou = True
+    f.nova_volta()
+    ponto = {"janela": "j1", "x": 65, "y": 55, "descricao": "botão Exportar", "tipo": "simples"}
+    saida = json.loads(f.usar("clicar_em", ponto)[0])
+    assert f.imagem == "tela 1" and "aviso" not in saida
+
+
+def test_se_a_pagina_ainda_esta_abrindo_confere_o_botao_de_novo_antes_do_clique(que_muda):
+    """A tabela entra, e só depois o botão desce. Clicar no meio disso acertaria o que tomou o lugar dele."""
+    m, f, _ = que_muda()
+    vazia, fotos = m.foto_de_agora, []
+
+    def foto():
+        tirada = vazia()
+        fotos.append(1)
+        lapis = ImageDraw.Draw(tirada.imagem)
+        if len(fotos) > 1:
+            lapis.rectangle((100, 90, 380, 260), fill="gray")
+        if len(fotos) > 2:
+            lapis.rectangle((40, 40, 90, 70), fill="white")
+        return tirada
+
+    m.foto_de_agora = foto
+    f.usar("olhar", {"janela": "j1"})
+    f.nova_volta()
+    ponto = {"janela": "j1", "x": 65, "y": 55, "descricao": "botão Exportar", "tipo": "simples"}
+    saida, erro = f.usar("clicar_em", ponto)
+    assert erro and "a tela mudou" in saida and not feitos(m, "clicar_no_ponto")
+
+
+def test_no_mesmo_lote_o_que_a_acao_anterior_mudou_nao_e_relogio(que_muda):
+    """O primeiro clique abre um painel e o segundo fecha. A imagem em que a IA escolheu os dois é de antes dele."""
+    m, f, _ = que_muda()
+    m.clicar_no_ponto = lambda *a: (m.feito.append(("clicar_no_ponto", *a)), setattr(m, "tela", 1 - m.tela))
+    f.usar("olhar", {"janela": "j1"})
+    f.nova_volta()
+    for x, y in ((65, 55), (300, 200)):
+        ponto = {"janela": "j1", "x": x, "y": y, "descricao": "abre e fecha", "tipo": "simples"}
+        assert "aviso" not in json.loads(f.usar("clicar_em", ponto)[0])
+    assert f.imagem == "tela 0"
 
 
 def test_janela_que_o_site_abriu_ja_vai_lida(bancada):
@@ -734,7 +914,7 @@ def test_esperar_volta_quando_abre_e_ja_traz_o_que_ha(salvar_como, monkeypatch):
 class Pagina(MaoDeMesa):
     """Um site: o clique só aparece depois de `demora` leituras, e a tela nova chega aos pedaços."""
 
-    demora = 2
+    demora, relogio, segundos = 2, False, 59
 
     def arvore(self, janela, prazo_ms=0):
         lidas = self.feito.count(("leu",)) if feitos(self, "clicar") else -1
@@ -747,22 +927,28 @@ class Pagina(MaoDeMesa):
             itens = [texto("Formato", 100, 300), no("button", "Excel", 700, 500, ref_id="@s:excel")]
         if lidas > self.demora:
             itens.append(no("button", "PDF", 700, 540, ref_id="@s:pdf"))
+        if self.relogio:
+            self.segundos -= 1
+            itens.append(texto(f"Sua sessão termina em 19:{self.segundos:02}", 400, 60))
         raiz = {"value": "RootWebArea"}
         return arvore(no("document", self.titulo, 100, 60, children=itens, native_id=raiz), titulo=self.titulo)
 
 
-def test_clique_pelo_nome_espera_o_site_responder(bancada):
+@pytest.mark.parametrize("relogio", [False, True])
+def test_clique_pelo_nome_espera_o_site_responder(bancada, relogio):
     _, f, _ = bancada(["sempre"] * 5)
     f.mao = Pagina("Sistema - Google Chrome")
+    f.mao.relogio = relogio  # os segundos andando não são a resposta do clique
     f.usar("ler_tela", {"janela": "j1", "procurar": ""})
     saida = json.loads(f.usar("clicar", {"janela": "j1", "botao": "Exportar"})[0])
     assert saida["tela"]["conteudo_da_tela"]["botoes"] == ["Excel", "PDF"] and "aviso" not in saida
 
 
-def test_clique_pelo_nome_que_nao_muda_nada_e_avisado(bancada):
+@pytest.mark.parametrize("relogio", [False, True])
+def test_clique_pelo_nome_que_nao_muda_nada_e_avisado(bancada, relogio):
     _, f, _ = bancada(["sempre"] * 5)
     f.mao = Pagina("Sistema - Google Chrome")
-    f.mao.demora = 999
+    f.mao.demora, f.mao.relogio = 999, relogio
     f.usar("ler_tela", {"janela": "j1", "procurar": ""})
     assert "nada mudou" in json.loads(f.usar("clicar", {"janela": "j1", "botao": "Exportar"})[0])["aviso"]
 

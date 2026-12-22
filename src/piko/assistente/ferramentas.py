@@ -55,6 +55,9 @@ COMANDOS = {"cmd", "powershell", "prompt", "terminal", "regedit", "registro", "r
 MAX_TEXTO = 9000
 MAX_OPCOES = 24  # de uma lista. Com o cadastro inteiro de clientes, a lista custaria mais do que a tela
 PACIENCIA = 2.5  # segundos à espera de a tela responder a um clique e parar de mudar
+RELOGIO = re.compile(
+    r"\b\d{1,2}(?::\d\d){1,2}\b|\b\d+ ?(?:s|seg|segundos?|min|minutos?)\b"
+)  # a hora, o tempo da sessão
 
 
 def _objeto(**propriedades) -> dict:
@@ -1278,9 +1281,10 @@ def _forma(tela: Tela) -> tuple:
 
 
 def _conteudo(tela: Tela) -> tuple:
-    """Tudo o que a IA veria nela, menos onde está o cursor."""
+    """Tudo o que a IA veria nela, menos onde está o cursor e os relógios, que andam sozinhos."""
     valores = tuple((c.rotulo, c.valor) for c in tela.campos)
-    return _forma(tela), valores, tela.textos, tela.celulas, tela.desenhados, tela.dentro
+    textos, desenhados = (tuple(RELOGIO.sub("0:00", t) for t in ts) for ts in (tela.textos, tela.desenhados))
+    return _forma(tela), valores, textos, tela.celulas, desenhados, tela.dentro
 
 
 def _parada(antes: Tela, agora: Tela, botao: str = "") -> bool:
