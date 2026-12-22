@@ -291,7 +291,7 @@ class Licoes:
     def __init__(self, pasta: Path | None = None, prontas: Path | None = PRONTAS):
         self.pasta = pasta or pasta_de_dados() / "licoes"
         self.prontas = prontas
-        self._vistos: tuple = ()
+        self._vistos: tuple | None = None  # None: ler de novo
         self._lista: list[Licao] = []
 
     def _arquivos(self) -> list[Path]:
@@ -329,6 +329,7 @@ class Licoes:
         while (arquivo := self.pasta / (f"{base}.toml" if n == 1 else f"{base}-{n}.toml")).exists():
             n += 1
         arquivo.write_text(escrever(licao), encoding="utf-8")
+        self._vistos = None  # no Windows, dois arquivos seguidos podem ter a mesma hora e o mesmo tamanho
         return replace(licao, arquivo=str(arquivo))
 
     def _minha(self, licao: Licao) -> bool:
@@ -350,6 +351,7 @@ class Licoes:
     def apagar(self, licao: Licao) -> None:
         if self._minha(licao):
             Path(licao.arquivo).unlink(missing_ok=True)
+            self._vistos = None
 
     # --- procurar ---
 

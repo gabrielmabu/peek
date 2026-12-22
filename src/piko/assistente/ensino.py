@@ -50,8 +50,9 @@ def esquemas(objeto, texto) -> list[dict]:
         ),
         f(
             "seguir_licao",
-            "Faz uma tarefa que a pessoa ensinou, com os passos dela. Em valores vai só o que muda desta vez. Faltou "
-            "algum que ela não disse? Pergunte antes. Se parar no meio, resolva o passo e continue do seguinte.",
+            "Faz uma tarefa que a pessoa ensinou, com os passos dela. Em valores vai o que muda desta vez e o que ela "
+            "pediu a mais, para eu dizer se cabe. Faltou algum que ela não disse? Pergunte antes. Se parar no meio, "
+            "resolva o passo e continue do seguinte.",
             licao=texto("código, como l1"),
             valores={"type": "array", "items": objeto(campo=texto("nome do campo"), valor=texto("o que escrever"))},
             do_passo={"type": "integer", "description": "1 para começar do início"},
@@ -181,14 +182,14 @@ class Ensino:
             raise NaoDeu("esse lugar não está mais como a pessoa mostrou. Use pedir_para_mostrar com tipo onde")
         return canto["x"] + achado[0], canto["y"] + achado[1]
 
-    def _clicar_no_lugar(self, j: dict, passo: Passo, nome: str) -> dict:
-        """Clica no que não tem nome. Sem aparência para conferir, ou se o nome diz que grava, a pessoa autoriza."""
+    def _clicar_no_lugar(self, j: dict, passo: Passo, nome: str, pede: bool = False) -> dict:
+        """Clica no que não tem nome. Sem aparência para conferir, ou se pode gravar, a pessoa autoriza."""
         self._preparar(j)
         x, y = self._ponto_do_lugar(j, passo.lugar)
         self.quadro.pulso(x, y)
-        if not passo.lugar.figura or self._grava(nome):
-            if not self.autorizar(f"Clicar em “{nome}” em {j['title']}?", self._resumo(j["id"])):
-                raise NaoDeu("a pessoa não autorizou. Não tente de novo sem ela pedir")
+        if pede or not passo.lugar.figura or self._grava(nome):
+            onde = f"no ponto que você me mostrou para {nome}," if pede and not passo.alvo else f"em “{nome}”"
+            self._pedir_para_gravar(j, f"Clicar {onde} em {j['title']}?", f"cliquei em {nome}")
             self.mao.trazer_para_frente(j["id"])
         tela, antes = self._ler(j["id"]), {k["id"] for k in self.mao.janelas()}
         self._clique(j, x, y, vezes=2 if passo.duplo else 1)
@@ -270,13 +271,7 @@ class Ensino:
     def repetir(self, licao: Licao, valores: dict[str, str], do_passo: int = 1) -> dict:
         passos, total = licao.passos, len(licao.passos)
         i = max(1, min(total, do_passo)) - 1
-        faltam = [
-            p.alvo or "um campo sem nome"
-            for p in passos[i:]
-            if p.acao == "escrever" and p.muda and normalizar(p.alvo) not in valores
-        ]
-        if faltam:
-            raise NaoDeu(f"falta o valor de {', '.join(dict.fromkeys(faltam))}. Pergunte à pessoa e mande em valores")
+        valores, de_fora = _conferir_valores(passos, i, valores)
         saida: dict = {}
         while i < total:
             if self.parou():
@@ -290,6 +285,7 @@ class Ensino:
                     seguinte = f"Depois siga com do_passo {i + 2}" if i + 1 < total else "É o último passo"
                     # Vai a leitura da janela certa: a do passo anterior pode ser a que ficou atrás.
                     feito = {"passos_feitos": i, "de": total, "agora_e_com_voce": f"{falta}. {seguinte}"}
+                    feito |= {"ainda_nao_escrevi": de_fora} if de_fora else {}
                     self.telas[self._apelido(j["id"])] = tela = self._ler(j["id"])
                     return {**feito, **self._descrever(tela)}
                 if passo.acao == "escrever":
@@ -303,9 +299,9 @@ class Ensino:
                     self._escrever_da_licao(licao, juntos, valores)
                     feitos = len(juntos)
                     for feito in self.lancamentos.values():
-                        feito.avisada = not feito.palpites  # campo que a pessoa deixou vazio ao ensinar é assim mesmo
+                        feito.avisada, feito.ensinado = not feito.palpites, True
                 else:
-                    saida = self._agir_da_licao(licao, passo, passos[i - 1] if i else None)
+                    saida = self._agir_da_licao(licao, i)
             except (NaoDeu, ErroMao) as erro:
                 raise NaoDeu(
                     f"parei no passo {i + 1} de {total} ({passo.descrever()}): {erro}. Resolva esse passo e continue "
@@ -366,14 +362,18 @@ class Ensino:
         j, tela = self._janela_do_passo(
             licao, passos[0], lambda t: bool(t.campos) and all(self._campo_do_passo(None, t, p) for p in com_nome)
         )
-        campos = []
+        campos, apagados = [], set()
         for p in passos:
             campo = self._campo_do_passo(j, tela, p)
             if not campo:
                 raise NaoDeu(f"não achei o campo {p.alvo or 'sem nome'}")
-            campos.append({"campo": campo.id, "valor": valores.get(normalizar(p.alvo), p.valor) if p.alvo else p.valor})
+            valor = valores.get(normalizar(p.alvo), p.valor) if p.alvo else p.valor
+            campos.append({"campo": campo.id, "valor": valor})
+            apagados |= set() if valor else {campo.rotulo}
         self.telas[self._apelido(j["id"])] = tela
         feito = self._preencher(self._apelido(j["id"]), campos)
+        if lancamento := self.lancamentos.get(j["id"]):  # o que foi em branco aparece no cartão
+            lancamento.apagados |= apagados
         if tortos := [
             f"{c['nome']}: {c['motivo'] or 'ficou ' + c['ficou']}" for c in feito["campos"] if not c["conferido"]
         ]:
@@ -422,7 +422,8 @@ class Ensino:
         self.vez.terminei()
         time.sleep(0.2)
 
-    def _agir_da_licao(self, licao: Licao, passo: Passo, anterior: Passo | None = None) -> dict:
+    def _agir_da_licao(self, licao: Licao, i: int) -> dict:
+        passo, anterior = licao.passos[i], licao.passos[i - 1] if i else None
         if passo.acao == "teclas":
             j, tela = self._janela_do_passo(licao, passo, lambda t: True)
             campo = self._campo_do_passo(j, tela, anterior) if _dentro_do_campo(anterior, passo) else None
@@ -431,17 +432,21 @@ class Ensino:
                 self.mao.focar(campo.ref)  # escrever não leva o cursor, e este Enter foi dado dentro do campo
                 self.vez.terminei()
             return self._apertar_teclas(self._apelido(j["id"]), passo.alvo)
+        pede = _pode_gravar(licao.passos, i)
         if passo.lugar:
             j, _ = self._janela_do_passo(licao, passo, lambda t: True)
-            return self._clicar_no_lugar(j, passo, passo.alvo or licao.nome)
+            return self._clicar_no_lugar(j, passo, passo.alvo or licao.nome, pede)
         j, tela = self._janela_do_passo(licao, passo, lambda t: bool((b := t.botao(passo.alvo)) and not b.travado))
         if passo.duplo and (caixa := tela.botao(passo.alvo).caixa):
             self._preparar(j)
+            if pede:
+                self._pedir_para_gravar(j, f"Dois cliques em “{passo.alvo}” em {tela.titulo}?", "dei os dois cliques")
+                self.mao.trazer_para_frente(j["id"])
             antes = {k["id"] for k in self.mao.janelas()}
             self._clique(j, caixa.x + caixa.largura / 2, caixa.meio, vezes=2)
             self.vez.terminei()
             return self._depois(self._apelido(j["id"]), set(tela.textos), antes, tela)
-        return self._clicar(self._apelido(j["id"]), passo.alvo, so_abre=passo.abre)
+        return self._clicar(self._apelido(j["id"]), passo.alvo, so_abre=passo.abre, pede=pede)
 
     # --- a correção no cartão ---
 
@@ -475,6 +480,29 @@ class Ensino:
         return valor
 
 
+def _conferir_valores(passos: tuple[Passo, ...], do: int, valores: dict[str, str]) -> tuple[dict[str, str], dict]:
+    """Antes de começar: nada faltando, nada em branco por descuido e nada do pedido perdido no caminho."""
+    valores = {nome: v for nome, v in valores.items() if v.strip()}  # vazio é valor que faltou
+    valores = {nome: "" if normalizar(v) == "em branco" else v for nome, v in valores.items()}
+    faltam = [p.alvo for p in passos[do:] if p.acao == "escrever" and p.muda and normalizar(p.alvo) not in valores]
+    if faltam:
+        nomes = ", ".join(dict.fromkeys(nome or "um campo sem nome" for nome in faltam))
+        raise NaoDeu(
+            f"falta o valor de {nomes}. Pergunte à pessoa e mande em valores. Só se ela disser que fica vazio, mande "
+            "“em branco”"
+        )
+    sabe = {normalizar(p.alvo): p.alvo for p in passos if p.acao == "escrever" and p.alvo}
+    de_fora = {nome: v for nome, v in valores.items() if nome not in sabe}
+    if de_fora and not any(p.acao == "completar" for p in passos):
+        so = f"só em {', '.join(sabe.values())}" if sabe else "em campo nenhum"
+        raise NaoDeu(
+            f"não comecei: esta lição não escreve em {', '.join(de_fora)}, {so}, e gravaria sem isso. Se a pessoa "
+            "pediu para escrever isso, faça a tarefa com preencher e clicar, na mesma ordem, ou pergunte se vai sem. "
+            "Se ela só citou para identificar, mande de novo sem isso"
+        )
+    return valores, de_fora
+
+
 def _o_que_falta(passo: Passo, cursor: str | None) -> str:
     """O que a IA faz num passo que muda a cada vez e não cabe num campo com nome."""
     if cursor is not None:
@@ -490,6 +518,29 @@ def _o_que_falta(passo: Passo, cursor: str | None) -> str:
         SENHA: "a senha é com a pessoa: peça para ela digitar e avisar quando terminar",
     }
     return prontas.get(passo.alvo, passo.alvo)
+
+
+def _pode_gravar(passos: tuple[Passo, ...], i: int) -> bool:
+    """Depois de escrever, o clique que fecha a tarefa costuma gravar, mesmo que o nome do botão não diga. E de um ponto
+    sem nome nunca se sabe. Se um cartão já passou depois do que foi escrito, fechar a janela não pede outro."""
+    from .ferramentas import TECLAS_LIVRES
+    from .mesa import GRAVAM, TECLAS_COM_LICENCA, TECLAS_F
+
+    passo, escreve = passos[i], ("escrever", "completar")
+    if passo.acao != "clicar" or passo.abre:
+        return False
+    if not passo.alvo:
+        return any(p.acao in escreve for p in passos[:i])
+    if i + 1 < len(passos):
+        return False
+    for p in reversed(passos[:i]):
+        if p.acao in escreve:
+            return True
+        if p.acao == "teclas" and p.alvo not in (TECLAS_LIVRES | TECLAS_COM_LICENCA) - TECLAS_F:
+            return False
+        if p.acao == "clicar" and not p.abre and (not p.alvo or set(normalizar(p.alvo).split()) & GRAVAM):
+            return False
+    return False
 
 
 def _dentro_do_campo(anterior: Passo | None, passo: Passo) -> bool:

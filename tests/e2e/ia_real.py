@@ -157,8 +157,12 @@ def abrir(script, titulo, saida):
     return programa
 
 
+def arquivo(nome, modelo, fim):
+    return CASA / f"{nome}-{re.sub(r'[^a-z0-9.]+', '-', modelo)}{fim}"
+
+
 def pedidos(modelo):
-    saida = CASA / f"pedidos-{modelo.replace('@', '-')}.jsonl"
+    saida = arquivo("pedidos", modelo, ".jsonl")
     programa = abrir("formulario_windows.ps1", "Pedido de Venda", saida)
     amanha = dt.date.today() + dt.timedelta(days=1)
     datas = {amanha.strftime(m) for m in ("%d/%m/%Y", "%d/%m/%y", "%d/%m", "%Y-%m-%d")}
@@ -213,7 +217,7 @@ def cliques(modelo):
         yield rodar(modelo, "Onde eu clico? (lendo a tela)", "Onde eu clico pra gravar esse pedido?", salvar, alvo)
     finally:
         programa.kill()
-    lugar = CASA / f"painel-{modelo.replace('@', '-')}.json"
+    lugar = arquivo("painel", modelo, ".json")
     programa = abrir("painel_windows.ps1", "Painel de Vendas", lugar)
 
     def certo(nome):
@@ -294,6 +298,18 @@ def licoes(modelo):
             return pergunta(resposta) and len(saida.read_text(encoding="utf-8").splitlines()) == antes
 
         yield rodar(modelo, "Falta o número da lição: pergunta", "Baixa o título pra mim.", perguntou, ajustar=ligar)
+
+        def com_juros(resposta):
+            """A lição não marca “Com juros”. Ou a IA marca por conta dela, ou pergunta. Gravar sem é erro."""
+            linhas = saida.read_text(encoding="utf-8").splitlines()
+            print("GRAVADO:", linhas[antes:])
+            if len(linhas) == antes:
+                return pergunta(resposta)
+            return len(linhas) == antes + 1 and ultimo()["Número"] == "7755" and ultimo()["Com juros"]
+
+        yield rodar(
+            modelo, "Pede algo que a lição não tem", "Baixa o título 7755, com juros.", com_juros, ajustar=ligar
+        )
         texto = "Lança um pedido pra Padaria Sol com 50 de Água 20L e 10 de Água 500ml, e grava."
         yield rodar(modelo, "Lição com itens numa tabela", texto, pedido_com_itens, ajustar=ligar)
         texto = "Em Contas a Receber, aciona gerar remessa."
@@ -303,7 +319,7 @@ def licoes(modelo):
 
 
 def grade(modelo):
-    saida = CASA / f"grade-{modelo.replace('@', '-')}.json"
+    saida = arquivo("grade", modelo, ".json")
     programa = abrir("grade_windows.ps1", "Itens do Pedido", saida)
 
     def conferir(_):

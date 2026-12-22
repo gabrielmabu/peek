@@ -192,7 +192,8 @@ ESTRITAS = {
 for _e in ESQUEMAS:
     if _e["name"] in ESTRITAS:
         _e["strict"] = True
-NOMES = {e["name"] for e in ESQUEMAS}
+ACEITAM = {e["name"]: set(e["input_schema"]["properties"]) for e in ESQUEMAS}
+NOMES = set(ACEITAM)
 # Só o que mostra coisa de fora. A resposta de preencher repetiria o número que a própria IA inventou.
 LEITURAS = {n for n in NOMES if n.startswith(("ler_", "ver_", "resumir_", "excel_ler", "planilha_de"))}
 
@@ -215,7 +216,9 @@ class Lancamento:
     antes: dict[str, str]  # como a tela estava
     escritos: set[str] = field(default_factory=set)
     palpites: dict[str, str] = field(default_factory=dict)  # campo e número que ninguém disse
+    apagados: set[str] = field(default_factory=set)  # a lição escreve neles, mas desta vez vão em branco
     avisada: bool = False  # a IA já foi mandada perguntar
+    ensinado: bool = False  # foi por uma lição: o que a pessoa deixou vazio ao ensinar é assim mesmo
 
 
 class Ferramentas(Mesa, Pastas, Ensino):
@@ -318,6 +321,8 @@ class Ferramentas(Mesa, Pastas, Ensino):
         try:
             if nome not in NOMES:
                 raise NaoDeu(f"não existe a ferramenta {nome}")
+            # Só o que está no esquema: há argumentos de uso interno, e um deles dispensa o cartão.
+            dados = {k: v for k, v in dados.items() if k in ACEITAM[nome]}
             saida = json.dumps(getattr(self, f"_{nome}")(**dados), ensure_ascii=False)
             if nome in LEITURAS:
                 self.ouvir(saida)
@@ -702,17 +707,52 @@ class Ferramentas(Mesa, Pastas, Ensino):
             raise NaoDeu("a tela mudou desde a última leitura. Leia de novo")
         return atual
 
-    def _conferir_lancamento(self, id_: str, tela: Tela, botao: str, faltou: set[str]) -> list[tuple[str, str]]:
+    def _pedir_para_gravar(self, j: dict, titulo: str, fiz: str, meio: bool = False) -> None:
+        """O cartão de quem grava por tecla ou por um ponto da tela, com as mesmas conferências do botão com nome."""
+        if j["id"] in self.lancamentos:
+            self._autorizar_gravar(j, self._ler(j["id"]), titulo, fiz, meio)
+        elif not self.autorizar(titulo, self._resumo(j["id"])):
+            raise NaoDeu("a pessoa não autorizou. Não tente de novo sem ela pedir")
+
+    def _autorizar_gravar(self, j: dict, tela: Tela, titulo: str, fiz: str, meio: bool = False) -> Tela:
+        """Confere o lançamento e mostra o cartão. Devolve a tela como a pessoa aprovou."""
+        faltou, releu = self.pendentes.get(j["id"], (set(), True))
+        nomes = ", ".join(sorted(n or "campo sem nome" for n in faltou))
+        if not releu:
+            raise NaoDeu(f"não {fiz}: não confirmei {nomes}. Leia a tela e corrija antes")
+        ressalvas = self._conferir_lancamento(j["id"], tela, fiz, faltou, meio)
+        # O que aparece no cartão vem da tela agora, não do que a IA contou.
+        resumo = ([("Não confirmei", nomes)] if faltou else []) + self._resumo(j["id"], tela) + ressalvas
+        decisao = self.autorizar(titulo, resumo, "corrigir" if j["id"] in self.lancamentos else "")
+        while decisao == "sempre":  # “Corrigir e ensinar”
+            for licao in self.corrigir_na_tela(j, tela):
+                self.avisar(f"Aprendi. {licao.descrever()}")
+            tela = self._ler(j["id"])
+            decisao = self.autorizar(titulo, self._resumo(j["id"], tela), "corrigir")
+        if not decisao:
+            raise NaoDeu("a pessoa não autorizou. Não tente de novo sem ela pedir")
+        nova = self._ler(j["id"])
+        if [(c.rotulo, c.valor) for c in nova.campos] != [(c.rotulo, c.valor) for c in tela.campos]:
+            raise NaoDeu(f"os campos mudaram depois da autorização, então não {fiz}. Leia a tela")
+        return nova
+
+    def _conferir_lancamento(
+        self, id_: str, tela: Tela, fiz: str, faltou: set[str], meio: bool = False
+    ) -> list[tuple[str, str]]:
         """Antes de gravar: a IA esqueceu, chutou ou aproveitou alguma coisa? Na primeira vez, ela tem de perguntar.
 
-        Se insistir, a pessoa decide, com a ressalva escrita no cartão.
+        Se insistir, a pessoa decide, com a ressalva escrita no cartão. `meio`: a tecla pode só passar para o campo
+        seguinte, e campo vazio ainda não quer dizer nada.
         """
         feito = self.lancamentos.get(id_)
         if not feito:
             return []
         agora = {c.rotulo: c.valor.strip() for c in tela.campos if c.rotulo and not c.travado}
-        faz_falta = [n for n, v in agora.items() if not v and IMPORTANTE.search(normalizar(n)) and n not in faltou]
-        em_branco = [n for n, v in agora.items() if not v and (n in faz_falta or AVISAR.search(normalizar(n)))]
+        vazios = [] if meio else [n for n, v in agora.items() if not v]
+        estranhos = [] if feito.ensinado else vazios
+        faz_falta = [n for n in estranhos if IMPORTANTE.search(normalizar(n)) and n not in faltou]
+        em_branco = [n for n in estranhos if n in faz_falta or AVISAR.search(normalizar(n))]
+        em_branco += [n for n in vazios if n in feito.apagados and n not in em_branco]
         palpites = [f"{n} {v}" for n, v in feito.palpites.items() if agora.get(n)]
         sobras = []
         if not CORRIGIR.search(normalizar(self.pedido)):  # para corrigir um cadastro, o resto fica como estava
@@ -728,8 +768,8 @@ class Ferramentas(Mesa, Pastas, Ensino):
         if motivos and not feito.avisada:
             feito.avisada = True
             raise NaoDeu(
-                f"não cliquei em {botao}: {'; '.join(motivos)}. Se ela não disse, ou se a opção que ela pediu não "
-                "existe, pergunte a ela. Só clique de novo se tiver certeza de que é para ficar assim"
+                f"não {fiz}: {'; '.join(motivos)}. Se ela não disse, ou se a opção que ela pediu não existe, pergunte "
+                "a ela. Só repita se tiver certeza de que é para ficar assim"
             )
         ressalvas = (("Você não disse", palpites), ("Em branco", em_branco), ("Já estava na tela", sobras))
         return [(titulo, ", ".join(itens)) for titulo, itens in ressalvas if itens]
@@ -739,7 +779,7 @@ class Ferramentas(Mesa, Pastas, Ensino):
         palavras = {p for p in normalizar(valor).split() if len(p) > 2 and not p.isdigit()}
         return bool(palavras & set(normalizar(self.falado).split()) or numeros(valor) & numeros(self.falado))
 
-    def _clicar(self, janela: str, botao: str, so_abre: bool = False) -> dict:
+    def _clicar(self, janela: str, botao: str, so_abre: bool = False, pede: bool = False) -> dict:
         j = self._janela(self._real(janela))
         tela = self._ler(j["id"])
         # O que a pessoa mostrou com esse nome vale mais do que um botão que por acaso se chama assim.
@@ -754,27 +794,9 @@ class Ferramentas(Mesa, Pastas, Ensino):
             motivo = f"há {iguais} iguais. Use olhar e clicar_em" if iguais > 1 else "leia a tela de novo"
             motivo += ", ou use pedir_para_mostrar"
             raise NaoDeu(f"não há um único botão ativo chamado “{botao}”: {motivo}")
-        if self._grava(alvo.rotulo) and not so_abre:
-            faltou, releu = self.pendentes.get(j["id"], (set(), True))
-            nomes = ", ".join(sorted(n or "campo sem nome" for n in faltou))
-            if not releu:
-                raise NaoDeu(f"não cliquei em {alvo.rotulo}: não confirmei {nomes}. Leia a tela e corrija antes")
-            ressalvas = self._conferir_lancamento(j["id"], tela, alvo.rotulo, faltou)
-            # O que aparece no cartão vem da tela agora, não do que a IA contou.
-            resumo = ([("Não confirmei", nomes)] if faltou else []) + self._resumo(j["id"], tela)
-            resumo += ressalvas
+        if (pede or self._grava(alvo.rotulo)) and not so_abre:
             titulo = f"Clicar em “{alvo.rotulo}” em {tela.titulo}?"
-            decisao = self.autorizar(titulo, resumo, "corrigir" if j["id"] in self.lancamentos else "")
-            while decisao == "sempre":  # “Corrigir e ensinar”
-                for licao in self.corrigir_na_tela(j, tela):
-                    self.avisar(f"Aprendi. {licao.descrever()}")
-                tela = self._ler(j["id"])
-                decisao = self.autorizar(titulo, self._resumo(j["id"], tela), "corrigir")
-            if not decisao:
-                raise NaoDeu("a pessoa não autorizou. Não tente de novo sem ela pedir")
-            nova = self._ler(j["id"])
-            if [(c.rotulo, c.valor) for c in nova.campos] != [(c.rotulo, c.valor) for c in tela.campos]:
-                raise NaoDeu("os campos mudaram depois da autorização. Nada foi clicado")
+            nova = self._autorizar_gravar(j, tela, titulo, f"cliquei em {alvo.rotulo}")
             alvo = nova.botao(alvo.rotulo)
             if not alvo:
                 raise NaoDeu("o botão sumiu antes do clique")
@@ -831,8 +853,9 @@ class Ferramentas(Mesa, Pastas, Ensino):
         if teclas not in TECLAS_LIVRES:
             if self._basta_a_licenca(j, tela, teclas):
                 self._licenca(j)
-            elif not self.autorizar(f"Apertar {teclas} em {tela.titulo}?", self._resumo(j["id"], tela)):
-                raise NaoDeu("a pessoa não autorizou essas teclas")
+            else:
+                titulo = f"Apertar {teclas} em {tela.titulo}?"
+                self._pedir_para_gravar(j, titulo, f"apertei {teclas}", meio=teclas == "enter")
         self.vez.esperar()
         ids = {k["id"] for k in self.mao.janelas()}
         self.mao.teclas(teclas, j["id"])

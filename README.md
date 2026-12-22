@@ -97,13 +97,17 @@ Com o Gemini, o Piko escolhe o modelo pela tarefa:
 
 Se um deles estiver cheio, demorar ou não existir na sua conta, ele tenta outro.
 
+Lançar um pedido custou cerca de US$ 0,0025 na medição de dezembro de 2026, com dados inventados. O Google avisa que os
+preços do Flash dobram em janeiro de 2027. O gasto do seu dia aparece no fim do menu.
+
 O Piko não entra com o login do Claude por conta própria: a Anthropic não permite isso em programas de terceiros. Para
 usar o seu plano, feche o aplicativo do Claude por completo, escolha essa opção no Piko e abra o Claude de novo.
 
 ## Quem manda é você
 
 - O cartão de autorização é decidido pelo código, não pela IA. Ela não tem como aprovar a si mesma, e nada escrito
-  numa tela ou num e-mail muda essa regra.
+  numa tela ou num e-mail muda essa regra. Vale para botão, para tecla que grava, como F10, e para o clique que fecha
+  uma tarefa ensinada, mesmo num desenho sem nome.
 - Em cada programa, ele pede licença para usar o mouse e o teclado. Responda "sempre" para não perguntar de novo.
 - O que ele leu numa janela não vai para um site sem você ver: um cartão mostra o texto, de onde sai e para onde vai.
 - Arquivos: ele mostra o plano antes de mover ou renomear, nunca apaga nem grava por cima, e "desfaz a arrumação"
@@ -124,7 +128,7 @@ usar o seu plano, feche o aplicativo do Claude por completo, escolha essa opçã
 | O conteúdo das notas em XML: as contas são feitas aqui | Nome, pasta e data dos arquivos que ele procurar. O conteúdo, só se você autorizar |
 | O que os avisos vigiam | O que você contou no tour e as anotações, no começo de cada conversa |
 | Os cliques que ele observa para oferecer ajuda, só na memória | O nome das tarefas ensinadas parecidas com o pedido e os valores que nelas são sempre iguais |
-| As lições, com a aparência dos botões sem nome | |
+| As lições, com a aparência dos botões sem nome | Com o Gemini, as instruções do Piko e a lista de ferramentas ficam guardadas no Google por até 30 minutos, para cada resposta custar menos. Nada da tela nem do pedido entra nessa cópia |
 | As teclas que você usa enquanto ensina: ele sabe que você escreveu, não o quê, e depois lê o campo | |
 
 Numa empresa, combine antes com a TI e avise quem trabalha perto do microfone.

@@ -240,6 +240,37 @@ def test_repete_com_outro_valor_e_pede_o_cartao(sala):
     assert any("f10" in titulo for titulo, *_ in cartoes)  # gravar continua com a pessoa
 
 
+def test_valor_em_branco_por_descuido_nao_passa(sala):
+    """Uma IA mandou o número vazio e baixou um título sem número. Vazio é valor que faltou."""
+    erp, f, cartoes, ensinar, _ = sala
+    ensinar("dar baixa no boleto 4512", baixa)
+    antes = len(erp.salvos)
+    f.novo_pedido("Dá baixa no boleto")
+    f.tarefas_ensinadas("Dá baixa no boleto")
+    vazio = {"licao": "l1", "valores": [{"campo": "Número", "valor": " "}, {"campo": "Vendedor", "valor": ""}]}
+    saida, erro = f.usar("seguir_licao", {**vazio, "do_passo": 1})
+    assert erro and "falta o valor de Número" in saida and len(erp.salvos) == antes
+    for dito, ficou in (("", "Ana"), ("em branco", "")):  # vazio não apaga o que é fixo; para apagar, é preciso dizer
+        cartoes.clear()
+        valores = [{"campo": "Número", "valor": "9981"}, {"campo": "Vendedor", "valor": dito}]
+        saida, erro = f.usar("seguir_licao", {"licao": "l1", "valores": valores, "do_passo": 1})
+        assert not erro and erp.salvos[-1]["Vendedor"] == ficou, saida
+        linhas = dict(next(linhas for titulo, linhas, _ in cartoes if "f10" in titulo))
+        assert linhas.get("Em branco", "") == ("" if ficou else "Vendedor")  # o Cliente ela já deixava vazio
+
+
+def test_o_que_a_licao_nao_escreve_nao_se_perde(sala):
+    erp, f, _, ensinar, _ = sala
+    ensinar("dar baixa no boleto 4512", baixa)
+    antes = len(erp.salvos)
+    f.novo_pedido("Dá baixa no boleto 9981 com 10 de desconto")
+    f.tarefas_ensinadas("Dá baixa no boleto 9981 com 10 de desconto")
+    valores = [{"campo": "Número", "valor": "9981"}, {"campo": "Desconto", "valor": "10"}]
+    saida, erro = f.usar("seguir_licao", {"licao": "l1", "valores": valores, "do_passo": 1})
+    assert erro and "não escreve em desconto, só em Número, Vendedor" in saida
+    assert len(erp.salvos) == antes and "Novo" not in erp.cliques[-1:]
+
+
 def test_para_onde_nao_da_e_diz_o_passo(sala):
     erp, f, _, ensinar, autorizar = sala
     ensinar("dar baixa no boleto 4512", baixa)
@@ -392,8 +423,10 @@ def test_tabela_vira_um_passo_que_a_ia_completa(sala):
     (dica,) = f.tarefas_ensinadas("Lança um pedido")
     assert dica["muda"] == ["escrever os itens na tabela"]
     antes = len(erp.salvos)
-    saida, erro = f.usar("seguir_licao", {"licao": "l1", "valores": [], "do_passo": 1})
+    itens = [{"campo": "itens", "valor": "30 de Água 20L"}]
+    saida, erro = f.usar("seguir_licao", {"licao": "l1", "valores": itens, "do_passo": 1})
     agora = json.loads(saida)["agora_e_com_voce"]
+    assert json.loads(saida)["ainda_nao_escrevi"] == {"itens": "30 de Água 20L"}
     assert not erro and "digitar_tabela" in agora and "do_passo 3" in agora and len(erp.salvos) == antes
     assert erp.sem_nome == (160, 312, 1) and "o cursor já está" in agora  # a célula em que a pessoa começou
     assert json.loads(saida)["janela"] == "j1" and "conteudo_da_tela" in saida  # diz em que janela continuar
@@ -658,6 +691,83 @@ def test_menu_que_so_abre_uma_tela_nao_pede_cartao():
     assert [p.alvo for p in marcados if p.abre] == ["Baixar título"]  # Excluir e Salvar continuam com o cartão
     licao = L("como", ("x",), "erp", "Contas", tuple(marcados))
     assert interpretar(escrever(licao), "x") == licao
+
+
+def test_o_que_fecha_a_tarefa_pede_cartao_mesmo_sem_nome():
+    """“Fechar venda” e um desenho sem nome também gravam. A promessa é nunca gravar sem o sim da pessoa."""
+    from piko.assistente.ensino import _pode_gravar
+    from piko.licoes import Passo
+
+    escreve, sem_nome = Passo("escrever", "Número", valor="1"), Passo("clicar", "", lugar=Lugar("cima-esquerda", 9, 9))
+    venda, salvar, fechar = Passo("clicar", "Fechar venda"), Passo("clicar", "Salvar"), Passo("clicar", "Fechar")
+    for passos, pedem in (
+        ((escreve, venda), [1]),
+        ((escreve, venda, escreve), []),  # no meio, e o nome não diz que grava
+        ((sem_nome, escreve, sem_nome, sem_nome), [2, 3]),  # antes de escrever, não há o que gravar
+        ((escreve, salvar, fechar), []),  # Salvar já pede o dele, e fechar a janela não precisa de outro
+        ((escreve, Passo("teclas", "f10"), fechar), []),
+        ((escreve, Passo("teclas", "tab"), fechar), [2]),
+        ((Passo("clicar", "Relatórios"), fechar), []),
+    ):
+        assert [i for i in range(len(passos)) if _pode_gravar(passos, i)] == pedem, passos
+
+
+def test_licao_que_termina_num_desenho_pede_o_cartao(sala, monkeypatch):
+    np = pytest.importorskip("numpy")
+    from piko import figura
+    from piko.licoes import Licao, Passo
+
+    erp, f, cartoes, _, autorizar = sala
+    desenho = np.full((600, 800), 240, np.float32)
+    desenho[305:320, 505:560:4] = 30
+    monkeypatch.setattr(figura, "da_janela", lambda mao, j: desenho)
+    f.mostrar_lugar = lambda fala, alvos: (530, 312)
+    lugar = f.ensinar_onde("gerar remessa").alvo.lugar
+    contas = "Contas a Receber"
+    passos = (Passo("escrever", "Vendedor", contas, "Ana"), Passo("clicar", "", contas, lugar=lugar))
+    f.licoes.guardar(Licao("como", ("fechar o caixa",), "erp", contas, passos))
+    f.novo_pedido("Fecha o caixa")
+    f.tarefas_ensinadas("Fecha o caixa")
+    cartoes.clear()
+    autorizar.resposta = lambda titulo: "ponto que você me mostrou" not in titulo
+    pedido = {"licao": "l1", "valores": [], "do_passo": 1}
+    saida, erro = f.usar("seguir_licao", pedido)
+    assert erro and "não autorizou" in saida and erp.sem_nome is None  # disse não: nada foi clicado
+    titulo, linhas, ensina = cartoes[-1]
+    assert "Clicar no ponto que você me mostrou para fechar o caixa, em Contas a Receber?" == titulo
+    assert ("Vendedor", "Ana") in linhas and ensina == "corrigir"
+    autorizar.resposta = True
+    saida, erro = f.usar("seguir_licao", pedido)
+    assert not erro and erp.sem_nome == (530, 312, 1), saida
+
+
+def test_a_ia_nao_dispensa_o_cartao(sala):
+    """so_abre é de uso interno: nem uma IA enganada por um texto da tela pode usar isso para gravar direto."""
+    erp, f, cartoes, _, autorizar = sala
+    autorizar.resposta = False
+    f.novo_pedido("Salva")
+    f.usar("listar_janelas", {})
+    f.usar("ler_tela", {"janela": "j1", "procurar": ""})
+    saida, erro = f.usar("clicar", {"janela": "j1", "botao": "Salvar", "so_abre": True, "pede": False})
+    assert erro and "não autorizou" in saida and len(cartoes) == 1 and not erp.salvos
+
+
+def test_tecla_que_grava_confere_como_o_botao(sala):
+    """Em muito sistema quem grava é o F10. Número que ninguém disse não passa por ali sem aviso."""
+    erp, f, cartoes, _, _ = sala
+    erp.valores["Quantidade"] = ""
+    f.novo_pedido("Lança água pra Padaria Sol e grava")
+    f.usar("listar_janelas", {})
+    f.usar("ler_tela", {"janela": "j1", "procurar": ""})
+    campos = [{"campo": "c1", "valor": "Padaria Sol"}, {"campo": "c5", "valor": "350"}]
+    f.usar("preencher", {"janela": "j1", "campos": campos})
+    saida, erro = f.usar("apertar_teclas", {"janela": "j1", "teclas": "F10"})
+    assert erro and "não apertei f10: a pessoa não disse Quantidade 350" in saida and not erp.salvos
+    cartoes.clear()
+    saida, erro = f.usar("apertar_teclas", {"janela": "j1", "teclas": "F10"})
+    assert not erro and len(erp.salvos) == 1, saida
+    titulo, linhas, ensina = cartoes[-1]
+    assert ("Você não disse", "Quantidade 350") in linhas and ensina == "corrigir"
 
 
 def test_menu_que_some_com_o_clique_nao_se_perde(sala):

@@ -29,6 +29,8 @@ GRAVAM = set(PERIGOSOS) | {
     "salvar", "gravar", "confirmar", "ok", "sim", "finalizar", "concluir", "aprovar", "faturar", "comprar",
     "assinar", "publicar", "compartilhar", "postar", "responder", "encaminhar", "instalar", "desinstalar",
     "aceitar", "aceito", "concordo", "autorizar", "permitir", "processar", "lancar", "reservar", "agendar",
+    "registrar", "efetivar", "efetuar", "liquidar", "quitar", "cadastrar", "salva", "grava", "confirma", "registra",
+    "efetiva", "finaliza", "conclui", "envia", "transmite", "exclui", "apaga", "cancela", "estorna",
     "send", "delete", "pay", "buy", "submit", "post", "share", "publish", "accept", "allow", "confirm", "save", "yes",
 }  # fmt: skip
 COFRES = {"1password", "bitwarden", "keepass", "keepassxc", "lastpass", "dashlane", "credentialuibroker"}
@@ -78,7 +80,7 @@ def esquemas(objeto, texto) -> list[dict]:
             janela=janela,
             x=_numero("x na imagem"),
             y=_numero("y na imagem"),
-            descricao=texto("o que há nesse ponto, como botão Enviar"),
+            descricao=texto("o que há nesse ponto, como botão Enviar. Num ícone sem texto, o que ele faz, como salvar"),
             tipo=escolha("simples", "duplo", "direito"),
         ),
         f(
@@ -448,8 +450,7 @@ class Mesa:
         self.quadro.pulso(px, py)
         if self._grava(nome) or self._grava(descricao):
             rotulo = nome or descricao
-            if not self.autorizar(f"Clicar em “{rotulo}” em {j['title']}?", self._resumo(j["id"])):
-                raise NaoDeu("a pessoa não autorizou. Não tente de novo sem ela pedir")
+            self._pedir_para_gravar(j, f"Clicar em “{rotulo}” em {j['title']}?", f"cliquei em {rotulo}")
             self.mao.trazer_para_frente(j["id"])
         if self.devagar:
             time.sleep(0.6)

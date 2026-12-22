@@ -1,5 +1,8 @@
 """O que a pessoa ensina: guardar, achar de novo e não misturar uma tela com outra."""
 
+import os
+from pathlib import Path
+
 import pytest
 
 from piko.licoes import (
@@ -96,6 +99,21 @@ def test_valor_corrigido_nos_dois_sentidos_nao_briga(licoes):
     licoes.guardar(um)
     licoes.guardar(Licao("valor", (), "erp", "Pedido", campo="Produto", de="Água 20L Retornável", para="Água 20L"))
     assert [(x.de, x.para) for x in licoes.lista] == [("Água 20L Retornável", "Água 20L")]
+
+
+def test_dois_arquivos_na_mesma_hora_nao_enganam(licoes, monkeypatch):
+    """No Windows, o relógio do disco anda aos saltos: a lição trocada tinha a mesma hora e o mesmo tamanho."""
+    hora = 1_700_000_000_000_000_000
+    escreve = Path.write_text
+
+    def na_mesma_hora(self, *partes, **resto):
+        escreve(self, *partes, **resto)
+        os.utime(self, ns=(hora, hora))
+
+    monkeypatch.setattr(Path, "write_text", na_mesma_hora)
+    for de, para in (("A", "B"), ("B", "A")):
+        licoes.guardar(Licao("valor", (), "erp", "Pedido", campo="Produto", de=de, para=para))
+        assert [(x.de, x.para) for x in licoes.lista] == [(de, para)]
 
 
 def test_tarefa_pelo_pedido(licoes):
