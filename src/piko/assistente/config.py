@@ -38,7 +38,7 @@ class Config:
     convidado: bool = False  # já ofereceu o tour
     liberados: list = field(default_factory=list)  # programas com “sempre” no mouse e no teclado
     historico: bool = True  # guarda por uma semana, neste computador, o que foi pedido e o que ele fez
-    limite_do_dia: float = 1.0  # US$ gastos com a IA num dia até ele perguntar se continua. Zero: não pergunta
+    limite_diario: float = 1.0  # dólares com a IA. Passou disso, pergunta antes de continuar. Zero: sem limite
 
     @classmethod
     def ler(cls) -> Config:

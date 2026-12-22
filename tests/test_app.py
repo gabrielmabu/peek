@@ -417,23 +417,23 @@ def test_pronto_por_voz_ou_toque_termina_a_aula(app):
     app.ensinando = False
 
 
-def test_no_limite_do_dia_pergunta_antes_de_gastar_mais(app):
-    cartoes, gasto, resposta = [], [0.5], [False]
-    app.gastos.de_hoje = lambda: gasto[0]
-    app.autorizar = lambda titulo, detalhes, sempre="": cartoes.append(dict(detalhes)) or resposta[0]
-    app._limitar(1.0)
-    assert app._pode_gastar() and not cartoes
-    gasto[0] = 1.2
-    assert not app._pode_gastar() and not app._pode_gastar() and len(cartoes) == 2  # disse não: nada mais é gasto
+def test_passou_do_limite_do_dia_ele_pergunta(app, monkeypatch):
+    from piko.assistente import app as modulo
+
+    cartoes, resposta = [], [False]
+    app.autorizar = lambda titulo, detalhes, sempre="": cartoes.append((titulo, dict(detalhes))) or resposta[0]
+    assert app.config.limite_diario == 1.0 and app._cabe_no_limite() and not cartoes
+    app.gastos.somar("gemini-3.6-flash", {"entrada": 2_000_000})  # 1,50
+    assert not app._cabe_no_limite() and "Passei do limite" in cartoes[0][0]
+    assert cartoes[0][1]["Se continuar"] == "pergunto de novo depois de mais US$ 1,00"
     resposta[0] = True
-    assert app._pode_gastar() and cartoes[-1]["Se continuar"] == "pergunto de novo em US$ 2,20"
-    gasto[0] = 2.1
-    assert app._pode_gastar() and len(cartoes) == 3
-    gasto[0] = 2.3
-    assert app._pode_gastar() and len(cartoes) == 4
-    app._limitar(0)
-    gasto[0] = 99
-    assert app._pode_gastar() and len(cartoes) == 4
+    assert app._cabe_no_limite() and app._cabe_no_limite() and len(cartoes) == 2  # o sim vale até gastar mais um dólar
+    monkeypatch.setattr(modulo, "pedir_texto", lambda *a, **k: "2,50")
+    app.mudar_limite()
+    assert app.config.limite_diario == 2.5 and modulo.Config.ler().limite_diario == 2.5
+    monkeypatch.setattr(modulo, "pedir_texto", lambda *a, **k: "muito")
+    app.mudar_limite()
+    assert app.config.limite_diario == 2.5
 
 
 def test_okay_solto_nao_vai_para_a_ia(app):

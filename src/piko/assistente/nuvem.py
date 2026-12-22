@@ -14,7 +14,7 @@ from .compativel import Ocupado, Recusado, pedir
 
 BASE = "https://generativelanguage.googleapis.com/v1beta"
 # Do melhor para o que sobrar. Os dois primeiros só transcrevem. O último conversa, e por isso leva instrução.
-MODELOS = ("gemini-transcribe-1", "gemini-3.5-transcribe", "gemini-3.8-flash")
+MODELOS = ("gemini-transcribe-1", "gemini-3.5-transcribe", "gemini-3.5-flash-lite")
 PALAVRAS = ("Piko", "Excel", "WhatsApp", "Instagram", "Gmail", "Outlook", "Pix", "boleto", "NF-e", "DANFE", "CNPJ")
 INSTRUCAO = (
     "Transcreva em português do Brasil exatamente o que a pessoa diz neste áudio. Responda só com a transcrição, sem "

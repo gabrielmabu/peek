@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 from .. import atalhos, letras
 from ..avisos import Avisos
 from ..executor import NaoDeu
+from ..formatos import ValorInvalido, numero
 from ..licoes import Licoes
 from ..mao import ErroMao, Mao
 from ..perfil import PERIGOSOS, pasta_de_dados
@@ -37,13 +38,14 @@ from .agente import NADA, SEM_NOME, Agente, pergunta
 from .atalho import DoisEsc, escutar_atalho
 from .atencao import HA_FALA, PARAR, Atencao, resposta, tirar_nome
 from .avatar import Avatar, Balao, Escrever, atravessar, desenhar
-from .compativel import AUTOMATICO, AgenteCompativel, Recusado, pedir
+from .compativel import AUTOMATICO, CAPAZ, FILAS, AgenteCompativel, Recusado, pedir
 from .config import Config, abrir_com_o_windows, apagar_chave, guardar_chave, ler_chave, ligar_ao_claude
 from .decisao import escolher
 from .ferramentas import Ferramentas
 from .janelas import ESCUTAS, Ajustes, BoasVindas, Escuta, aviso, pedir_texto, sim_ou_nao
 from .quadro import Quadro
 from .rapido import alvo_na_tela, aula_pedida, interpretar, programa_pedido, so_concorda
+from .registro import dolar
 from .relato import Relato
 from .sugestoes import BomSenso, Observador, Sugestao
 from .tour import VOLTA, Rotina, Tour
@@ -117,7 +119,6 @@ O_QUE_FALTA = (
 )
 PAUSA_NO_TOUR = 2500  # milissegundos. Quem conta do próprio trabalho para no meio da frase para pensar
 LARGA_ISSO = {"cancela", "cancelar", "esquece", "deixa pra la", "desisto"}
-LIMITES = (0.5, 1.0, 2.0, 5.0, 0.0)  # dólares por dia, em Ajustes. Zero: sem limite
 CONTINUACAO = 4  # segundos em que o Gemini ainda ouve depois de um pedido, para quem fez uma pausa no meio
 ENQUANTO_ISSO = ("Deixa comigo.", "Um instante.", "Já estou vendo.", "Tá, vou fazer.")
 MESES = "janeiro fevereiro março abril maio junho julho agosto setembro outubro novembro dezembro".split()
@@ -154,7 +155,6 @@ class Assistente(QObject):
         super().__init__()
         self.registro = registro.iniciar()
         self.gastos = registro.Gastos()
-        self.pode_ir_ate = ("", 0.0)  # (dia, dólares): a pessoa já disse que hoje pode passar do limite até aqui
         self.config = Config.ler()
         self.relato = Relato(self.config.historico)
         self.cliente, self.mao, self.conector = cliente, mao, conector
@@ -310,10 +310,10 @@ class Assistente(QObject):
         self._testar_chave()
         return True
 
-    def usar_gemini(self) -> bool:
+    def usar_gemini(self, modelo: str = AUTOMATICO) -> bool:
         if not ler_chave("gemini") and not self._pedir_chave(CHAVE_DO_GEMINI, "gemini"):
             return False
-        self.trocar_modelo(*GEMINI)
+        self.trocar_modelo(modelo, GEMINI[1])
         self._testar_chave()
         return True
 
@@ -361,7 +361,7 @@ class Assistente(QObject):
                 if url:
                     lista = pedir(url.rstrip("/") + "/models", ler_chave(conta), prazo=30).get("data") or []
                     nomes = [str(m.get("id", "")).removeprefix("models/") for m in lista]
-                    if nomes and modelo not in (*nomes, AUTOMATICO):
+                    if nomes and modelo not in (*nomes, *FILAS):
                         raise RuntimeError(f"A chave funciona, mas não achei o modelo {modelo}")
                 else:
                     cliente_do_claude(ler_chave(), 30).models.retrieve(modelo)
@@ -501,7 +501,7 @@ class Assistente(QObject):
         if self.agente:
             return self.agente
         falas = (self._falar, self.pedaco.emit, self.passo.emit)
-        comum = {"contexto": self.config.pessoal, "gasto": self.gastos.somar, "pode_gastar": self._pode_gastar}
+        comum = {"contexto": self.config.pessoal, "gasto": self.gastos.somar, "pode_gastar": self._cabe_no_limite}
         if self.config.url:
             chave = ler_chave(self._conta())
             self.agente = AgenteCompativel(
@@ -517,23 +517,6 @@ class Assistente(QObject):
             self.cliente, self._ferramentas(), *falas, self.config.modelo, self.config.esforco, **comum
         )
         return self.agente
-
-    def _pode_gastar(self) -> bool:
-        """No limite do dia, pergunta antes de gastar mais. Com o sim, só volta a perguntar depois de outro tanto."""
-        limite, gasto, dia = self.config.limite_do_dia, self.gastos.de_hoje(), dt.date.today().isoformat()
-        ate = self.pode_ir_ate[1] if self.pode_ir_ate[0] == dia else limite
-        if not limite or gasto < max(ate, limite):
-            return True
-        proximo = gasto + limite
-        detalhes = [
-            ("Hoje", f"cerca de {registro.dolar(gasto)}, pela minha estimativa"),
-            ("Limite", f"{registro.dolar(limite)} por dia. Dá para mudar em Ajustes"),
-            ("Se continuar", f"pergunto de novo em {registro.dolar(proximo)}"),
-        ]
-        if not self.autorizar("Cheguei ao limite de gasto de hoje. Continuo?", detalhes):
-            return False
-        self.pode_ir_ate = (dia, proximo)
-        return True
 
     def _aquecer(self) -> None:
         """Enquanto a pessoa fala ou escreve, a IA já se prepara."""
@@ -855,13 +838,14 @@ class Assistente(QObject):
     def _trabalhar(self) -> None:
         while True:
             pedido, com_ele = self.fila.get()
-            inicio, chamadas, gasto = time.monotonic(), self.gastos.chamadas(), self.gastos.de_hoje()
+            inicio, chamadas, gasto = time.monotonic(), self.gastos.chamadas(), self.gastos.gasto()
             self.relato.comecar(pedido)
             como = ""
             try:
                 dito, como = self._atender(pedido, com_ele)
                 self.respondeu.emit(dito)
-                self.registro.info("pedido atendido em %.1f s", time.monotonic() - inicio)
+                custou = dolar(self.gastos.gasto() - gasto, 3)
+                self.registro.info("pedido atendido em %.1f s, %s", time.monotonic() - inicio, custou)
             except (RuntimeError, ErroMao) as erro:  # já vem explicado: o caminho no código não ajudaria ninguém
                 dito = explicar(erro)
                 self.registro.warning("pedido: %s", registro.sem_chave(dito))
@@ -873,7 +857,7 @@ class Assistente(QObject):
             if dito.strip() == NADA or como == "conversa":
                 self.relato.largar()  # não era com ele, ou não era pedido
             else:
-                gasto = max(0.0, self.gastos.de_hoje() - gasto)
+                gasto = max(0.0, self.gastos.gasto() - gasto)
                 self.relato.terminar(dito, como, max(0, self.gastos.chamadas() - chamadas), gasto)
 
     def _atender(self, pedido: str, com_ele: bool) -> tuple[str, str]:
@@ -894,6 +878,17 @@ class Assistente(QObject):
         self.gastos.pedido()
         agente = self._agente()
         return agente.conversar(pedido if com_ele else f"{pedido}\n{SEM_NOME}"), agente.modelo
+
+    def _cabe_no_limite(self) -> bool:
+        """Passou do limite do dia, só continua com o sim da pessoa. Vale também no meio de um pedido comprido."""
+        limite = self.config.limite_diario
+        if self.gastos.cabe(limite):
+            return True
+        detalhes = [("Gasto", self.gastos.hoje()), ("Se continuar", f"pergunto de novo depois de mais {dolar(limite)}")]
+        if not self.autorizar("Passei do limite de gasto de hoje. Continuo?", detalhes):
+            return False
+        self.gastos.liberar()
+        return True
 
     # --- ensinar: a thread do agente espera a pessoa mostrar ---
 
@@ -1007,7 +1002,7 @@ class Assistente(QObject):
     def _no_alvo(self, pedido: str, acao: str, nome: str) -> str:
         """“Onde eu clico?” e “clica em…”: acha o botão sem a IA grande. Vazio quando não dá para ter certeza."""
         decidir = None
-        if self.config.url == GEMINI[1] and self.config.modelo == AUTOMATICO:
+        if self.config.url == GEMINI[1] and self.config.modelo in FILAS:
             chave = ler_chave(self._conta())
             decidir = lambda pergunta, opcoes: escolher(chave, pedido, pergunta, opcoes, self.gastos.somar)  # noqa: E731
         dito = self._ferramentas().no_alvo(pedido, acao, nome, decidir)
@@ -1502,7 +1497,9 @@ class Assistente(QObject):
         for nome, modelo in MODELOS.items():
             ativo = self.config.modelo == modelo and not self.config.url
             item(m, nome, lambda x=modelo: self._escolher_claude(x), ativo)
-        item(m, "Gemini, com a sua chave", self.usar_gemini, self.config.url == GEMINI[1])
+        for nome, modelo in (("Gemini, econômico", AUTOMATICO), ("Gemini, mais capaz e mais caro", CAPAZ)):
+            ativo = self.config.url == GEMINI[1] and self.config.modelo == modelo
+            item(m, nome, lambda x=modelo: self.usar_gemini(x), ativo)
         item(m, "Outro: Ollama…", self.pedir_outro_modelo, bool(self.config.url) and self.config.url != GEMINI[1])
         m.addSeparator()
         item(m, "Trocar a chave do Claude", self.pedir_chave)
@@ -1519,10 +1516,6 @@ class Assistente(QObject):
         item(a, "Pode olhar a tela", lambda: self._trocar("ver_tela"), self.config.ver_tela)
         item(a, "Observar e oferecer ajuda", self._trocar_observar, self.config.observar)
         item(a, "Clicar devagar, para eu acompanhar", lambda: self._trocar("devagar"), self.config.devagar)
-        limites = a.addMenu("Perguntar quando gastar no dia")
-        for valor in LIMITES:
-            nome = registro.dolar(valor) if valor else "Não perguntar"
-            item(limites, nome, lambda x=valor: self._limitar(x), self.config.limite_do_dia == valor)
         if self.config.liberados:
             livres = a.addMenu("Liberados com “sempre”")
             for p in self.config.liberados:
@@ -1531,6 +1524,8 @@ class Assistente(QObject):
         if getattr(sys, "frozen", False) and sys.platform == "win32":
             ligado = abrir_com_o_windows()
             item(a, "Abrir junto com o Windows", lambda: abrir_com_o_windows(not ligado), ligado)
+        teto = self.config.limite_diario
+        item(a, f"Limite de gasto por dia: {dolar(teto) if teto else 'sem limite'}…", self.mudar_limite)
         item(a, "Guardar o histórico dos pedidos", self._trocar_historico, self.config.historico)
         item(a, "Copiar diagnóstico", self.copiar_diagnostico)
         if self.config.historico:
@@ -1544,8 +1539,16 @@ class Assistente(QObject):
         self._menu_aberto = menu  # sem guardar, o Qt apaga o menu
         return menu
 
-    def _limitar(self, dolares: float) -> None:
-        self.config.limite_do_dia, self.pode_ir_ate = dolares, ("", 0.0)
+    def mudar_limite(self) -> None:
+        agora = f"{self.config.limite_diario:.2f}".replace(".", ",")
+        dito = pedir_texto("Quantos dólares posso gastar por dia com a IA? Com 0, não tem limite.", agora)
+        if not dito:
+            return
+        try:
+            self.config.limite_diario = max(0.0, float(numero(dito)))
+        except ValorInvalido:
+            self.balao.mostrar("", f"Não entendi “{dito}”. Escreva só o valor, como 1,50.", 8)
+            return
         self.config.salvar()
 
     def _ensinar_pelo_menu(self, tipo: str) -> None:

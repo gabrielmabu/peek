@@ -381,17 +381,23 @@ class Olheiro:
     def _leitura_com(self, g: Gesto) -> Leitura | None:
         """A leitura mais perto do gesto que mostra o campo dele. O texto, o próprio campo já contou: ela só diz o nome.
         Por isso pode ser de antes ou, num computador lento, chegar bem depois. None se nenhuma mostrar campo ali."""
+
+        def sem_nome(x: Leitura) -> bool:
+            campo = controle_em(x[3], g.x, g.y)
+            return isinstance(campo, Campo) and (not campo.rotulo or campo.rotulo.endswith(SEM_NOME))
+
         self._voltar(g.hora)
         limite = time.monotonic() + PRAZO
         while True:
             dela = [x for x in list(self.leituras) if x[2] and x[2]["id"] == g.janela]
             boas = [x for x in dela if _tem_campo(x[3], g.x, g.y)]
-            if boas:
-                achada = min(boas, key=lambda x: abs(x[0] - g.hora))
+            chega = self.acabou.is_set() or time.monotonic() > limite or sum(x[0] > g.hora for x in dela) > 1
+            if boas and (chega or not all(map(sem_nome, boas))):
+                achada = min(boas, key=lambda x: (sem_nome(x), abs(x[0] - g.hora)))
                 if g.janela not in self.vistas:
                     self._usar(achada, foco=False)
                 return achada
-            if self.acabou.is_set() or time.monotonic() > limite or sum(x[0] > g.hora for x in dela) > 1:
+            if chega:
                 return None
             with self.chegou:
                 self.chegou.wait(0.3)

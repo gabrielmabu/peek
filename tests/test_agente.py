@@ -122,9 +122,9 @@ def test_instrucoes_guardadas_nao_vao_de_novo():
     a.conversar("oi de novo")
     conversas = [corpo for _, caminho, corpo in recebidos if caminho.endswith("/chat/completions")]
     (guardou,) = [corpo for _, caminho, corpo in recebidos if caminho.endswith("/cachedContents")]
-    assert "tools" in conversas[0] and conversas[0]["messages"][0]["role"] == "system"
-    assert "tools" not in conversas[1] and conversas[1]["messages"][0]["role"] == "user"
-    assert conversas[1]["extra_body"]["google"]["cached_content"] == "cachedContents/abc"
+    for corpo in conversas:  # até a primeira: ela espera a cópia ficar pronta, porque sem ela custa dez vezes mais
+        assert "tools" not in corpo and corpo["messages"][0]["role"] == "user"
+        assert corpo["extra_body"]["google"]["cached_content"] == "cachedContents/abc"
     assert guardou["systemInstruction"]["parts"][0]["text"] == agente.INSTRUCAO
     assert len(guardou["tools"][0]["functionDeclarations"]) == len(a.funcoes)
     assert {"entrada": 6000 + 2000} in gastos  # escrever a cópia, mais meia hora guardada
@@ -134,6 +134,53 @@ def test_instrucoes_guardadas_nao_vao_de_novo():
     esperar_a_copia(a)
     assert [(m, c) for m, c, _ in recebidos if m == "PATCH"] == [("PATCH", "/v1beta/cachedContents/abc")]
     assert a.guardado.copias["m"][1] > time.monotonic() + 1700
+
+
+def tela(janela, textos, campos=(), **resto):
+    conteudo = {"titulo": "Pedido", "campos": [{"id": "c1", "nome": n, "valor": v} for n, v in campos]}
+    return {"janela": janela, "conteudo_da_tela": {**conteudo, "botoes": ["Salvar", "Sair"], "textos": textos}, **resto}
+
+
+def resultado(**dados):
+    return {"role": "tool", "tool_call_id": "1", "name": "x", "content": json.dumps(dados, ensure_ascii=False)}
+
+
+def test_tela_antiga_nao_vai_de_novo_em_cada_volta():
+    menu = [f"Item {i} do menu" for i in range(40)]
+    historico = [
+        {"role": "user", "content": "lança o pedido"},
+        resultado(**tela("j1", menu, [("Cliente", "")])),
+        resultado(**tela("j2", ["Mensagem do cliente: 50 galões"])),  # outra janela: fica
+        resultado(feito=True, janelas_novas=[], tela=tela("j1", menu, [("Cliente", "Ana")])),
+        resultado(feito=True, conteudo_da_tela={"textos_novos": ["Salvo"], "campos_alterados": []}),
+        resultado(**tela("j1", [*menu, "Salvo"], [("Cliente", "Ana")])),
+    ]
+    antes = json.dumps(historico)
+    enxuto = compativel.enxugar(historico)
+    assert json.dumps(historico) == antes  # a conversa guardada não muda
+    primeira, whats, clique, novos, ultima = (json.loads(m["content"]) for m in enxuto[1:])
+    for velha in (primeira, clique["tela"]):
+        assert velha["leitura_antiga"] and not {"textos", "botoes", "campos"} & set(velha["conteudo_da_tela"])
+    assert clique["feito"] is True and enxuto[1]["tool_call_id"] == "1"
+    assert (whats, novos, ultima) == tuple(json.loads(historico[i]["content"]) for i in (2, 4, 5))
+    assert len(json.dumps(enxuto)) < len(antes) * 0.6
+
+
+def test_pagina_rolada_e_arquivo_lido_ficam_inteiros():
+    """Ela leu a primeira parte da conversa, rolou e leu a segunda. As duas fazem falta."""
+    historico = [
+        resultado(**tela("j1", [f"Pedido {i}" for i in range(30)])),
+        resultado(**tela("j1", [f"Pedido {i}" for i in range(30, 60)])),
+        resultado(arquivo="nota.pdf", texto="conteudo_da_tela não é daqui"),
+        {"role": "tool", "content": "conteudo_da_tela que não é JSON"},
+        {"role": "user", "content": [{"type": "text", "text": "Imagem pedida em olhar."}]},
+    ]
+    enxuto = compativel.enxugar(historico)
+    lido = (
+        json.loads(enxuto[0]["content"])["conteudo_da_tela"]["textos"]
+        + json.loads(enxuto[1]["content"])["conteudo_da_tela"]["textos"]
+    )
+    assert lido == [f"Pedido {i}" for i in range(60)] and enxuto[1:] == historico[1:]
 
 
 def test_copia_recusada_nao_atrapalha():
@@ -329,11 +376,23 @@ def test_clique_recusado_leva_a_imagem_nova_nos_dois_caminhos():
     assert voltas == [1]
 
 
-def test_sem_licenca_para_gastar_nem_chama_a_ia():
-    url, recebidos = servir_compativel([mensagem("oi")])
+def test_limite_de_gasto_vale_antes_de_cada_resposta_da_ia():
+    """Num pedido comprido, o limite pode chegar no meio."""
+    ler = mensagem(None, ("x1", "ler_tela", {"janela": "j1", "procurar": ""}))
+    url, recebidos = servir_compativel([ler, mensagem("oi")])
     _, f, _ = preparar()
-    a = AgenteCompativel(url, "", f, nada, nada, nada, "m", pode_gastar=lambda: False)
-    assert a.conversar("abre o Excel") == agente.NO_LIMITE and not recebidos
+    pode = [True, False, False]
+    a = AgenteCompativel(url, "", f, nada, nada, nada, "m", pode_gastar=lambda: pode.pop(0))
+    assert a.conversar("abre o Excel") == agente.NO_LIMITE and len(recebidos) == 1
+    assert a.conversar("abre o Excel") == agente.NO_LIMITE and len(recebidos) == 1
+
+
+def test_gemini_mais_capaz_comeca_pelos_outros(monkeypatch):
+    _, f, _ = preparar()
+    a = AgenteCompativel(GEMINI, "k", f, nada, nada, nada, compativel.CAPAZ)
+    assert a.automatico and a.modelo == "gemini-3.6-flash"
+    a._escolher("compara as vendas dos dois meses")
+    assert a.modelo == "gemini-3.8-flash" and a.fila[-1][0] == "gemini-3.5-flash-lite"
 
 
 def test_resposta_a_uma_pergunta_continua_a_conversa():

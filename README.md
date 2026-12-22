@@ -86,21 +86,23 @@ escuta no computador, você tem 12 segundos depois da resposta para continuar se
 | Aplicativo do Claude | incluído no seu plano | o pedido é feito no aplicativo, e o Piko executa |
 | Modelo no próprio computador (Ollama) | grátis | precisa de um computador potente e de um modelo que use ferramentas |
 
-Com o Gemini, o Piko escolhe o modelo pela tarefa:
+Com o Gemini, o Piko escolhe o modelo pela tarefa. No menu **Modelo**, você decide entre gastar menos e acertar mais:
 
-| Tarefa | Modelo |
-| --- | --- |
-| "Onde eu clico?" e "clica em…" | Gemini Decision 2, que só escolhe entre os botões da tela |
-| Lançar, preencher, clicar, abrir, achar arquivo | Gemini 3.6 Flash, com o mínimo de raciocínio |
-| Relatório, comparação, conta e explicação | Gemini 3.8 Flash |
-| Transcrever a fala | Gemini Transcribe 1 |
+| Tarefa | Gemini, econômico (padrão) | Gemini, mais capaz |
+| --- | --- | --- |
+| Lançar, preencher, clicar, abrir, achar arquivo | 3.5 Flash-Lite | 3.6 Flash |
+| Relatório, comparação, conta e explicação | 3.5 Flash-Lite, com mais raciocínio | 3.8 Flash |
+| "Onde eu clico?" e "clica em…" | Decision 2, que só escolhe entre os botões da tela | o mesmo |
+| Transcrever a fala | Transcribe 1 | o mesmo |
 
-Se um deles estiver cheio, demorar ou não existir na sua conta, ele tenta outro.
+O econômico custa menos da metade do outro, e um quinto a partir de janeiro de 2027, quando o Google dobra o preço do
+3.6 e do 3.8. Ele ainda não foi medido com o Piko: se errar muito, passe para o mais capaz. Se um modelo estiver cheio,
+demorar ou não existir na sua conta, o Piko tenta outro.
 
-Lançar um pedido custou cerca de US$ 0,0025 na medição de dezembro de 2026, com dados inventados. O Google avisa que os
-preços do Flash dobram em janeiro de 2027. O gasto do seu dia aparece no fim do menu. Quando ele chega a US$ 1, o Piko
-pergunta antes de continuar, e você escolhe outro valor em Ajustes. É uma estimativa: para um limite que não falha,
-defina também um teto na página de cobrança da sua chave.
+Em dezembro de 2026, com telas de verdade, o 3.6 e o 3.8 Flash, cada pedido custou cerca de US$ 0,08 na versão 0.3.0. A
+0.3.1 manda bem menos coisa em cada resposta, mas ainda falta medir com uso real. O gasto do seu dia aparece no fim do
+menu. Quando ele passa de US$ 1, o Piko pergunta antes de continuar, e você escolhe outro valor em Ajustes. É uma
+estimativa: para um limite que não falha, defina também um teto na página de cobrança da sua chave.
 
 O Piko não entra com o login do Claude por conta própria: a Anthropic não permite isso em programas de terceiros. Para
 usar o seu plano, feche o aplicativo do Claude por completo, escolha essa opção no Piko e abra o Claude de novo.

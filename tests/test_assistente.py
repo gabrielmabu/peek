@@ -423,24 +423,25 @@ def test_gemini_escolhe_o_modelo_pela_tarefa(monkeypatch):
     monkeypatch.setattr(compativel, "pedir", pedir)
     a.conversar("Lança 50 galões")
     a.conversar("Compara as vendas dos dois meses")
-    assert usados == [("gemini-3.6-flash", "minimal"), ("gemini-3.8-flash", "low")]
-    assert len(a.historico) == 2  # trocou de modelo: conversa nova, sem as assinaturas do outro
+    assert usados == [("gemini-3.5-flash-lite", "low"), ("gemini-3.5-flash-lite", "medium")]
+    assert len(a.historico) == 4  # o modelo é o mesmo: a conversa e a cópia guardada continuam valendo
     usados.clear()
-    erros["gemini-3.6-flash"] = Recusado("não achei", 404)
+    erros["gemini-3.5-flash-lite"] = Recusado("não achei", 404)
     assert a.conversar("Abre o cadastro") == "Pronto."
+    assert len(a.historico) == 2  # trocou de modelo: conversa nova, sem as assinaturas do outro
     a.conversar("Abre o cadastro")
-    assert [m for m, _ in usados] == ["gemini-3.6-flash", "gemini-3.8-flash", "gemini-3.8-flash"]
+    assert [m for m, _ in usados] == ["gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-3.6-flash"]
     usados.clear()
-    erros["gemini-3.8-flash"] = Ocupado("cheio", 30)
-    assert a.conversar("Abre o cadastro") == "Pronto." and usados[-1][0] == "gemini-helium"
+    erros["gemini-3.6-flash"] = Ocupado("cheio", 30)
+    assert a.conversar("Abre o cadastro") == "Pronto." and usados[-1][0] == "gemini-3.8-flash"
     usados.clear()
     prazos.clear()
     erros.clear()
     a.sem_acesso.clear()
-    erros["gemini-3.6-flash"] = compativel.Demorou("demorou")  # aconteceu com o Gemini de verdade: 3 minutos parado
-    assert a.conversar("Abre o cadastro") == "Pronto." and usados[-1][0] == "gemini-3.8-flash"
+    erros["gemini-3.5-flash-lite"] = compativel.Demorou("demorou")  # aconteceu com o Gemini: 3 minutos parado
+    assert a.conversar("Abre o cadastro") == "Pronto." and usados[-1][0] == "gemini-3.6-flash"
     assert prazos == [9, 9] and a.sem_acesso == set()
-    erros["gemini-3.6-flash"] = RuntimeError("acabou o crédito dessa chave")
+    erros["gemini-3.5-flash-lite"] = RuntimeError("acabou o crédito dessa chave")
     usados.clear()
     with pytest.raises(RuntimeError, match="crédito"):
         a.conversar("Abre o cadastro")

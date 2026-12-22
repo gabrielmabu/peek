@@ -48,9 +48,9 @@ def ler_janela(
     mao: Mao,
     janela_id: str,
     perfil: Perfil | None = None,
-    desenhados: Callable[[Tela], list[tuple[str, Caixa]]] = lambda tela: [],
+    desenhados: Callable[[Tela, bool], list[tuple[str, Caixa]]] = lambda tela, de_perto: [],
 ) -> Tela:
-    """`desenhados` lê pela imagem o que faltou, se faltou."""
+    """`desenhados` lê pela imagem o que faltou, se faltou. De perto, se ainda ficou campo sem nome."""
     try:
         dados = mao.arvore(janela_id)
     except ErroMao as erro:
@@ -67,8 +67,12 @@ def ler_janela(
         if mapa["assinatura"] != tela.assinatura:
             raise NaoDeu(f"a tela mudou desde o mapa. Refaça com: piko mapear {perfil.nome}")
         tela = ler(dados, mapa["rotulos"])
-    if escritos := desenhados(tela):
-        tela = ler(dados, mapa["rotulos"] if mapa else None, escritos)
+    if escritos := desenhados(tela, False):
+        rotulos = mapa["rotulos"] if mapa else None
+        lida = ler(dados, rotulos, escritos)
+        if any(c.tipo in ("texto", "lista") for c in lida.sem_nome):
+            lida = ler(dados, rotulos, desenhados(tela, True))
+        return lida
     return tela
 
 

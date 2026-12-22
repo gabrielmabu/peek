@@ -13,11 +13,12 @@ from logging.handlers import RotatingFileHandler
 from .. import __version__
 from ..perfil import pasta_de_dados
 
-# US$ por milhão de tokens: entrada, lido do cache, escrito no cache, saída. Página de preços de 21/12/2026.
+# US$ por milhão de tokens: entrada, lido do cache, escrito no cache, saída. Página de preços de 22/12/2026.
 PRECOS = {
     "claude-sonnet-5-6": (2.0, 0.10, 2.50, 10.0),
     "claude-opus-5-6": (4.0, 0.20, 5.0, 20.0),
     "claude-haiku-5-5": (0.10, 0.01, 0.125, 0.50),
+    "gemini-3.5-flash-lite": (0.30, 0.03, 0.0, 2.50),
     "gemini-3.6-flash": (0.75, 0.075, 0.0, 3.75),
     "gemini-3.8-flash": (0.75, 0.075, 0.0, 3.75),
     "gemini-helium": (1.50, 0.075, 0.0, 7.50),
@@ -112,9 +113,21 @@ class Gastos:
                     hoje[nome] = hoje.get(nome, 0) + valor
             self._guardar()
 
-    def de_hoje(self) -> float:
-        """Em dólares, por estimativa."""
+    def gasto(self) -> float:
+        """Em dólares, hoje."""
         return self.dias.get(dt.date.today().isoformat(), {}).get("dolares", 0.0)
+
+    def cabe(self, limite: float) -> bool:
+        """Ainda dá para gastar hoje? Limite zero é sem limite."""
+        liberado = self.dias.get(dt.date.today().isoformat(), {}).get("liberado", 0.0)
+        return not limite or self.gasto() < limite + liberado
+
+    def liberar(self) -> None:
+        """A pessoa deixou continuar: a conta do limite recomeça de onde está."""
+        with self.trava:
+            hoje = self._de_hoje()
+            hoje["liberado"] = hoje["dolares"]
+            self._guardar()
 
     def chamadas(self) -> int:
         return self.dias.get(dt.date.today().isoformat(), {}).get("chamadas", 0)

@@ -17,6 +17,7 @@ from .tela import Caixa, Tela
 from .texto import normalizar
 
 VEZES = 2  # letra miúda é lida bem melhor ampliada
+DE_PERTO = 3  # demora o dobro, e às vezes acha a palavra que escapou
 PRAZO = 6  # segundos. Na primeira vez, o Windows ainda carrega o leitor
 
 Escrito = tuple[str, Caixa]
@@ -27,7 +28,7 @@ _fila = ThreadPoolExecutor(1, thread_name_prefix="letras")
 _estado = {"pronto": False, "falta": sys.platform != "win32", "lingua": ""}  # falta: o computador não tem o leitor
 
 
-def _pelo_windows(imagem) -> list[Palavras] | None:
+def _pelo_windows(imagem, vezes: float = VEZES) -> list[Palavras] | None:
     from PIL import Image
     from winrt.windows.globalization import Language
     from winrt.windows.graphics.imaging import BitmapPixelFormat, SoftwareBitmap
@@ -42,7 +43,7 @@ def _pelo_windows(imagem) -> list[Palavras] | None:
         _estado["falta"] = True
         return None
     _estado["lingua"] = linguas[0]
-    vezes = min(VEZES, OcrEngine.max_image_dimension / max(imagem.size))
+    vezes = min(vezes, OcrEngine.max_image_dimension / max(imagem.size))
     medida = (round(imagem.width * vezes), round(imagem.height * vezes))
     cinza = imagem.convert("L").resize(medida, Image.LANCZOS)
     dados = DataWriter()
@@ -55,12 +56,12 @@ def _pelo_windows(imagem) -> list[Palavras] | None:
     return linhas
 
 
-def reconhecer(imagem) -> list[Palavras] | None:
+def reconhecer(imagem, vezes: float = VEZES) -> list[Palavras] | None:
     """As linhas da imagem, palavra por palavra, em pixels dela. None se não deu para ler."""
     if _estado["falta"]:
         return None
     try:
-        return _fila.submit(_pelo_windows, imagem).result(PRAZO)
+        return _fila.submit(_pelo_windows, imagem, vezes).result(PRAZO)
     except Exception as erro:  # sem o leitor, o Piko segue pela posição dos campos e pela imagem
         _estado["falta"] = _estado["falta"] or isinstance(erro, ImportError)
         logging.getLogger("piko").warning("não li o texto da imagem: %s: %s", type(erro).__name__, erro)
@@ -121,14 +122,20 @@ def em(escritos: list[Escrito], x: float, y: float, folga: float = 6) -> str:
     return min(perto)[1] if perto else ""
 
 
+def _cruzam(a: Caixa, b: Caixa) -> bool:
+    return a.x < b.direita and b.x < a.direita and a.y < b.base and b.y < a.base
+
+
 class Letras:
     """O que está desenhado em cada janela. Só lê de novo quando os campos mudam de lugar, ou quando pedem."""
 
     def __init__(self, mao, ler: Callable = reconhecer):
         self.mao, self.ler = mao, ler
         self.lidas: dict[str, tuple[tuple, list[Escrito]]] = {}
+        self.de_perto: set[str] = set()  # janelas em que essa leitura já foi feita dos dois jeitos
 
-    def da_janela(self, janela: dict, tela: Tela, de_novo: bool = False) -> list[Escrito]:
+    def da_janela(self, janela: dict, tela: Tela, de_novo: bool = False, de_perto: bool = False) -> list[Escrito]:
+        """`de_perto` soma o que só aparece com a foto mais ampliada."""
         from .visao import da_janela as fotografar
 
         if not (b := janela.get("bounds")) or self.ler is reconhecer and _estado["falta"]:
@@ -136,16 +143,20 @@ class Letras:
         lugares = ((c.tipo, c.caixa.x - b["x"], c.caixa.y - b["y"], c.caixa.largura) for c in tela.campos if c.caixa)
         marca = (tela.titulo, tela.dentro, b["width"], b["height"], *lugares)
         antes = self.lidas.get(janela["id"])
-        if de_novo or not antes or antes[0] != marca:
+        valem = antes and antes[0] == marca
+        if de_novo or not valem or de_perto and janela["id"] not in self.de_perto:
             linhas = None
             with contextlib.suppress(ErroMao, OSError):
                 imagem, onde = fotografar(self.mao, janela)
-                linhas = self.ler(imagem)
+                linhas = self.ler(imagem, DE_PERTO) if de_perto else self.ler(imagem)
             if linhas is not None:
                 dx, dy = onde["x"] - b["x"], onde["y"] - b["y"]
                 trechos = [trecho for linha in linhas for trecho in juntar(linha)]
                 escritos = [(t, Caixa(c.x + dx, c.y + dy, c.largura, c.altura)) for t, c in trechos]
+                if de_perto and valem:
+                    escritos = antes[1] + [(t, c) for t, c in escritos if not any(_cruzam(c, d) for _, d in antes[1])]
                 antes = self.lidas[janela["id"]] = (marca, escritos)
+                (self.de_perto.add if de_perto else self.de_perto.discard)(janela["id"])
             elif de_novo or not antes or antes[0][:4] != marca[:4]:
                 return []  # sem guardar: da próxima vez pode dar. Na mesma tela, os nomes de antes continuam valendo
         return [(t, Caixa(c.x + b["x"], c.y + b["y"], c.largura, c.altura)) for t, c in antes[1]]

@@ -107,7 +107,9 @@ class Relato:
             self.atual["passos"].append(sem_chave(passo)[:320])
 
     def ferramenta(self, nome: str, onde: str, saida: str, erro: bool) -> None:
-        deu = _no_que_deu(nome, saida, erro)
+        deu = ""
+        with contextlib.suppress(ValueError, TypeError, AttributeError):  # o histórico nunca atrapalha o pedido
+            deu = _no_que_deu(nome, saida, erro)
         self.anotar(f"{nome}: {onde}" + (f" → {deu}" if deu else ""))
 
     def cartao(self, titulo: str, resposta: bool | str) -> None:

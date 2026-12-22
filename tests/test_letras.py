@@ -143,6 +143,24 @@ def test_leitura_que_falha_nao_apaga_os_nomes_que_ja_se_sabia(monkeypatch):
     assert leitor.da_janela(j, replace(com_mais_um, dentro="Outra")) == []
 
 
+def test_olha_mais_de_perto_uma_vez_so(monkeypatch):
+    """Com a foto mais ampliada aparece a palavra que escapou. O que já tinha sido lido continua como estava."""
+    camera, vezes = Camera(monkeypatch), []
+
+    def ler_foto(imagem, ampliada=2):
+        vezes.append(ampliada)
+        return [palavras(("Cliente", 20, 60, 40))] + [palavras(("Código", 20, 26, 40))] * (ampliada == 3)
+
+    leitor = Letras(None, ler_foto)
+    j = {"id": "w-1", "bounds": {"x": 100, "y": 50, "width": 800, "height": 600}}
+    lida = ler(arvore(mudo(230, 70), mudo(230, 104, ref="@s:e2")))
+    assert [t for t, _ in leitor.da_janela(j, lida)] == ["Cliente"]
+    assert [t for t, _ in leitor.da_janela(j, lida, de_perto=True)] == ["Cliente", "Código"]
+    assert [t for t, _ in leitor.da_janela(j, lida)] == ["Cliente", "Código"]
+    leitor.da_janela(j, lida, de_perto=True)
+    assert vezes == [2, 3] and camera.fotos == 2
+
+
 def test_sem_o_leitor_do_windows_segue_sem_nome(monkeypatch):
     monkeypatch.setattr(letras.sys, "platform", "linux")
     assert letras.reconhecer(object()) is None and letras.ler_imagem(object()) == []
@@ -287,6 +305,15 @@ def test_reconhece_controle_feito_em_delphi():
     grades = ("TDBGrid", "TStringGrid", "TcxGridSite", "TwwDBGrid", "MSFlexGridWndClass", "fpSpread70")
     assert all(GRADE.match(c) for c in grades)
     assert not any(GRADE.match(c) for c in ("TDBGridInplaceEdit", "TInplaceEdit", "TPanel", "TEdit"))
+
+
+def test_nome_que_escapa_numa_leitura_e_o_da_leitura_anterior(antigo):
+    erp, f, _, escritos = antigo
+    assert [c.rotulo for c in f._ler("w-1", de_novo=True).campos] == ["Código", "Cliente", "Quantidade"]
+    f.letras.ler = lambda imagem, vezes=2: escritos[1:]  # desta vez ele pulou “Código”, até de perto
+    assert [c.rotulo for c in f._ler("w-1", de_novo=True).campos] == ["Código", "Cliente", "Quantidade"]
+    f.nomes_lidos.clear()
+    assert [c.rotulo for c in f._ler("w-1").campos][0] == "campo 1 (sem nome)"
 
 
 def test_a_classe_da_janela_diz_onde_fica_a_grade(antigo, monkeypatch):
