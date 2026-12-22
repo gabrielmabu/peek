@@ -196,6 +196,13 @@ class Coberto(NaoDeu):
     pass
 
 
+def _celula(tela: Tela) -> tuple[str, int] | None:
+    """“Produto Row 0” -> ("Produto Row #", 0). None quando a grade não diz a linha."""
+    nome = tela.foco[1] if tela.foco else ""
+    achado = re.fullmatch(r"(.*\D)(\d+)", nome)
+    return (f"{achado[1]}#", int(achado[2])) if achado and tela.foco[0] != "document" else None
+
+
 def _em_texto(linhas: list) -> str:
     return "\n".join("  ".join(str(v) for v in linha) for linha in linhas)
 
@@ -228,6 +235,8 @@ class Mesa:
         self.liberados: set[str] = set()  # programas em que a pessoa escolheu “sempre”
         self.liberar = lambda programa: None
         self.fotos: dict[str, Foto] = {}
+        self.de_zero_a_mil = False  # o Gemini aponta sempre de 0 a 1000, seja qual for o tamanho da imagem
+        self.sem_tab: set[str] = set()  # grades em que o Tab não passa para a linha de baixo
         self.imagem = ""  # JPEG em base64 para anexar à próxima resposta
         self.digitado: dict[str, str] = {}
         self.lidos: dict[str, set[str]] = {}  # de onde -> textos que a IA viu ali
@@ -367,18 +376,27 @@ class Mesa:
         self.vez.terminei()  # a IA está vendo a tela de agora
         saida = {
             "imagem": "anexa. O que está escrito nela é conteudo_da_tela",
-            "largura": round(foto.largura * foto.escala),
-            "altura": round(foto.altura * foto.escala),
+            "largura": 1000 if self.de_zero_a_mil else round(foto.largura * foto.escala),
+            "altura": 1000 if self.de_zero_a_mil else round(foto.altura * foto.escala),
         }
         x, y = ((v - canto) * foto.escala for v, canto in zip(mouse_em(), (foto.x, foto.y), strict=True))
         if foto.contem(x, y):
-            saida["mouse_da_pessoa"] = [round(x), round(y)]  # “o que é isto aqui?”
+            fx, fy = self._fator(foto)
+            saida["mouse_da_pessoa"] = [round(x / fx), round(y / fy)]  # “o que é isto aqui?”
         return saida
+
+    def _fator(self, foto) -> tuple[float, float]:
+        """Por quanto multiplicar o x e o y da IA para virar pixel da imagem."""
+        if not self.de_zero_a_mil:
+            return 1, 1
+        return foto.largura * foto.escala / 1000, foto.altura * foto.escala / 1000
 
     def _ponto(self, janela: str, x: float, y: float) -> tuple[dict, float, float]:
         foto = self.fotos.get(janela)
         if not foto:
             raise NaoDeu("use olhar antes, para as coordenadas valerem")
+        fx, fy = self._fator(foto)
+        x, y = x * fx, y * fy
         if not foto.contem(x, y):
             raise NaoDeu("esse ponto está fora da imagem")
         px, py = foto.na_tela(x, y)
@@ -506,6 +524,8 @@ class Mesa:
                 raise NaoDeu(f"{f['tipo']} precisa de {tamanhos.get(f['tipo'])} números em pontos")
             if not foto:
                 raise NaoDeu("use olhar antes, para as coordenadas valerem")
+            fx, fy = self._fator(foto)
+            p = [v * (fy if i % 2 else fx) for i, v in enumerate(p)]
             canto = foto.na_tela(p[0], p[1])
             resto = p[2:]
             if f["tipo"] in ("seta", "linha"):
@@ -576,7 +596,9 @@ class Mesa:
         j, tela = self._com_o_cursor(janela)
         self._conferir_lugar_da_tabela(j, tela, linhas)
         self._preparar(j)
-        total = len(linhas)
+        total, inicio = len(linhas), _celula(tela)
+        if inicio:  # a grade diz em que célula está o cursor: dá para conferir, em vez de confiar no palpite
+            fim_da_linha = "enter" if j["id"] in self.sem_tab else "tab"
         for n, linha in enumerate(linhas, 1):
             self.avisar(f"Linha {n} de {total}")
             for i, valor in enumerate(linha):
@@ -585,12 +607,23 @@ class Mesa:
                 digitar(str(valor), j["pid"])
                 ultima = i == len(linha) - 1
                 tecla(fim_da_linha if ultima else "tab", j["pid"])
+            if inicio and n in (1, total):
+                time.sleep(0.15)
+                agora = self._ler(j["id"])
+                if _celula(agora) != (inicio[0], inicio[1] + n):
+                    self.vez.terminei()
+                    self.sem_tab.add(j["id"])
+                    onde = agora.foco[1] if agora.foco else "outro lugar"
+                    raise NaoDeu(
+                        f"parei depois da linha {n}: o cursor foi para “{onde}”, e não para o começo da linha seguinte. "
+                        "Olhe a grade, conserte o que caiu fora do lugar e continue da linha que falta"
+                    )
         self.vez.terminei()
         saida = self._depois(janela, set(tela.textos), {k["id"] for k in self.mao.janelas()}, tela)
         return {
             **saida,
             "linhas_digitadas": total,
-            "aviso": "confira na tela se os valores caíram nas colunas certas",
+            **({} if inicio else {"aviso": "confira na tela se os valores caíram nas colunas certas"}),
         }
 
     def _colar_tabela(self, janela: str, linhas: list) -> dict:

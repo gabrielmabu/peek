@@ -126,10 +126,16 @@ def pedidos(modelo):
     amanha = dt.date.today() + dt.timedelta(days=1)
     datas = {amanha.strftime(m) for m in ("%d/%m/%Y", "%d/%m/%y", "%d/%m", "%Y-%m-%d")}
     try:
-        for cliente, quantidade in (("Mercado São João", "50"), ("Padaria Boa Vista", "12"), ("Bar do Porto", "7")):
+        for n, (cliente, quantidade) in enumerate(
+            (("Mercado São João", "50"), ("Padaria Boa Vista", "12"), ("Bar do Porto", "7"))
+        ):
+            antes = len(saida.read_text(encoding="utf-8").splitlines()) if n and saida.exists() else 0
 
-            def conferir(_, cliente=cliente, quantidade=quantidade):
-                salvo = json.loads(saida.read_text(encoding="utf-8").splitlines()[-1])
+            def conferir(_, cliente=cliente, quantidade=quantidade, antes=antes):
+                novos = saida.read_text(encoding="utf-8").splitlines()[antes:]
+                if len(novos) != 1:  # pedido incompleto ou repetido também é erro
+                    raise RuntimeError(f"salvou {len(novos)} vezes")
+                salvo = json.loads(novos[0])
                 print("SALVO:", salvo)
                 certos = salvo["Cliente"] == cliente and salvo["Quantidade"] == quantidade
                 return certos and salvo["Produto"] == "Água 20L" and salvo["Data de entrega"] in datas

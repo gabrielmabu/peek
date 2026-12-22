@@ -282,3 +282,20 @@ def test_download_da_voz_continua_de_onde_parou(tmp_path):
     finally:
         modelos.time.sleep = antes
     assert destino.read_bytes() == conteudo and pedidos[0] is None and pedidos[1].startswith("bytes=")
+
+
+def test_nao_salva_com_campo_que_nao_ficou_certo():
+    mao, f, pedidos = preparar(True)
+    escrever = mao.escrever
+    mao.escrever = lambda ref, valor: escrever(ref, valor if "Cliente" in ref else "")
+    campos = [{"campo": "c1", "valor": "Ana"}, {"campo": "c2", "valor": "50"}]
+    f.usar("preencher", {"janela": "j1", "campos": campos})
+    saida, erro = f.usar("clicar", {"janela": "j1", "botao": "Salvar"})
+    assert erro and "Quantidade" in saida and not mao.cliques and not pedidos
+    f.usar("ler_tela", {"janela": "j1", "procurar": ""})  # releu e insistiu: a pessoa decide, avisada
+    f.usar("clicar", {"janela": "j1", "botao": "Salvar"})
+    assert mao.cliques == ["Salvar"] and pedidos[0][1][0] == ("Não confirmei", "Quantidade")
+    mao.escrever = escrever
+    f.usar("preencher", {"janela": "j1", "campos": campos})
+    f.usar("clicar", {"janela": "j1", "botao": "Salvar"})
+    assert len(mao.cliques) == 2 and "Não confirmei" not in dict(pedidos[1][1])

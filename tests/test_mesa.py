@@ -478,3 +478,39 @@ def test_recado_que_chega_na_ultima_frase_continua_a_conversa(bancada):
     agente = Agente(cliente, f, lambda _: None)
     assert agente.conversar("faz isso") == "Fechei também."
     assert cliente.recebidos[1][-1] == {"role": "user", "content": "<agora>e fecha a janela</agora>"}
+
+
+def test_grade_para_na_primeira_linha_que_cai_fora_do_lugar(monkeypatch):
+    m = MaoDeMesa()
+    f = Ferramentas(m, lambda *_: True)
+    f.novo_pedido("teste")
+    f.usar("listar_janelas", {})
+    monkeypatch.setattr(mesa.time, "sleep", lambda _: None)
+    monkeypatch.setattr(f, "_preparar", lambda j: j)
+    m.foco, teclas, certo = "Produto Row 0", [], [True]
+
+    def apertar(nome, pid):
+        teclas.append(nome)
+        if len(teclas) % 2 == 0:
+            m.foco = f"Produto Row {len(teclas) // 2}" if certo[0] else "Preço Row 1"
+
+    monkeypatch.setattr(mesa, "digitar", lambda *a, **k: None)
+    monkeypatch.setattr(mesa, "tecla", apertar)
+    dados = {"janela": "j1", "linhas": [["Água", "50"], ["Copo", "3"]], "fim_da_linha": "down"}
+    saida, erro = f.usar("digitar_tabela", dados)
+    assert not erro and teclas == ["tab"] * 4 and "aviso" not in json.loads(saida)
+    m.foco, certo[0] = "Produto Row 0", False
+    teclas.clear()
+    saida, erro = f.usar("digitar_tabela", dados)
+    assert erro and "linha 1" in saida and "Preço Row 1" in saida and len(teclas) == 2
+
+
+def test_gemini_aponta_de_zero_a_mil():
+    from types import SimpleNamespace
+
+    f = Ferramentas(MaoDeMesa(), lambda *_: False)
+    foto = SimpleNamespace(largura=1092, altura=702, escala=0.5)
+    assert f._fator(foto) == (1, 1)
+    f.de_zero_a_mil = True
+    fx, fy = f._fator(foto)
+    assert (round(916 * fx), round(350 * fy)) == (500, 123)
