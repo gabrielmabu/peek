@@ -123,6 +123,7 @@ jobs:
           $partes = & "$casa\piko-terminal.exe" diagnostico; if ($LASTEXITCODE) { exit 1 }
           $partes | Out-Host
           if ($partes -match 'FALTA') { Write-Error "Falta uma parte no programa montado"; exit 1 }
+          if (-not ($partes -match 'Letras: ok .*Cliente')) { Write-Error "O leitor de texto não leu"; exit 1 }
           pip install -q mcp
           $env:PIKO_CONECTOR = "$casa\piko-terminal.exe conector".Replace('\', '/')
           $env:PIKO_RELATORIOS = "$env:RUNNER_TEMP\relatorios"

@@ -23,7 +23,7 @@ Palavras = list[tuple[str, Caixa]]
 
 # O leitor não trabalha na thread em que o Excel é usado. Uma só, para as leituras não se atropelarem.
 _fila = ThreadPoolExecutor(1, thread_name_prefix="letras")
-_estado = {"pronto": False, "falta": sys.platform != "win32"}  # falta: este computador não tem o leitor
+_estado = {"pronto": False, "falta": sys.platform != "win32", "lingua": ""}  # falta: o computador não tem o leitor
 
 
 def _pelo_windows(imagem) -> list[Palavras] | None:
@@ -40,6 +40,7 @@ def _pelo_windows(imagem) -> list[Palavras] | None:
     if not leitor:
         _estado["falta"] = True
         return None
+    _estado["lingua"] = linguas[0]
     vezes = min(VEZES, OcrEngine.max_image_dimension / max(imagem.size))
     medida = (round(imagem.width * vezes), round(imagem.height * vezes))
     cinza = imagem.convert("L").resize(medida, Image.LANCZOS)
@@ -72,6 +73,24 @@ def aquecer() -> None:
 
         _estado["pronto"] = True
         _fila.submit(_pelo_windows, Image.new("L", (200, 60), 255))
+
+
+def situacao() -> str:
+    return "não tem" if _estado["falta"] else _estado["lingua"] or "ainda não usado"
+
+
+def conferir() -> str:
+    """Para o diagnóstico: lê uma palavra desenhada aqui mesmo e diz em que língua o leitor trabalha."""
+    if sys.platform != "win32":
+        return "só no Windows"
+    from PIL import Image, ImageDraw, ImageFont
+
+    imagem = Image.new("L", (300, 70), 255)
+    ImageDraw.Draw(imagem).text((14, 14), "Cliente 4512", font=ImageFont.load_default(28), fill=0)
+    linhas = _fila.submit(_pelo_windows, imagem).result(30)
+    if linhas is None:
+        return "este Windows não tem o leitor"
+    return f"{_estado['lingua']}, leu {' '.join(texto for linha in linhas for texto, _ in linha)}"
 
 
 def juntar(palavras: Palavras) -> list[Escrito]:

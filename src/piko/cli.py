@@ -10,7 +10,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import __version__
+from . import __version__, letras
 from .cerebro import ErroCerebro, Plano, disponiveis, escolher, ligar_colunas, montar_plano
 from .diario import Diario
 from .executor import NaoDeu, abrir, achar_janela, ler_janela, preencher, pronta, salvar
@@ -151,6 +151,7 @@ PARTES = {
     "Excel": _planilhas,
     "PDF": _documentos,
     "Claude": _ia,
+    "Letras": letras.conferir,
 }
 
 

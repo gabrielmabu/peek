@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QSystemTrayIcon,
 )
 
+from .. import letras
 from ..avisos import Avisos
 from ..executor import NaoDeu
 from ..licoes import Licoes
@@ -1484,6 +1485,7 @@ class Assistente(QObject):
             "microfone": f"{self.config.escuta or 'não escolhido'}, {'ligado' if self._acordado() else 'desligado'}",
             "eco": bool(self.ouvido and self.ouvido.eco and self.ouvido.eco.ativo),
             "atalho": self.atalho or "nenhum",
+            "leitor de texto do Windows": letras.situacao(),
         }
         if self.nuvem and self.ouvido:
             extra["transcrição"] = self.ouvido.transcritor.modelos[0]

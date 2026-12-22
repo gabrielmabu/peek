@@ -284,3 +284,12 @@ def test_item_de_menu_fechado_abre_o_menu_antes():
     aberto["valor"] = True
     assert not ler(dados()).botao("Baixar título").guardado
     assert tela.Botao("x", "").guardado is False
+
+
+def test_o_programa_prova_que_sabe_ler():
+    """O instalador só sai se o programa montado ler esta palavra no Windows."""
+    if letras.sys.platform == "win32":
+        assert "Cliente" in letras.conferir()
+        assert letras.situacao() != "não tem"
+    else:
+        assert letras.conferir() == "só no Windows" and letras.situacao() == "não tem"
