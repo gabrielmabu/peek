@@ -107,6 +107,20 @@ def test_limite_por_minuto_so_pula_desta_vez(google):
     assert t.transcrever(FALA) and [p[0] for p in pedidos] == [MODELOS[0], MODELOS[1], MODELOS[0]]
 
 
+def test_formato_desconhecido_nao_vira_silencio(google):
+    """Se o modelo novo responder de um jeito que não sei ler, a pessoa não pode ficar falando sozinha."""
+    base, pedidos, respostas = google
+    respostas[MODELOS[0]] = (200, {"candidates": [{"content": {"parts": [{"transcricao": "Abre o Excel"}]}}]})
+    t = TranscritorGemini("chave", base=base)
+    assert t.transcrever(FALA) == "Piqui, abre o Excel." and t.modelos == list(MODELOS[1:])
+    respostas[MODELOS[1]] = (200, "")  # esse já provou que sabe: agora é silêncio mesmo
+    pedidos.clear()
+    assert t.transcrever(FALA) == "" and [p[0] for p in pedidos] == [MODELOS[1]]
+    respostas |= {MODELOS[1]: (429, "quota"), MODELOS[2]: (429, "quota")}
+    with pytest.raises(RuntimeError, match="limite de uso"):  # na dúvida entre silêncio e limite, conta
+        TranscritorGemini("chave", base=base).transcrever(FALA)
+
+
 @pytest.mark.parametrize("codigo", [401, 403])
 def test_chave_ruim_nao_insiste(google, codigo):
     base, pedidos, respostas = google
@@ -130,7 +144,7 @@ def test_chave_ruim_nao_insiste(google, codigo):
 )
 def test_resposta_vazia_ou_enfeitada(google, volta, texto):
     base, _, respostas = google
-    respostas[MODELOS[0]] = (200, volta)
+    respostas.update(dict.fromkeys(MODELOS, (200, volta)))
     assert TranscritorGemini("chave", base=base).transcrever(FALA) == texto
 
 

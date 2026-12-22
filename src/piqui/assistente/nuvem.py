@@ -37,6 +37,7 @@ class TranscritorGemini:
         self.chave, self.gasto, self.base = chave, gasto, base
         self.palavras = [*dict.fromkeys((*PALAVRAS, *palavras))][:100]  # acima disso, a página do Google diz que piora
         self.modelos = list(MODELOS)
+        self.provados: set[str] = set()  # já devolveram um texto que deu para ler
 
     def conferir(self) -> None:
         """Vê se a chave serve e quais dos modelos ela alcança. Sem internet agora, segue: o primeiro pedido dirá."""
@@ -50,18 +51,25 @@ class TranscritorGemini:
         self.modelos = [m for m in MODELOS if m in nomes] or list(MODELOS)
 
     def transcrever(self, amostras: np.ndarray) -> str:
-        audio, falha = _wav(amostras), None
+        audio, cheio, recusa, mudos = _wav(amostras), None, None, []
         for modelo in list(self.modelos):
             try:
-                return self._ler(modelo, pedir(self._url(modelo), self.chave, self._corpo(modelo, audio), 25, True))
+                texto = self._ler(modelo, pedir(self._url(modelo), self.chave, self._corpo(modelo, audio), 25, True))
+                if modelo in self.provados:
+                    self.modelos = [m for m in self.modelos if m not in mudos]
+                    return texto
+                # Nunca deu texto. Pode ser silêncio ou um formato que não conheço: o próximo modelo tira a dúvida.
+                mudos.append(modelo)
             except Recusado as erro:
                 if erro.codigo not in (400, 404) or modelo == self.modelos[-1]:
                     raise
                 self.modelos.remove(modelo)  # essa conta não tem esse modelo: não tenta de novo
-                falha = erro
+                recusa = erro
             except Ocupado as erro:
-                falha = erro  # cada modelo tem o seu limite por minuto: o próximo pode estar livre
-        raise falha
+                cheio = erro  # cada modelo tem o seu limite por minuto: o próximo pode estar livre
+        if cheio or not mudos:
+            raise cheio or recusa
+        return ""
 
     def _url(self, modelo: str) -> str:
         return f"{self.base}/models/{modelo}:generateContent"
@@ -82,6 +90,8 @@ class TranscritorGemini:
         candidatos = resposta.get("candidates") or [{}]
         partes = (candidatos[0].get("content") or {}).get("parts") or []
         texto = " ".join(p["text"].strip() for p in partes if p.get("text") and not p.get("thought"))
+        if texto:
+            self.provados.add(modelo)
         return re.sub(r"\[[^\]]*\]|\([^)]*\)", "", texto).strip(' "“”\n')  # “[silêncio]”, “(risos)”
 
 

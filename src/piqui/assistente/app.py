@@ -1090,6 +1090,8 @@ class Assistente(QObject):
             "eco": bool(self.ouvido and self.ouvido.eco and self.ouvido.eco.ativo),
             "atalho": self.atalho or "nenhum",
         }
+        if self.nuvem and self.ouvido:
+            extra["transcrição"] = self.ouvido.transcritor.modelos[0]
         with contextlib.suppress(ErroMao):
             extra["agent-desktop"] = ".".join(map(str, (self.mao or Mao()).versao()))
         QGuiApplication.clipboard().setText(registro.diagnostico(self.config.modelo, extra))

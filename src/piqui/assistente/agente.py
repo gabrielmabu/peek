@@ -74,6 +74,14 @@ class Agente:
         self.cliente, self.ferramentas = cliente, ferramentas
         self.frase, self.texto, self.passo = frase, texto, passo
         self.modelo, self.esforco = modelo, esforco
+        # Ajustes que melhoram, mas não são o pedido. Se a API recusar um, a conversa segue sem ele.
+        self.ajustes = {
+            "thinking": {"type": "adaptive"},
+            "output_config": {"effort": esforco},
+            # Cada volta manda a conversa inteira de novo. Guardada no cache, a parte repetida custa um décimo ou menos.
+            "cache_control": {"type": "ephemeral"},
+        }
+        self.esquemas = ESQUEMAS
         self.contexto_pessoal, self.gasto = contexto, gasto
         self.historico: list[dict] = []
         self.falas: list[tuple[str, str]] = []  # os últimos pedidos e respostas, só o texto
@@ -173,17 +181,40 @@ class Agente:
         return texto
 
     def _turno(self):
+        while True:
+            try:
+                return self._receber()
+            except Exception as erro:
+                if not self._ceder(erro):
+                    raise
+
+    def _ceder(self, erro: Exception) -> bool:
+        """A API recusou um ajuste, e não o que a pessoa pediu? Tira o ajuste, para tentar de novo."""
+        if type(erro).__name__ != "BadRequestError":
+            return False
+        texto = str(erro).lower()
+        for nome, sinais in (
+            ("thinking", ("thinking",)),
+            ("output_config", ("output_config", "effort")),
+            ("cache_control", ("cache_control",)),
+        ):
+            if nome in self.ajustes and any(s in texto for s in sinais):
+                del self.ajustes[nome]
+                return True
+        if self.esquemas is ESQUEMAS and any(s in texto for s in ("strict", "schema", "grammar", "tools.")):
+            self.esquemas = [{k: v for k, v in e.items() if k != "strict"} for e in ESQUEMAS]
+            return True
+        return False
+
+    def _receber(self):
         falta = ""
         with self.cliente.messages.stream(
             model=self.modelo,
             max_tokens=8000,
             system=[{"type": "text", "text": INSTRUCAO, "cache_control": {"type": "ephemeral"}}],
-            tools=ESQUEMAS,
+            tools=self.esquemas,
             messages=self.historico,
-            thinking={"type": "adaptive"},
-            output_config={"effort": self.esforco},
-            # Cada volta manda a conversa inteira de novo. Guardada no cache, a parte repetida custa um décimo ou menos.
-            cache_control={"type": "ephemeral"},
+            **self.ajustes,
         ) as fluxo:
             for evento in fluxo:
                 if self.cancelado.is_set():
