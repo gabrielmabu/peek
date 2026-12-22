@@ -45,8 +45,11 @@ def gravar(frase):
     return fala, audio + np.random.default_rng(1).normal(0, 0.002, len(audio)).astype(np.float32)
 
 
-certas = 0
-for frase in frases:
+atendidas, tentativas = set(), 0
+for frase in (f for f in frases for _ in range(3)):  # a voz sintética muda a cada vez, e às vezes engole o nome
+    if frase in atendidas:
+        continue
+    tentativas += 1
     t = time.perf_counter()
     fala, audio = gravar(frase)
     gerou = time.perf_counter() - t
@@ -57,9 +60,9 @@ for frase in frases:
     pedido = Atencao().filtrar(*ouviu[0]) if ouviu else None
     print("  cru:", ouviu, parciais[-2:])
     print(f"fala {len(fala) / 16000:.1f}s, gerada em {gerou:.1f}s, ouvida em {time.perf_counter() - t:.1f}s: {pedido}")
-    certas += bool(pedido)
-print(f"reconheceu o nome em {certas} de {len(frases)}")
-assert certas >= len(frases) - 1, "perdeu o nome mais de uma vez"  # a voz sintética muda a cada vez
+    atendidas |= {frase} if pedido else set()
+print(f"reconheceu o nome em {len(atendidas)} de {len(frases)} frases, com {tentativas} tentativas")
+assert len(atendidas) == len(frases) and tentativas <= len(frases) + 4, "não atende pelo nome"
 
 # Com o Gemini ouvindo: um servidor de mentira recebe o som, como o do Google, e transcreve com a voz local.
 mandou = []

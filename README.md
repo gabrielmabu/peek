@@ -170,7 +170,8 @@ transcrição do Gemini são simuladas nesses testes. Com o Gemini de verdade, a
 (`tests/e2e/ia_real.py`), e gasta a chave.
 
 Ainda não foi testado com contas reais de WhatsApp, Instagram, Gmail e Outlook, com o Excel de verdade nem com ERPs do
-mercado. Se você testar, [conte como foi](https://github.com/gabrielmabu/piko/issues).
+mercado. Quer ajudar? O [roteiro de teste](TESTAR.md) leva uns 40 minutos. Depois,
+[conte como foi](https://github.com/gabrielmabu/piko/issues).
 
 ## Limites de hoje
 
