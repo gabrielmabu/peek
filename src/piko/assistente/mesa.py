@@ -257,6 +257,7 @@ class Mesa:
         self.fotos: dict[str, Foto] = {}
         self.vistas: dict[str, Foto] | None = None  # as que a IA já viu. None: quem chama vê cada resposta na hora
         self.de_zero_a_mil = False  # o Gemini aponta sempre de 0 a 1000, seja qual for o tamanho da imagem
+        self.enxerga = True  # há modelo que só recebe texto
         self.sem_tab: set[str] = set()  # grades em que o Tab não passa para a linha de baixo
         self.imagem = ""  # JPEG em base64 para anexar à próxima resposta
         self.digitado: dict[str, str] = {}
@@ -459,6 +460,8 @@ class Mesa:
         return fotografar(self.mao, j)
 
     def _olhar(self, janela: str) -> dict:
+        if not self.enxerga:
+            raise NaoDeu("você não recebe imagem. Use ler_tela, ou pedir_para_mostrar se não achar o lugar")
         if not self.pode_ver():
             raise NaoDeu("a pessoa não deixou olhar a tela")
         saida = self._mostrar(janela, self._fotografar(janela))

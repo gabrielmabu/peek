@@ -207,6 +207,51 @@ def test_chave_recusada_e_pedida_de_novo(app, monkeypatch):
     assert pediu == ["gemini"] and not app.preparando
 
 
+def test_nvidia_confere_a_chave_de_verdade_e_fica_fora_do_limite(app, monkeypatch):
+    import time
+
+    from PySide6.QtWidgets import QApplication
+
+    from piko.assistente import app as modulo
+    from piko.assistente.compativel import NVIDIA, Recusado
+
+    chaves, envios, coladas, cartoes = {}, [], ["errada", "boa"], []
+
+    def pedir(url, chave, corpo=None, prazo=0):
+        envios.append((url, corpo["max_tokens"]))
+        if chave != "boa":
+            raise Recusado("a chave não foi aceita", 401)
+        return {}
+
+    def colar(texto, conta):
+        assert "não para o trabalho de todo dia" in texto
+        chaves[conta] = coladas.pop(0)
+        return True
+
+    def escolher():
+        assert app.usar_nvidia()
+        fim = time.monotonic() + 5
+        while "Conferindo" in app.balao.texto.text() and time.monotonic() < fim:
+            QApplication.processEvents()
+            time.sleep(0.01)
+        return app.balao.texto.text()
+
+    monkeypatch.setattr(modulo, "pedir", pedir)
+    monkeypatch.setattr(modulo, "ler_chave", lambda conta="anthropic": chaves.get(conta, ""))
+    monkeypatch.setattr(modulo, "apagar_chave", lambda conta: chaves.pop(conta))
+    monkeypatch.setattr(app, "_pedir_chave", colar)
+    monkeypatch.setattr(app, "autorizar", lambda *a: cartoes.append(a) or False)
+    assert "Modelo > NVIDIA" in escolher() and not chaves  # a errada foi esquecida
+    assert "Tudo certo" in escolher() and chaves == {"nvidia": "boa"}
+    assert "Tudo certo" in escolher() and not coladas  # guardada: não pede outra vez
+    assert envios[0] == (NVIDIA[1] + "/chat/completions", 1)
+    assert (modulo.Config.ler().modelo, modulo.Config.ler().url) == NVIDIA and app._para_onde() == "NVIDIA"
+    app.gastos.somar("gemini-3.8-flash", {"entrada": 10_000_000})
+    assert app._cabe_no_limite() and not cartoes  # é de graça
+    app.config.url = modulo.GEMINI[1]
+    assert not app._cabe_no_limite() and cartoes
+
+
 def test_escolher_quem_ouve(app, monkeypatch):
     from piko.assistente import app as modulo
 

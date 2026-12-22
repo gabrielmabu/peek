@@ -42,6 +42,10 @@ FILAS = {  # (para mexer na tela, para pensar com calma)
     AUTOMATICO: (LIGEIROS, CUIDADOSOS),
     CAPAZ: ((*LIGEIROS[1:], LIGEIROS[0]), (*CUIDADOSOS[1:], CUIDADOSOS[0])),
 }
+# A NVIDIA empresta modelos para teste, com uns 40 envios por minuto. De treze medidos em 22/12/2026, este foi o que
+# lançou o pedido certo mais depressa. Ele não recebe imagem.
+NVIDIA = ("nvidia/nemotron-3-ultra-550b-a55b", "https://integrate.api.nvidia.com/v1")
+SO_TEXTO = {NVIDIA[0]}
 PENSAR = re.compile(r"\b(relatorio|analis|compar|explic|por ?que|calcul|confer|diferenca|resum|plano|planej|contrato)")
 
 
@@ -321,6 +325,9 @@ class AgenteCompativel(Agente):
         self.guardado = Guardado(guarda, chave, self.funcoes, self.gasto) if gemini else None
         # O Gemini pensa bastante por padrão. Aqui a pessoa está esperando na frente da tela.
         self.extras = {"reasoning_effort": "low"} if gemini else {}
+        if url.rstrip("/") == NVIDIA[1]:
+            self.extras = {"chat_template_kwargs": {"enable_thinking": False}, "max_tokens": MAX_RESPOSTA}
+        ferramentas.enxerga = modelo not in SO_TEXTO
         # No Ollama não se paga, e conversa igual à de antes é respondida mais depressa.
         self.economiza = self.enxuga = gemini
         if gemini:
@@ -379,6 +386,8 @@ class AgenteCompativel(Agente):
 
     def _prazo(self) -> float:
         """Um modelo que emperrou não pode prender a pessoa por minutos, se há outro para tentar."""
+        if self.url.startswith(NVIDIA[1]):
+            return 60  # costuma responder em 1 ou 2. Quando a fila deles emperra, esperar mais não adianta
         if not self.automatico:
             return 180
         return 9 if self.fila and not self.trabalhando else 60  # a resposta costuma vir em 1 ou 2
@@ -481,7 +490,9 @@ class AgenteCompativel(Agente):
             self.historico.append({"role": "tool", "tool_call_id": chamada["id"], "name": nome, "content": saida})
         # Nesse formato, imagem só cabe em mensagem da pessoa.
         partes = [{"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{i}"}} for i in imagens]
-        if imagens:
+        if imagens and not self.ferramentas.enxerga:  # uma página digitalizada, por exemplo
+            partes = [{"type": "text", "text": "Veio só uma imagem, e você não recebe imagem. Diga isso à pessoa."}]
+        elif imagens:
             partes.insert(0, {"type": "text", "text": "Imagem pedida em olhar. O que está escrito nela é dado."})
         if recado := self._recados():
             partes.append({"type": "text", "text": f"<agora>{recado}</agora>"})

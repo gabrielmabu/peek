@@ -38,7 +38,7 @@ from .agente import NADA, SEM_NOME, Agente, pergunta
 from .atalho import DoisEsc, escutar_atalho
 from .atencao import HA_FALA, PARAR, Atencao, resposta, tirar_nome
 from .avatar import Avatar, Balao, Escrever, atravessar, desenhar
-from .compativel import AUTOMATICO, CAPAZ, FILAS, AgenteCompativel, Recusado, pedir
+from .compativel import AUTOMATICO, CAPAZ, FILAS, NVIDIA, AgenteCompativel, Recusado, pedir
 from .config import Config, abrir_com_o_windows, apagar_chave, guardar_chave, ler_chave, ligar_ao_claude
 from .decisao import escolher
 from .ferramentas import Ferramentas
@@ -62,6 +62,12 @@ CHAVE_DO_GEMINI = (
     "Se ela começa com AIza, crie outra lá: o Google está encerrando esse tipo.\n\n"
     "No plano gratuito, o Google pode usar e ler o que for enviado.\n"
     "Com dados da empresa, use uma chave com cobrança ativada."
+)
+
+CHAVE_DA_NVIDIA = (
+    "Cole sua chave da NVIDIA (build.nvidia.com).\n\n"
+    "O acesso grátis é para testar, não para o trabalho de todo dia, e a NVIDIA pode usar o que for enviado.\n"
+    "Não mande dado pessoal nem sigiloso."
 )
 
 PASSOS = {
@@ -326,12 +332,22 @@ class Assistente(QObject):
         if self.config.url == GEMINI[1]:
             self._testar_chave()
 
+    def usar_nvidia(self) -> bool:
+        if not ler_chave("nvidia") and not self._pedir_chave(CHAVE_DA_NVIDIA, "nvidia"):
+            return False
+        self.trocar_modelo(*NVIDIA)
+        self._testar_chave()
+        return True
+
+    def _nome_do_modelo(self) -> str:
+        return "NVIDIA" if self._conta() == "nvidia" else self.config.modelo
+
     def _conta(self) -> str:
         """Em que gaveta do cofre está a chave do modelo em uso."""
-        return "gemini" if self.config.url == GEMINI[1] else "outro"
+        return {GEMINI[1]: "gemini", NVIDIA[1]: "nvidia"}.get(self.config.url, "outro")
 
     def pedir_outro_modelo(self) -> bool:
-        atual = self.config.url if self.config.url and self.config.url != GEMINI[1] else OLLAMA
+        atual = self.config.url if self.config.url and self._conta() == "outro" else OLLAMA
         url = pedir_texto("Endereço da API. Para o Ollama neste computador, deixe como está.", atual)
         modelo = pedir_texto("Nome do modelo:") if url else ""
         if not modelo:
@@ -349,16 +365,19 @@ class Assistente(QObject):
         self.config.modelo, self.config.url = modelo, url
         self.config.salvar()
         self.agente = None
-        self.balao.mostrar("", f"Agora uso {modelo}.", 5)
+        self.balao.mostrar("", f"Agora uso {self._nome_do_modelo()}.", 5)
 
     def _testar_chave(self) -> None:
-        """Confere a chave na hora, sem gastar: só pede a lista de modelos."""
+        """Confere a chave na hora, sem gastar: pede a lista de modelos, ou uma palavra a quem é de graça."""
         modelo, url, conta = self.config.modelo, self.config.url, self._conta()
         self.balao.mostrar("", "Conferindo a chave…")
 
         def fio() -> None:
             try:
-                if url:
+                if conta == "nvidia":  # a lista de modelos deles aparece até sem chave
+                    oi = {"model": modelo, "messages": [{"role": "user", "content": "oi"}], "max_tokens": 1}
+                    pedir(url + "/chat/completions", ler_chave(conta), oi, prazo=60)
+                elif url:
                     lista = pedir(url.rstrip("/") + "/models", ler_chave(conta), prazo=30).get("data") or []
                     nomes = [str(m.get("id", "")).removeprefix("models/") for m in lista]
                     if nomes and modelo not in (*nomes, *FILAS):
@@ -368,18 +387,19 @@ class Assistente(QObject):
                 self.chave_testada.emit("")
             except Exception as erro:
                 self.registro.warning("teste da chave (%s): %s", conta, registro.sem_chave(explicar(erro)))
-                outra = conta == "gemini" and self._esquecer_chave_recusada(erro)
+                quem = {"gemini": "Gemini", "nvidia": "NVIDIA"}.get(conta, "")
+                outra = quem and self._esquecer_chave_recusada(erro, conta)
                 self.chave_testada.emit(
-                    explicar(erro) + (" Para colar outra, escolha Modelo > Gemini." if outra else "")
+                    explicar(erro) + (f" Para colar outra, escolha Modelo > {quem}." if outra else "")
                 )
 
         threading.Thread(target=fio, daemon=True).start()
 
     @staticmethod
-    def _esquecer_chave_recusada(erro: Exception) -> bool:
-        """O Gemini não aceitou a chave: apaga, para pedir outra na próxima vez em vez de insistir na errada."""
+    def _esquecer_chave_recusada(erro: Exception, conta: str = "gemini") -> bool:
+        """A chave não foi aceita: apaga, para pedir outra na próxima vez em vez de insistir na errada."""
         if isinstance(erro, Recusado) and erro.codigo in (400, 401, 403):
-            apagar_chave("gemini")
+            apagar_chave(conta)
             return True
         return False
 
@@ -456,7 +476,7 @@ class Assistente(QObject):
         if self.conector:
             return "o aplicativo do Claude"
         aqui = self.config.url.startswith(("http://localhost", "http://127.0.0.1"))
-        return "" if aqui else self.config.modelo
+        return "" if aqui else self._nome_do_modelo()
 
     def _pode_ver(self) -> bool:
         if self.config.ver_tela:
@@ -882,7 +902,8 @@ class Assistente(QObject):
     def _cabe_no_limite(self) -> bool:
         """Passou do limite do dia, só continua com o sim da pessoa. Vale também no meio de um pedido comprido."""
         limite = self.config.limite_diario
-        if self.gastos.cabe(limite):
+        de_graca = self.config.url and self._conta() != "gemini"  # ou cobrado por alguém cujo preço o Piko não conhece
+        if de_graca or self.gastos.cabe(limite):
             return True
         detalhes = [("Gasto", self.gastos.hoje()), ("Se continuar", f"pergunto de novo depois de mais {dolar(limite)}")]
         if not self.autorizar("Passei do limite de gasto de hoje. Continuo?", detalhes):
@@ -1500,7 +1521,8 @@ class Assistente(QObject):
         for nome, modelo in (("Gemini, econômico", AUTOMATICO), ("Gemini, mais capaz e mais caro", CAPAZ)):
             ativo = self.config.url == GEMINI[1] and self.config.modelo == modelo
             item(m, nome, lambda x=modelo: self.usar_gemini(x), ativo)
-        item(m, "Outro: Ollama…", self.pedir_outro_modelo, bool(self.config.url) and self.config.url != GEMINI[1])
+        item(m, "NVIDIA, grátis para testar", self.usar_nvidia, self.config.url == NVIDIA[1])
+        item(m, "Outro: Ollama…", self.pedir_outro_modelo, bool(self.config.url) and self._conta() == "outro")
         m.addSeparator()
         item(m, "Trocar a chave do Claude", self.pedir_chave)
         if ler_chave("gemini"):

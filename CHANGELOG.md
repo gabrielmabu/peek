@@ -13,6 +13,8 @@
   custa um décimo.
 - **Dois jeitos de usar o Gemini**, no menu Modelo: econômico, com o 3.5 Flash-Lite, que agora é o padrão, e mais
   capaz, com o 3.6 e o 3.8 Flash de antes.
+- **NVIDIA no menu Modelo**, com a chave grátis de teste deles. Esse modelo só recebe texto: usa o que está escrito na
+  tela, e pede para você mostrar o que não achar. Não serve para dado sigiloso.
 - **Limite de gasto por dia:** passou de US$ 1, ele pergunta antes de continuar, também no meio de um pedido. O valor
   muda em Ajustes.
 - "Okay", "tá bom" e "obrigado" não vão mais para a IA. "Abre o…", com o nome exato de um atalho, também não.
