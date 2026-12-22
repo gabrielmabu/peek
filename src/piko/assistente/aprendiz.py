@@ -23,6 +23,7 @@ from ..tela import SEM_NOME, Botao, Campo, Tela
 from ..texto import normalizar
 from . import lugares
 from .lugares import Onde
+from .mesa import NAVEGADORES
 from .mudancas import Folha, o_que_mudou
 
 LOG = logging.getLogger("piko.aula")  # só nomes, nunca valores. Fica mudo, a não ser nos testes
@@ -336,6 +337,8 @@ class Olheiro:
         na_lista, self.em_lista = self.em_lista, False
         if not self.frente or na_lista or g.papel == "listitem":
             return  # o que foi escolhido na lista aparece no campo
+        if self.programa(self.janelas[self.frente]) in NAVEGADORES:
+            return  # “Salvar a senha?”, “Traduzir?”: é o navegador falando, e não faz parte da tarefa
         nome = _sem_atalho(g.nome) if g.papel in CLICAVEIS else ""
         if not nome and isinstance(alvo := controle_em(self.vistas[self.frente], g.x, g.y), Botao):
             nome = alvo.rotulo

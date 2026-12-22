@@ -9,7 +9,6 @@ import faulthandler
 import json
 import logging
 import os
-import subprocess
 import sys
 import threading
 import time
@@ -140,9 +139,28 @@ def esperar(teste, prazo=20):
     return None
 
 
+def soltas():
+    """Todas as janelas à vista, até as que o Piko não lista: o que tapou o clique está entre elas."""
+    import win32gui
+
+    def visitar(h, _):
+        if win32gui.IsWindowVisible(h):
+            print(
+                "   ",
+                h,
+                win32gui.GetClassName(h),
+                repr(win32gui.GetWindowText(h)),
+                win32gui.GetWindowRect(h),
+                flush=True,
+            )
+
+    win32gui.EnumWindows(visitar, None)
+
+
 def janela(trecho, prazo=30):
     j = esperar(lambda: next((j for j in mao.janelas() if trecho in j.get("title", "")), None), prazo)
     if not j:
+        soltas()
         raise RuntimeError(f"{trecho} não abriu. Abertas: {[j.get('title') for j in mao.janelas()]}")
     return j
 
@@ -265,16 +283,26 @@ def a_pessoa_exporta():
     return baixado
 
 
+def chrome_sem_boas_vindas():
+    """Na primeira vez num computador, o Chrome abre uma janela de apresentação no lugar da página."""
+    import winreg
+
+    with winreg.CreateKey(winreg.HKEY_LOCAL_MACHINE, r"Software\Policies\Google\Chrome") as chave:
+        for nome in (
+            "BrowserSignin",
+            "PromotionalTabsEnabled",
+            "DefaultBrowserSettingEnabled",
+            "PrivacySandboxPromptEnabled",
+        ):
+            winreg.SetValueEx(chave, nome, 0, winreg.REG_DWORD, 0)
+    pasta = Path(os.environ["LOCALAPPDATA"], "Google/Chrome/User Data")
+    pasta.mkdir(parents=True, exist_ok=True)
+    (pasta / "First Run").touch()
+
+
 def pessoa():
     try:
-        print("0. O Chrome pela primeira vez neste computador", flush=True)
-        subprocess.Popen(
-            ["cmd", "/c", "start", "chrome", "--no-first-run", "--no-default-browser-check", "about:blank"]
-        )
-        janela("Google Chrome", 60)
-        time.sleep(4)
-        fechar("Google Chrome")
-
+        chrome_sem_boas_vindas()
         print("1. Ensina, e a lista vai se enchendo", flush=True)
         pedir("vou te ensinar a exportar a base de vendas")
         conferir("a lista abriu", esperar(lambda: a.ensinando and a.painel.isVisible()))

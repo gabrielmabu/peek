@@ -978,8 +978,8 @@ class Assistente(Aula, QObject):
     def _apelidar(self, apelido: str, nome: str) -> str:
         """“Quando eu falar base de vendas, é o relatório do Saibweb.” Fica nas anotações, onde dá para apagar."""
         self._guardar_nota(f"“{apelido}” é o mesmo que “{nome}”")
-        if self.agente and not self.agente.historico:
-            self.agente.recomecar()
+        if self.agente:
+            self.agente.recomecar()  # as anotações só vão no começo da conversa
         return self._dizer(f"Anotado: quando você falar {apelido}, é {nome}.")
 
     def _repetir(self, pedido: str, licao) -> str:
