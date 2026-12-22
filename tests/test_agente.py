@@ -3,6 +3,7 @@
 import json
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -69,6 +70,86 @@ def test_chamada_sem_id_ganha_um():
     ida, volta = recebidos[1]["messages"][-2:]
     assert ida["tool_calls"][0]["id"] and volta["tool_call_id"] == ida["tool_calls"][0]["id"]
     assert volta["name"] == "listar_janelas"
+
+
+def google(aceita_copia=True, guarda=True):
+    """Um Google de mentira: guarda as instruções e responde. Devolve o endereço e o que recebeu em cada caminho."""
+    recebidos = []
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def responder(self):
+            corpo = json.loads(self.rfile.read(int(self.headers["content-length"])))
+            recebidos.append((self.command, self.path, corpo))
+            codigo, saida = mensagem("Pronto.")
+            if "cachedContents" in self.path:
+                codigo = 200 if guarda else 400
+                saida = {"name": "cachedContents/abc", "usageMetadata": {"totalTokenCount": 6000}}
+            elif "extra_body" in corpo and not aceita_copia:
+                codigo, saida = 403, {}
+            self.send_response(codigo)
+            self.end_headers()
+            self.wfile.write(json.dumps(saida).encode())
+
+        do_POST = do_PATCH = responder
+
+    servidor = HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=servidor.serve_forever, daemon=True).start()
+    return f"http://127.0.0.1:{servidor.server_port}", recebidos
+
+
+def gemini_de_mentira(casa, gastos):
+    _, f, _ = preparar()
+    a = AgenteCompativel(f"{casa}/v1beta/openai", "k", f, nada, nada, nada, "m", gasto=lambda m, u: gastos.append(u))
+    a.guardado = compativel.Guardado(f"{casa}/v1beta/cachedContents", "k", a.funcoes, a.gasto)
+    return a
+
+
+def esperar_a_copia(a):
+    limite = time.monotonic() + 5
+    while a.guardado.ocupados and time.monotonic() < limite:
+        time.sleep(0.01)
+
+
+def test_instrucoes_guardadas_nao_vao_de_novo():
+    casa, recebidos = google()
+    gastos = []
+    a = gemini_de_mentira(casa, gastos)
+    a.conversar("oi")
+    esperar_a_copia(a)
+    a.conversar("oi de novo")
+    conversas = [corpo for _, caminho, corpo in recebidos if caminho.endswith("/chat/completions")]
+    (guardou,) = [corpo for _, caminho, corpo in recebidos if caminho.endswith("/cachedContents")]
+    assert "tools" in conversas[0] and conversas[0]["messages"][0]["role"] == "system"
+    assert "tools" not in conversas[1] and conversas[1]["messages"][0]["role"] == "user"
+    assert conversas[1]["extra_body"]["google"]["cached_content"] == "cachedContents/abc"
+    assert guardou["systemInstruction"]["parts"][0]["text"] == agente.INSTRUCAO
+    assert len(guardou["tools"][0]["functionDeclarations"]) == len(a.funcoes)
+    assert {"entrada": 6000 + 2000} in gastos  # escrever a cópia, mais meia hora guardada
+    nome, _, tokens = a.guardado.copias["m"]
+    a.guardado.copias["m"] = (nome, time.monotonic() + 600, tokens)  # já passou da metade: renova
+    a.conversar("e agora")
+    esperar_a_copia(a)
+    assert [(m, c) for m, c, _ in recebidos if m == "PATCH"] == [("PATCH", "/v1beta/cachedContents/abc")]
+    assert a.guardado.copias["m"][1] > time.monotonic() + 1700
+
+
+def test_copia_recusada_nao_atrapalha():
+    casa, recebidos = google(aceita_copia=False)
+    a = gemini_de_mentira(casa, [])
+    a.conversar("oi")
+    esperar_a_copia(a)
+    assert a.conversar("oi de novo") == "Pronto." and "tools" in recebidos[-1][2]  # mandou tudo de novo, sozinho
+    a.conversar("mais uma")
+    assert sum("extra_body" in corpo for *_, corpo in recebidos) == 1  # e não insiste
+    casa, recebidos = google(guarda=False)  # plano grátis: não deixa guardar
+    a = gemini_de_mentira(casa, [])
+    for _ in range(3):
+        a.conversar("oi")
+        esperar_a_copia(a)
+    assert sum("cachedContents" in caminho for _, caminho, _ in recebidos) == 1
 
 
 def test_quem_promete_e_para_e_cobrado_uma_vez():

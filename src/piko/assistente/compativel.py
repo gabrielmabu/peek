@@ -11,6 +11,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from functools import cache
 from urllib.parse import urlsplit
 
@@ -165,13 +166,16 @@ def _mandar(pedido: urllib.request.Request, prazo: float) -> bytes:
     return LINHAS.mandar(pedido, prazo)
 
 
-def pedir(url: str, chave: str, corpo: dict | None = None, prazo: float = 180, google: bool = False) -> dict:
+def pedir(
+    url: str, chave: str, corpo: dict | None = None, prazo: float = 180, google: bool = False, metodo: str = ""
+) -> dict:
     """POST com corpo, GET sem. Os erros já saem explicados. `google`: a API própria do Gemini, com outro cabeçalho."""
     endereco = re.match(r"(https?)://([^/:]+)", url)
     if not endereco or (endereco[1] == "http" and endereco[2] not in ("localhost", "127.0.0.1")):
         raise RuntimeError("O endereço do modelo precisa ser https, ou http só neste computador.")
     dados = json.dumps(corpo).encode() if corpo is not None else None
-    pedido = urllib.request.Request(url, dados, {"content-type": "application/json", "user-agent": "piko"})
+    cabecalhos = {"content-type": "application/json", "user-agent": "piko"}
+    pedido = urllib.request.Request(url, dados, cabecalhos, method=metodo or None)
     if chave and google:
         pedido.add_header("x-goog-api-key", chave)
     elif chave:
@@ -203,6 +207,73 @@ def pedir(url: str, chave: str, corpo: dict | None = None, prazo: float = 180, g
         raise RuntimeError("não consegui falar com o modelo. Confira a internet ou se ele está ligado") from None
 
 
+class Guardado:
+    """As instruções e as ferramentas, guardadas no Google por alguns minutos.
+
+    Elas vão iguais em cada resposta e são quase toda a conta. Guardadas, custam um décimo. O preço de guardar é
+    pequeno, por hora, e a cópia some sozinha quando a pessoa para de usar. Não leva nada da tela nem do pedido.
+    """
+
+    DURA = 1800  # segundos. É renovado enquanto houver uso. Meia hora guardada custa menos do que um envio
+    HORA = 0.5 / 0.75  # guardar um token por uma hora custa isso de um token de entrada (preços de 22/12/2026)
+
+    def __init__(self, endereco: str, chave: str, funcoes: list[dict], gasto: Callable[[str, dict], None]):
+        self.endereco, self.chave, self.gasto = endereco, chave, gasto
+        self.funcoes = [f["function"] for f in funcoes]
+        self.copias: dict[str, tuple[str, float, int]] = {}  # modelo -> (nome, quando vence, tokens)
+        self.ocupados: set[str] = set()  # sendo guardados agora
+        self.recusados: set[str] = set()  # plano grátis, ou modelo que não aceita
+        self.trava = threading.Lock()
+
+    def nome(self, modelo: str) -> str:
+        """O nome da cópia, se estiver pronta. Se não estiver, manda guardar para a próxima."""
+        nome, vence, _ = self.copias.get(modelo, ("", 0.0, 0))
+        falta = vence - time.monotonic()
+        if falta < self.DURA / 2:
+            self.preparar(modelo)
+        return nome if falta > 20 else ""
+
+    def preparar(self, modelo: str) -> None:
+        """Guarda ou renova sem fazer ninguém esperar."""
+        with self.trava:
+            if modelo in self.ocupados | self.recusados:
+                return
+            self.ocupados.add(modelo)
+        threading.Thread(target=self._guardar, args=(modelo,), daemon=True, name="guardar").start()
+
+    def esquecer(self, modelo: str) -> None:
+        self.copias.pop(modelo, None)
+
+    def _guardar(self, modelo: str) -> None:
+        nome, vence, tokens = self.copias.get(modelo, ("", 0.0, 0))
+        agora, prazo = time.monotonic(), {"ttl": f"{self.DURA}s"}
+        try:
+            if vence - agora > 20:
+                pedir(f"{self.endereco.removesuffix('/cachedContents')}/{nome}", self.chave, prazo, 20, True, "PATCH")
+                novos, horas = 0, (self.DURA - (vence - agora)) / 3600
+            else:
+                corpo = {
+                    "model": f"models/{modelo}",
+                    "systemInstruction": {"parts": [{"text": INSTRUCAO}]},
+                    "tools": [{"functionDeclarations": self.funcoes}],
+                    **prazo,
+                }
+                resposta = pedir(self.endereco, self.chave, corpo, 20, True)
+                nome = str(resposta["name"])
+                novos = tokens = int((resposta.get("usageMetadata") or {}).get("totalTokenCount") or 0)
+                horas = self.DURA / 3600
+            self.copias[modelo] = (nome, agora + self.DURA, tokens)
+            self.gasto(modelo, {"entrada": novos + round(tokens * horas * self.HORA)})
+        except Recusado as erro:
+            self.esquecer(modelo)
+            if erro.codigo != 404:  # 404 é a cópia que já venceu: guarda outra na próxima
+                self.recusados.add(modelo)
+        except (RuntimeError, KeyError, TypeError, ValueError):
+            self.esquecer(modelo)  # sem internet ou limite por minuto: tenta de novo depois
+        finally:
+            self.ocupados.discard(modelo)
+
+
 class AgenteCompativel(Agente):
     def __init__(self, url: str, chave: str, ferramentas, frase, texto, passo, modelo: str, **resto):
         super().__init__(None, ferramentas, frase, texto, passo, modelo, **resto)
@@ -212,6 +283,8 @@ class AgenteCompativel(Agente):
         gemini = "generativelanguage.googleapis.com" in url
         ferramentas.de_zero_a_mil = gemini
         self.funcoes = _para_o_gemini(FERRAMENTAS) if gemini else FERRAMENTAS
+        guarda = url.split("/openai")[0] + "/cachedContents"
+        self.guardado = Guardado(guarda, chave, self.funcoes, self.gasto) if gemini else None
         # O Gemini pensa bastante por padrão. Aqui a pessoa está esperando na frente da tela.
         self.extras = {"reasoning_effort": "low"} if gemini else {}
         self.trabalhando = False  # já usou alguma ferramenta neste pedido
@@ -226,6 +299,11 @@ class AgenteCompativel(Agente):
         if self.automatico:
             self._escolher(pedido)
         return super().conversar(pedido)
+
+    def aquecer(self) -> None:
+        """A pessoa vai pedir alguma coisa: deixa tudo pronto enquanto ela fala ou escreve."""
+        if self.guardado:
+            self.guardado.nome(self.modelo)
 
     def _escolher(self, pedido: str) -> None:
         """Mexer na tela pede rapidez. Relatório, conta e comparação pedem calma."""
@@ -261,13 +339,15 @@ class AgenteCompativel(Agente):
 
     def _pedir(self, corpo: dict) -> dict | None:
         """None quando a pessoa cancelou durante a espera."""
-        for tentativa in range(6):
+        for tentativa in range(7):
+            copia = self.guardado.nome(self.modelo) if self.guardado else ""
+            inteiro = {**corpo, "messages": [corpo["messages"][0], *self.historico]}
+            curto = {"messages": self.historico, "extra_body": {"google": {"cached_content": copia}}}
             try:
-                mensagens = [corpo["messages"][0], *self.historico]
                 return pedir(
                     self.url,
                     self.chave,
-                    {**corpo, "messages": mensagens, "model": self.modelo, **self.extras},
+                    {**(curto if copia else inteiro), "model": self.modelo, **self.extras},
                     self._prazo(),
                 )
             except Ocupado as erro:
@@ -280,6 +360,10 @@ class AgenteCompativel(Agente):
                 if self.cancelado.wait(erro.espera):
                     return None
             except RuntimeError as erro:
+                if copia and isinstance(erro, Recusado):  # a cópia venceu ou não serviu: manda tudo de novo
+                    self.guardado.esquecer(self.modelo)
+                    self.guardado.recusados.add(self.modelo)
+                    continue
                 if self._outro_modelo(erro) or (isinstance(erro, Demorou) and self.automatico and tentativa < 1):
                     continue
                 if not (self.extras and "recusou" in str(erro)):

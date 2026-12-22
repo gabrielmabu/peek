@@ -506,6 +506,11 @@ class Assistente(QObject):
         )
         return self.agente
 
+    def _aquecer(self) -> None:
+        """Enquanto a pessoa fala ou escreve, a IA já se prepara."""
+        if preparar := getattr(self.agente, "aquecer", None):
+            preparar()
+
     # --- microfone ---
 
     @property
@@ -533,6 +538,7 @@ class Assistente(QObject):
         """Com o Gemini ouvindo: um toque abre a conversa, outro fecha."""
         self.conversa = self.tocou = not self.conversa
         if self.conversa:
+            self._aquecer()
             self.atencao.prolongar()
             self.balao.mostrar("", "Pode falar.", 5)
             self.porteiro.start(200)
@@ -780,6 +786,7 @@ class Assistente(QObject):
     def _digitou(self) -> None:
         """Começou a escrever: o que se falar na sala agora não é com ele."""
         self.conversa = False
+        self._aquecer()
         self.atencao.prolongar(0)
         if self.nuvem:
             self._porta()

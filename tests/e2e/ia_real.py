@@ -38,6 +38,7 @@ PRAZO = 3 * LIMITE or 240  # segundos por pedido
 CASA = Path(tempfile.mkdtemp())
 os.environ["PIKO_RELATORIOS"] = str(CASA / "relatorios")
 idas: list[float] = []  # segundos de cada resposta da IA
+COPIAS: dict = {}  # as instruções guardadas no Google
 pedir = compativel.pedir
 
 
@@ -97,6 +98,9 @@ def rodar(modelo, nome, pedido, conferir, alvo=None, ajustar=lambda f: None, mao
     nada = lambda *_: None  # noqa: E731
     nome_do_modelo, _, raciocinio = modelo.partition("@")  # gemini-x@minimal mede o mesmo modelo pensando menos
     agente = compativel.AgenteCompativel(URL, CHAVE, f, nada, nada, nada, nome_do_modelo, gasto=gasto)
+    if agente.guardado:  # como no uso normal, em que a mesma cópia serve para vários pedidos
+        vars(agente.guardado).update(COPIAS)
+        COPIAS.update({k: v for k, v in vars(agente.guardado).items() if k in ("copias", "ocupados", "recusados")})
     if raciocinio == "direto":
         agente.extras = {"chat_template_kwargs": {"enable_thinking": False}}
     elif raciocinio:

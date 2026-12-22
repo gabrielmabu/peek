@@ -6,6 +6,7 @@ import datetime as dt
 import json
 import logging
 import platform
+import threading
 from logging.handlers import RotatingFileHandler
 
 from .. import __version__
@@ -63,6 +64,7 @@ class Gastos:
 
     def __init__(self):
         self.arquivo = pasta_de_dados() / "gastos.json"
+        self.trava = threading.Lock()  # o Gemini guarda as instruções em outra linha de execução, e isso também custa
         try:
             self.dias = json.loads(self.arquivo.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
@@ -76,19 +78,21 @@ class Gastos:
         self.arquivo.write_text(json.dumps(self.dias), encoding="utf-8")
 
     def somar(self, modelo: str, uso: dict) -> None:
-        hoje = self._de_hoje()
-        if preco := _preco(modelo):
-            quantos = [uso.get(k, 0) for k in ("entrada", "lido", "escrito", "saida")]
-            hoje["dolares"] += sum(q * p for q, p in zip(quantos, preco, strict=True)) / 1_000_000
-        else:
-            hoje["tokens"] += sum(uso.values())
-        self._guardar()
+        with self.trava:
+            hoje = self._de_hoje()
+            if preco := _preco(modelo):
+                quantos = [uso.get(k, 0) for k in ("entrada", "lido", "escrito", "saida")]
+                hoje["dolares"] += sum(q * p for q, p in zip(quantos, preco, strict=True)) / 1_000_000
+            else:
+                hoje["tokens"] += sum(uso.values())
+            self._guardar()
 
     def pedido(self) -> None:
         """Conta um pedido que usou a IA, para dar o custo médio de cada um."""
-        hoje = self._de_hoje()
-        hoje["pedidos"] = hoje.get("pedidos", 0) + 1
-        self._guardar()
+        with self.trava:
+            hoje = self._de_hoje()
+            hoje["pedidos"] = hoje.get("pedidos", 0) + 1
+            self._guardar()
 
     def mes(self) -> str:
         mes = dt.date.today().isoformat()[:7]
