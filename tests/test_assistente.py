@@ -204,6 +204,46 @@ def test_conversa_com_outro_modelo_usa_as_mesmas_regras():
         AgenteCompativel("http://exemplo.com/v1", "", f, None, None, None, "m")
 
 
+def test_modelo_da_nvidia_responde_direto_e_nunca_recebe_imagem(monkeypatch):
+    from piko.assistente import compativel
+
+    mao, f, _ = preparar()
+    fotos, corpos = [], []
+    monkeypatch.setattr(f, "_fotografar", lambda janela: fotos.append(janela))
+
+    def ler_pagina(**_):
+        f.imagem = "abc"  # uma página digitalizada
+        return {"texto": ""}
+
+    monkeypatch.setattr(f, "_ler_arquivo", ler_pagina)
+
+    def chamar(nome, dados):
+        chamada = {"id": nome, "type": "function", "function": {"name": nome, "arguments": json.dumps(dados)}}
+        return {"role": "assistant", "content": None, "tool_calls": [chamada]}
+
+    roteiro = [
+        chamar("olhar", {"janela": "j1"}),
+        chamar("ler_arquivo", {"arquivo": "a1"}),
+        {"role": "assistant", "content": "Não consigo ler essa página."},
+    ]
+
+    def pedir(url, chave, corpo, prazo=0):
+        corpos.append(json.loads(json.dumps(corpo)))
+        assert prazo == 60
+        return {"choices": [{"message": roteiro[len(corpos) - 1]}]}
+
+    monkeypatch.setattr(compativel, "pedir", pedir)
+    nada = lambda *_: None  # noqa: E731
+    a = compativel.AgenteCompativel(compativel.NVIDIA[1], "k", f, nada, nada, nada, compativel.NVIDIA[0])
+    a.conversar("lê esse arquivo")
+    assert not fotos and "image_url" not in json.dumps(corpos)
+    assert corpos[0]["chat_template_kwargs"] == {"enable_thinking": False}
+    assert "não recebe imagem" in corpos[1]["messages"][-1]["content"]
+    assert "não recebe imagem" in json.dumps(corpos[2]["messages"][-1], ensure_ascii=False)
+    compativel.AgenteCompativel("http://localhost:11434/v1", "", f, nada, nada, nada, "outro")
+    assert f.enxerga
+
+
 def test_gemini_segue_sem_o_ajuste_que_o_modelo_recusar(monkeypatch):
     from piko.assistente import compativel
 

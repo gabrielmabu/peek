@@ -84,6 +84,7 @@ escuta no computador, você tem 12 segundos depois da resposta para continuar se
 | Claude, com chave da API | por uso | padrão; [platform.claude.com](https://platform.claude.com) |
 | Gemini, com chave da API | grátis com limite, ou por uso | no grátis, o Google pode usar e ler os dados |
 | Aplicativo do Claude | incluído no seu plano | o pedido é feito no aplicativo, e o Piko executa |
+| NVIDIA, com chave de [build.nvidia.com](https://build.nvidia.com) | grátis para testar | só texto, não olha a tela; não mande dado sigiloso |
 | Modelo no próprio computador (Ollama) | grátis | precisa de um computador potente e de um modelo que use ferramentas |
 
 Com o Gemini, o Piko escolhe o modelo pela tarefa. No menu **Modelo**, você decide entre gastar menos e acertar mais:

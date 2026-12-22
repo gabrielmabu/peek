@@ -123,7 +123,7 @@ class Agente:
     ):
         self.cliente, self.ferramentas = cliente, ferramentas
         self.frase, self.texto, self.passo = frase, texto, passo
-        ferramentas.de_zero_a_mil = False
+        ferramentas.de_zero_a_mil, ferramentas.enxerga = False, True
         self.modelo, self.esforco = modelo, esforco
         # Ajustes que melhoram, mas não são o pedido. Se a API recusar um, a conversa segue sem ele.
         self.ajustes = {
