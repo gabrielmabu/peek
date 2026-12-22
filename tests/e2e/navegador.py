@@ -163,8 +163,10 @@ try:
     )
     conferir(
         "a grade chegou certa",
-        pedido.get("itens", [])[:3]
-        == [["Água 20L", "50", "12,50"], ["Água 500ml", "10", "1,20"], ["Copo", "3", "4,00"]],
+        igual(
+            pedido.get("itens", [])[:3],
+            [["Água 20L", "50", "12,50"], ["Água 500ml", "10", "1,20"], ["Copo", "3", "4,00"]],
+        ),
     )
     conferir("salvar abriu cartão", any("Salvar pedido" in t for t, _ in cartoes))
 
@@ -177,7 +179,7 @@ try:
     x, y = (caixa.caixa.x + 40 - ft.x) * ft.escala, (caixa.caixa.meio - ft.y) * ft.escala
     usar("clicar_em", janela=j, x=x, y=y, descricao="caixa de mensagem", tipo="simples")
     antes = len(cartoes)
-    mensagem = "Oi, Ana! Amanhã às 9h está ótimo. São 50 galões 👍"
+    mensagem = "Oi, Ana! Amanhã às 9h está ótimo. São 50 galões" + (" 👍" if sys.platform == "win32" else "")
     r = usar("digitar", janela=j, texto=mensagem, enter=True)
     conferir("a mensagem chegou inteira", esperar(lambda: any(mensagem in p["mensagens"] for p in recebidos)))
     print("  MENSAGENS:", [p["mensagens"] for p in recebidos if p["tipo"] == "mensagem"])
