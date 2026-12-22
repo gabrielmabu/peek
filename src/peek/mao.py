@@ -13,6 +13,7 @@ import platform
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 VERSAO_MINIMA = (1, 4, 0)
@@ -231,6 +232,11 @@ class Mao:
             # Uma pasta aberta é do mesmo processo da área de trabalho. Fecha só a janela, como o X faria.
             import ctypes
 
-            ctypes.windll.user32.PostMessageW(int(janela_id.removeprefix("w-")), 0x0010, 0, 0)  # WM_CLOSE
-            return {}
+            janela, user32 = ctypes.c_void_p(int(janela_id.removeprefix("w-"))), ctypes.windll.user32
+            for _ in range(8):  # pasta que ainda está carregando ignora o pedido
+                user32.PostMessageW(janela, 0x0010, 0, 0)  # WM_CLOSE
+                time.sleep(0.5)
+                if not user32.IsWindow(janela):
+                    return {}
+            raise ErroMao("NAO_FECHOU", "a pasta não fechou")
         return self.chamar("close-app", "--app", programa, "--window-id", janela_id)
