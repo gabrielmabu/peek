@@ -37,10 +37,10 @@ $janela.Controls.Add($desenho)
 # Pedido com grade de itens.
 $incluir.Add_Click({
   $tela = New-Object Windows.Forms.Form -Property @{ Text = 'Pedido'; Width = 520; Height = 360; StartPosition = 'Manual'; Left = 260; Top = 180 }
-  $rotulo = "C$([char]0xF3)digo"
-  $tela.Controls.Add((New-Object Windows.Forms.Label -Property @{ Text = $rotulo; Left = 16; Top = 19; Width = 55 }))
+  # A ordem importa: o Windows Forms dá a cada campo o nome do rótulo que veio logo antes.
+  $um = New-Object Windows.Forms.Label -Property @{ Text = "C$([char]0xF3)digo"; Left = 16; Top = 19; Width = 55 }
   $codigo = New-Object Windows.Forms.TextBox -Property @{ Left = 74; Top = 16; Width = 60 }
-  $tela.Controls.Add((New-Object Windows.Forms.Label -Property @{ Text = 'Cliente'; Left = 150; Top = 19; Width = 50 }))
+  $dois = New-Object Windows.Forms.Label -Property @{ Text = 'Cliente'; Left = 150; Top = 19; Width = 50 }
   $cliente = New-Object Windows.Forms.TextBox -Property @{ Left = 204; Top = 16; Width = 266; TabStop = $false }
   # Como em muito ERP: o nome só aparece quando se sai do campo, e Enter passa para o seguinte.
   $codigo.Add_Leave({ if ($codigo.Text) { $cliente.Text = @{ '10' = 'Bar do Porto'; '20' = 'Padaria Sol' }[$codigo.Text] } })
@@ -53,7 +53,7 @@ $incluir.Add_Click({
     foreach ($l in $grade.Rows) { if (-not $l.IsNewRow) { $linhas += ,@($l.Cells | ForEach-Object { [string]$_.Value }) } }
     Gravar ([ordered]@{ evento = 'pedido'; Cliente = $cliente.Text; itens = $linhas }); $aviso.Text = 'Pedido gravado'; $tela.Close()
   })
-  $tela.Controls.AddRange(@($codigo, $cliente, $grade, $gravar))
+  $tela.Controls.AddRange(@($um, $codigo, $dois, $cliente, $grade, $gravar))
   [void]$tela.ShowDialog($janela)
 })
 
