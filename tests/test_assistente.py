@@ -485,3 +485,25 @@ def test_numeros_do_jeito_brasileiro():
         ("c1 e j2", set()),
     ):
         assert numeros(frase) == certos, frase
+
+
+def test_nao_aproveita_o_que_sobrou_do_pedido_anterior():
+    """Aconteceu com o Gemini de verdade: pediram refrigerante, e ele salvou a água que já estava na tela."""
+    mao, f, pedidos = preparar(True)
+    mao.valores = {"Cliente": "Padaria", "Produto": "Água 20L", "Quantidade": "", "Entrega": ""}
+    campos = [{"campo": "c1", "valor": "Bar do Porto"}, {"campo": "c3", "valor": "10"}]
+    f.novo_pedido("Lança 10 caixas de refrigerante pro Bar do Porto e salva")
+    f.usar("ler_tela", {"janela": "j1", "procurar": ""})
+    f.usar("preencher", {"janela": "j1", "campos": campos})
+    saida, erro = f.usar("clicar", {"janela": "j1", "botao": "Salvar"})
+    assert erro and "Produto Água 20L" in saida and not mao.cliques and not pedidos
+    f.usar("clicar", {"janela": "j1", "botao": "Salvar"})
+    assert ("Já estava na tela", "Produto Água 20L") in pedidos[0][1]
+    for fala in ("Troca a quantidade desse pedido para 10 e salva", "Mais 10 de água pro Bar do Porto, e salva"):
+        mao.valores |= {"Cliente": "Bar do Porto", "Produto": "Água 20L", "Quantidade": ""}
+        mao.cliques.clear()
+        f.novo_pedido(fala)
+        f.usar("ler_tela", {"janela": "j1", "procurar": ""})
+        f.usar("preencher", {"janela": "j1", "campos": campos[1:]})
+        saida, erro = f.usar("clicar", {"janela": "j1", "botao": "Salvar"})
+        assert not erro and mao.cliques == ["Salvar"], saida

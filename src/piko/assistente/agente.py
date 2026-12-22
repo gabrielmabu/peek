@@ -109,7 +109,7 @@ class Agente:
     def _recados(self) -> str:
         with self._trava:
             recados, self._agora = self._agora, []
-        self.ferramentas.ouvir("\n".join(recados))
+        self.ferramentas.ouvir("\n".join(recados), da_pessoa=True)
         return "\n".join(recados)
 
     def conversar(self, pedido: str) -> str:
@@ -169,11 +169,11 @@ class Agente:
         dias = ("segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo")
         partes = [f"[{dias[agora.weekday()]}, {agora:%d/%m/%Y %H:%M}] {pedido}"]
         if not self.historico and (pessoal := self.contexto_pessoal()):
-            self.ferramentas.ouvir(pessoal)
+            self.ferramentas.ouvir(pessoal, da_pessoa=True)
             partes.append(f"<preferencias>\n{pessoal}\n</preferencias>")
         if not self.historico and self.falas:
             linhas = "\n".join(f"Pessoa: {p[:400]}\nVocê: {r[:400]}" for p, r in self.falas)
-            self.ferramentas.ouvir("\n".join(p for p, _ in self.falas))
+            self.ferramentas.ouvir("\n".join(p for p, _ in self.falas), da_pessoa=True)
             partes.append(f"<conversa_anterior>\n{linhas}\n</conversa_anterior>")
         try:
             situacao = json.dumps(self.ferramentas.situacao(), ensure_ascii=False)

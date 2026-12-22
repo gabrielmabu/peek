@@ -64,7 +64,7 @@ navegador = subprocess.Popen([sys.argv[1], *opcoes, f"http://127.0.0.1:{servidor
 
 f = Ferramentas(Mao(), autorizar, avisar=lambda t: print("  aviso:", t))
 f.pode_ver = lambda: True
-f.novo_pedido("teste")
+f.novo_pedido("lança 50 pro Mercado São João, urgente, e salva. Depois manda a mensagem")
 problemas = []
 
 

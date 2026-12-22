@@ -15,7 +15,7 @@ import re
 import time
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from .. import atalhos, avisos
@@ -203,6 +203,19 @@ CERTEZA = {"apontar": 0.8, "clicar": 0.9}  # abaixo disso, quem decide é a IA q
 LANCAR = re.compile(r"\b(?:lanc|preench|cadastr|registr)(?:a|ar|e|er|o|ue)\b")  # pedidos que começam pela tela
 
 
+CORRIGIR = re.compile(r"\b(alter|mud|troc|corrig|atualiz|edit|ajust|reagend)\w*")
+
+
+@dataclass
+class Lancamento:
+    """O que a IA fez numa tela de cadastro, para conferir antes de gravar."""
+
+    antes: dict[str, str]  # como a tela estava
+    escritos: set[str] = field(default_factory=set)
+    palpites: dict[str, str] = field(default_factory=dict)  # campo e número que ninguém disse
+    avisada: bool = False  # a IA já foi mandada perguntar
+
+
 class Ferramentas(Mesa, Pastas):
     def __init__(
         self,
@@ -221,8 +234,8 @@ class Ferramentas(Mesa, Pastas):
         self.avisos = avisos.Avisos(avisar, self._escrito_em)
         self.pendentes: dict[str, tuple[set[str], bool]] = {}  # janela -> (campos que não ficaram certos, a IA releu?)
         self.conhecidos: set[float] = set()
-        self.inventados: dict[str, dict[str, str]] = {}  # janela -> campo e número que ninguém disse
-        self.preenchidas: dict[str, bool] = {}  # janela em que a IA preencheu -> já foi avisada do que falta?
+        self.falado = ""  # o que a pessoa disse nesta conversa
+        self.lancamentos: dict[str, Lancamento] = {}  # janela -> o que a IA escreveu nela neste pedido
         self.iniciar_mesa()
         self.iniciar_pastas()
 
@@ -230,16 +243,17 @@ class Ferramentas(Mesa, Pastas):
         super().novo_pedido(texto)
         self.leituras.clear()
         self.pendentes.clear()
-        self.preenchidas.clear()
-        self.inventados.clear()
-        self.ouvir(texto)
+        self.lancamentos.clear()
+        self.ouvir(texto, da_pessoa=True)
 
-    def ouvir(self, texto: str) -> None:
-        """Guarda os números que a pessoa disse. O que a IA escrever e não estiver aqui nem numa tela é palpite dela."""
+    def ouvir(self, texto: str, da_pessoa: bool = False) -> None:
+        """Guarda os números já vistos. O que a IA escrever e não estiver aqui é palpite dela."""
         self.conhecidos |= numeros(texto)
+        if da_pessoa:
+            self.falado = f"{self.falado}\n{texto}"[-4000:]
 
     def esquecer_numeros(self) -> None:
-        self.conhecidos = numeros(self.pedido)
+        self.falado, self.conhecidos = self.pedido, numeros(self.pedido)
 
     def no_alvo(self, pedido: str, acao: str, nome: str, decidir: Callable | None) -> str:
         """Aponta ou clica num botão da janela da frente. `decidir` escolhe pelo sentido; sem ele, só o nome exato."""
@@ -595,12 +609,14 @@ class Ferramentas(Mesa, Pastas):
         else:
             depois, resultados = preencher(self.mao, tela, itens, perfil)
         self.telas[janela] = depois
-        self.preenchidas.setdefault(tela.janela, False)
-        inventados = self.inventados.setdefault(tela.janela, {})
-        for i in itens if self.pedido else ():  # pelo aplicativo do Claude, o Piko não sabe o que a pessoa escreveu
-            inventados.pop(i.campo.rotulo, None)
-            if NUMERICO.search(normalizar(i.campo.rotulo)) and numeros(i.valor) - self.conhecidos - {0.0}:
-                inventados[i.campo.rotulo] = i.valor
+        if self.pedido:  # pelo aplicativo do Claude, o Piko não sabe o que a pessoa escreveu
+            antes = {c.rotulo: c.valor.strip() for c in tela.campos if c.rotulo and not c.travado}
+            feito = self.lancamentos.setdefault(tela.janela, Lancamento(antes))
+            for i in itens:
+                feito.escritos.add(i.campo.rotulo)
+                feito.palpites.pop(i.campo.rotulo, None)
+                if NUMERICO.search(normalizar(i.campo.rotulo)) and numeros(i.valor) - self.conhecidos - {0.0}:
+                    feito.palpites[i.campo.rotulo] = i.valor
         faltou = set(self.pendentes.pop(tela.janela, (set(), False))[0])
         faltou -= {r.rotulo for r in resultados if r.ok}
         if faltou := faltou | {r.rotulo for r in resultados if not r.ok}:
@@ -672,6 +688,43 @@ class Ferramentas(Mesa, Pastas):
             raise NaoDeu("a tela mudou desde a última leitura. Leia de novo")
         return atual
 
+    def _conferir_lancamento(self, id_: str, tela: Tela, botao: str, faltou: set[str]) -> list[tuple[str, str]]:
+        """Antes de gravar: a IA esqueceu, chutou ou aproveitou alguma coisa? Na primeira vez, ela tem de perguntar.
+
+        Se insistir, a pessoa decide, com a ressalva escrita no cartão.
+        """
+        feito = self.lancamentos.get(id_)
+        if not feito:
+            return []
+        agora = {c.rotulo: c.valor.strip() for c in tela.campos if c.rotulo and not c.travado}
+        faz_falta = [n for n, v in agora.items() if not v and IMPORTANTE.search(normalizar(n)) and n not in faltou]
+        em_branco = [n for n, v in agora.items() if not v and (n in faz_falta or AVISAR.search(normalizar(n)))]
+        palpites = [f"{n} {v}" for n, v in feito.palpites.items() if agora.get(n)]
+        sobras = []
+        if not CORRIGIR.search(normalizar(self.pedido)):  # para corrigir um cadastro, o resto fica como estava
+            sobras = [
+                f"{n} {v}"
+                for n, v in feito.antes.items()
+                if v and agora.get(n) == v and n not in feito.escritos and not self._falou_de(v)
+                if IMPORTANTE.search(normalizar(n))
+            ]
+        motivos = [f"a pessoa não disse {', '.join(palpites)}, nem estava numa tela"] if palpites else []
+        motivos += [f"ficou vazio {', '.join(faz_falta)}"] if faz_falta else []
+        motivos += [f"já estava na tela, de antes do pedido, {', '.join(sobras)}"] if sobras else []
+        if motivos and not feito.avisada:
+            feito.avisada = True
+            raise NaoDeu(
+                f"não cliquei em {botao}: {'; '.join(motivos)}. Se ela não disse, ou se a opção que ela pediu não "
+                "existe, pergunte a ela. Só clique de novo se tiver certeza de que é para ficar assim"
+            )
+        ressalvas = (("Você não disse", palpites), ("Em branco", em_branco), ("Já estava na tela", sobras))
+        return [(titulo, ", ".join(itens)) for titulo, itens in ressalvas if itens]
+
+    def _falou_de(self, valor: str) -> bool:
+        """A pessoa citou isso, com alguma palavra ou número igual?"""
+        palavras = {p for p in normalizar(valor).split() if len(p) > 2 and not p.isdigit()}
+        return bool(palavras & set(normalizar(self.falado).split()) or numeros(valor) & numeros(self.falado))
+
     def _clicar(self, janela: str, botao: str) -> dict:
         j = self._janela(self._real(janela))
         tela = self._ler(j["id"])
@@ -685,27 +738,10 @@ class Ferramentas(Mesa, Pastas):
             nomes = ", ".join(sorted(n or "campo sem nome" for n in faltou))
             if not releu:
                 raise NaoDeu(f"não cliquei em {alvo.rotulo}: não confirmei {nomes}. Leia a tela e corrija antes")
-            vazios = [c.rotulo for c in tela.campos if c.rotulo and not c.travado and not c.valor.strip()]
-            vazios = vazios if j["id"] in self.preenchidas else []
-            faz_falta = [v for v in vazios if IMPORTANTE.search(normalizar(v))]
-            vazios = [v for v in vazios if v in faz_falta or AVISAR.search(normalizar(v))]
-            palpites = [f"{campo} {valor}" for campo, valor in self.inventados.get(j["id"], {}).items()]
-            if palpites and not self.preenchidas[j["id"]]:
-                self.preenchidas[j["id"]] = True
-                raise NaoDeu(
-                    f"não cliquei em {alvo.rotulo}: a pessoa não disse {', '.join(palpites)}, nem estava numa tela. "
-                    "Pergunte a ela. Só clique de novo se for resultado de uma conta com o que ela disse"
-                )
-            if set(faz_falta) - faltou and not self.preenchidas[j["id"]]:
-                self.preenchidas[j["id"]] = True
-                raise NaoDeu(
-                    f"não cliquei em {alvo.rotulo}: ficou vazio {', '.join(faz_falta)}. Se a pessoa não disse, ou se a "
-                    "opção que ela pediu não existe, pergunte a ela. Só clique de novo se ela quis deixar assim"
-                )
+            ressalvas = self._conferir_lancamento(j["id"], tela, alvo.rotulo, faltou)
             # O que aparece no cartão vem da tela agora, não do que a IA contou.
             resumo = ([("Não confirmei", nomes)] if faltou else []) + self._resumo(j["id"], tela)
-            resumo += [("Em branco", ", ".join(vazios))] if vazios else []
-            resumo += [("Você não disse", ", ".join(palpites))] if palpites else []
+            resumo += ressalvas
             if not self.autorizar(f"Clicar em “{alvo.rotulo}” em {tela.titulo}?", resumo):
                 raise NaoDeu("a pessoa não autorizou. Não tente de novo sem ela pedir")
             nova = self._ler(j["id"])
