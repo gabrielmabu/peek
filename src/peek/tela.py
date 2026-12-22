@@ -183,6 +183,16 @@ def _separar_pagina(arvore: dict) -> _Moldura:
     return m
 
 
+TITULO = {"system", "minimize", "maximize", "restore", "close"}
+TITULO |= {"sistema", "minimizar", "maximizar", "restaurar", "fechar"}
+
+
+def _da_barra_de_titulo(no: dict, nome: str, topo: float) -> bool:
+    """Os botões da moldura da janela. Um “Fechar” no meio da tela continua valendo."""
+    caixa = _caixa(no)
+    return normalizar(nome) in TITULO and caixa is not None and caixa.base - topo < 48
+
+
 def _escolhida(no: dict) -> bool:
     return no.get("role") in ITENS_DE_LISTA and "selected" in (no.get("states") or [])
 
@@ -249,6 +259,8 @@ def ler(dados: dict, rotulos: list[str] | None = None) -> Tela:
                 proprio = "" if tipo == "lista" and nome and nome == valor else nome
                 brutos.append(_Bruto(no, tipo, limpar_rotulo(proprio), valor, ref, opcoes, _caixa(no), grupo, estados))
             return
+        if papel == "button" and _da_barra_de_titulo(no, nome, topo):
+            return
         if papel in ("button", "menubutton", "menuitem", "tab", "link") and no.get("ref_id") and nome:
             botoes.append(Botao(limpar_rotulo(nome), no["ref_id"], "disabled" in estados, _caixa(no), papel))
         elif papel in ("statictext", "heading", "text", "label") and (nome or valor):
@@ -258,6 +270,7 @@ def ler(dados: dict, rotulos: list[str] | None = None) -> Tela:
             visitar(filho, dentro_de)
 
     arvore = dados.get("tree") or {}
+    topo = (arvore.get("bounds") or {}).get("y", 0)
     moldura = _separar_pagina(arvore)
     for raiz in moldura.paginas or [arvore]:
         visitar(raiz, "")

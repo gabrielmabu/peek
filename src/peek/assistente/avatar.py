@@ -131,6 +131,19 @@ def nao_roubar_foco(janela: QWidget) -> None:
     u.SetWindowLongPtrW(alca, -20, u.GetWindowLongPtrW(alca, -20) | 0x08000000 | 0x80 | 0x8)
 
 
+def atravessar(janela: QWidget, sim: bool) -> None:
+    """Liga ou desliga a passagem do mouse pela janela, para o Peek não clicar nele mesmo."""
+    if not janela.isVisible():
+        return
+    if sys.platform == "win32":
+        u, alca = ctypes.windll.user32, int(janela.winId())
+        estilo = u.GetWindowLongPtrW(alca, -20)
+        u.SetWindowLongPtrW(alca, -20, estilo | 0x20 if sim else estilo & ~0x20)  # WS_EX_TRANSPARENT
+    else:
+        janela.setWindowFlag(Qt.WindowType.WindowTransparentForInput, sim)
+        janela.show()
+
+
 def _flutuar(janela: QWidget, com_foco: bool = False) -> None:
     f = Qt.WindowType
     marcas = f.Tool | f.FramelessWindowHint | f.WindowStaysOnTopHint | f.NoDropShadowWindowHint

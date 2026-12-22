@@ -77,6 +77,13 @@ def cartao(titulo, detalhes, sempre):
 
 def clicar_no_sim():
     foto("cartao")
+    # O mascote fica bem em cima do botão Salvar: o clique tem de atravessar.
+    salvar = f.telas[ID].botao("Salvar").caixa
+    dpr = app.primaryScreen().devicePixelRatio()
+    centro = QPoint(round((salvar.x + salvar.largura / 2) / dpr), round(salvar.meio / dpr))
+    a.avatar.voo.stop()
+    a.avatar.move(centro - QPoint(a.avatar.width() // 2, a.avatar.height() // 2))
+    fatos["mascote_cobre_o_botao"] = a.avatar.frameGeometry().contains(centro)
     fatos["frente_no_cartao"] = janela_da_frente()
     sim = next(b for b in a.balao.findChildren(QPushButton) if b.objectName() == "sim")
     p = sim.mapToGlobal(QPoint(sim.width() // 2, sim.height() // 2)) * app.primaryScreen().devicePixelRatio()

@@ -7,6 +7,7 @@ o que envia, grava, compra ou apaga abre um cartão próprio toda vez.
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import time
 import webbrowser
@@ -191,6 +192,10 @@ class SemQuadro:
 
     def limpar(self) -> None: ...
 
+    def caminho_livre(self):
+        """Enquanto dura, o mouse atravessa o mascote e o balão."""
+        return contextlib.nullcontext()
+
 
 class Mesa:
     """Parte das Ferramentas que usa mouse, teclado, imagem e navegador."""
@@ -356,16 +361,21 @@ class Mesa:
         if self.devagar:
             time.sleep(0.6)
         antes = {k["id"] for k in self.mao.janelas()}
-        self.mao.clicar_no_ponto(px, py, "right" if tipo == "direito" else "left", 2 if tipo == "duplo" else 1)
+        self._clique(px, py, "right" if tipo == "direito" else "left", 2 if tipo == "duplo" else 1)
         self.vez.terminei()
         return self._reolhar(janela, antes)
+
+    def _clique(self, x: float, y: float, botao: str = "left", vezes: int = 1) -> None:
+        with self.quadro.caminho_livre():
+            self.mao.clicar_no_ponto(x, y, botao, vezes)
 
     def _arrastar(self, janela: str, x1: float, y1: float, x2: float, y2: float) -> dict:
         j, ax, ay = self._ponto(janela, x1, y1)
         _, bx, by = self._ponto(janela, x2, y2)
         self._preparar(j)
         antes = {k["id"] for k in self.mao.janelas()}
-        self.mao.arrastar((ax, ay), (bx, by))
+        with self.quadro.caminho_livre():
+            self.mao.arrastar((ax, ay), (bx, by))
         self.vez.terminei()
         return self._reolhar(janela, antes)
 
@@ -437,7 +447,8 @@ class Mesa:
         campos.sort(key=lambda c: not cursor or normalizar(c.rotulo) != cursor)
         linhas = [(c.rotulo or c.id, c.valor) for c in campos][:12]
         ultimo = self.digitado.get(id_, "")
-        if ultimo and not any(ultimo in v for _, v in linhas):
+        sem_quebra = lambda t: " ".join(t.split())  # noqa: E731
+        if ultimo and not any(sem_quebra(ultimo) in sem_quebra(v) for _, v in linhas):
             linhas.append(("Texto digitado", ultimo))
         return linhas
 
@@ -528,7 +539,8 @@ class Mesa:
         except ErroMao:
             self.vez.esperar()
             b = j["bounds"]
-            self.mao.rolar(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2, -passos if baixo else passos)
+            with self.quadro.caminho_livre():
+                self.mao.rolar(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2, -passos if baixo else passos)
             self.vez.terminei()
         if janela in self.fotos:
             return self._reolhar(janela, {k["id"] for k in self.mao.janelas()})

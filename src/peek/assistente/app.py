@@ -30,7 +30,7 @@ from . import modelos, registro
 from .agente import Agente
 from .atalho import DoisEsc, escutar_atalho
 from .atencao import Atencao, resposta
-from .avatar import Avatar, Balao, Escrever, desenhar
+from .avatar import Avatar, Balao, Escrever, atravessar, desenhar
 from .compativel import AgenteCompativel, pedir
 from .config import Config, abrir_com_o_windows, guardar_chave, ler_chave, ligar_ao_claude
 from .ferramentas import Ferramentas
@@ -132,6 +132,8 @@ class Assistente(QObject):
         self.avatar.menu.connect(self.abrir_menu)
         self.avatar.mudou_de_lugar.connect(self.balao.acompanhar)
         self.quadro.voar.connect(self.avatar.voar)
+        # Quem pede é a thread das ferramentas, e ela só clica depois que a janela mudou.
+        self.quadro.vidro.connect(self._vidro, Qt.ConnectionType.BlockingQueuedConnection)
         self.escrever.enviado.connect(self.pedir)
         self.balao.respondido.connect(self.decidir)
 
@@ -655,6 +657,10 @@ class Assistente(QObject):
         self.calar()
         if self.ocupado:
             self.balao.mostrar(texto="Parando…")
+
+    def _vidro(self, sim: bool) -> None:
+        for janela in (self.avatar, self.balao):
+            atravessar(janela, sim)
 
     # --- autorização: a thread do agente espera a pessoa decidir ---
 

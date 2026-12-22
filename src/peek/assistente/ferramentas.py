@@ -21,7 +21,7 @@ from ..perfil import Perfil, PerfilInvalido, carregar, confiado, confiar, pasta_
 from ..planilha import Planilha, PlanilhaInvalida, gravar_relatorio, lancar, ler_planilha
 from ..relatorio import OPERACOES, abrir_arquivo, coluna, criar, resumir
 from ..teclado import PessoaNoComando, digitar
-from ..tela import Campo, Tela, TelaMudou
+from ..tela import Botao, Campo, Tela, TelaMudou
 from ..texto import normalizar
 from . import mesa, receitas
 from .mesa import TECLAS_COM_LICENCA, Mesa
@@ -458,20 +458,39 @@ class Ferramentas(Mesa):
             time.sleep(0.6)
         ids = {k["id"] for k in self.mao.janelas()}
         aviso = {}
-        try:
-            self.mao.clicar(alvo.ref)
-        except ErroMao as erro:
-            if erro.codigo == "TIMEOUT":
-                # Botão que abre um “Tem certeza?” só responde quando a pergunta fecha. O clique foi.
-                aviso = {"aviso": "o programa demorou a responder ao clique. Olhe a tela antes de clicar de novo"}
-            elif erro.pode_repetir and alvo.caixa:
-                # Alguns controles só reagem ao mouse. Repete porque nada tinha sido enviado.
-                self._preparar(j)
-                self.mao.clicar_no_ponto(alvo.caixa.x + alvo.caixa.largura / 2, alvo.caixa.meio)
-            else:
-                raise
+        centro = self._centro(j, alvo)
+        # Em programa instalado vai o mouse de verdade: um botão que abre “Tem certeza?” trava o clique
+        # por acessibilidade até a pergunta fechar, e a tela inteira demora a responder.
+        if centro and not tela.pagina:
+            self._clique_no_botao(j, *centro)
+        else:
+            try:
+                self.mao.clicar(alvo.ref)
+            except ErroMao as erro:
+                if erro.codigo == "TIMEOUT":
+                    aviso = {"aviso": "o programa demorou a responder ao clique. Olhe a tela antes de repetir"}
+                elif erro.pode_repetir and centro:
+                    self._clique_no_botao(j, *centro)  # nada tinha sido enviado, então pode repetir
+                else:
+                    raise
         self.vez.terminei()
         return {**self._depois(janela, set(tela.textos), ids, tela), **aviso}
+
+    @staticmethod
+    def _centro(j: dict, alvo: Botao) -> tuple[float, float] | None:
+        """O meio do botão, se ele estiver mesmo dentro da janela."""
+        c, b = alvo.caixa, j.get("bounds")
+        if not c or not b:
+            return None
+        x, y = c.x + c.largura / 2, c.meio
+        dentro = b["x"] < x < b["x"] + b["width"] and b["y"] < y < b["y"] + b["height"]
+        return (x, y) if dentro else None
+
+    def _clique_no_botao(self, j: dict, x: float, y: float) -> None:
+        self.vez.esperar()
+        self.mao.trazer_para_frente(j["id"])
+        time.sleep(0.05)
+        self._clique(x, y)
 
     def _apertar_teclas(self, janela: str, teclas: str) -> dict:
         j = self._janela(self._real(janela))

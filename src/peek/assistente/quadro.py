@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import math
 import os
 import sys
@@ -147,6 +148,7 @@ class Quadro(QObject):
 
     _mostrar = Signal(list, float)
     _limpar = Signal()
+    vidro = Signal(bool)  # o mascote e o balão deixam o mouse passar
     voar = Signal(QPointF, float)  # onde o mascote deve pousar, e por quantos segundos
 
     def __init__(self):
@@ -165,6 +167,14 @@ class Quadro(QObject):
 
     def limpar(self) -> None:
         self._limpar.emit()
+
+    @contextlib.contextmanager
+    def caminho_livre(self):
+        self.vidro.emit(True)
+        try:
+            yield
+        finally:
+            self.vidro.emit(False)
 
     def _por(self, formas: list, segundos: float) -> None:
         por_tela: dict[str, list[dict]] = {}

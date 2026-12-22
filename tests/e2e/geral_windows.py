@@ -25,7 +25,7 @@ def autorizar(titulo, detalhes, sempre=""):
 
 f = Ferramentas(Mao(), autorizar)
 f.pode_ver = lambda: True
-f.novo_pedido("abre o bloco de notas e o example.com")
+f.novo_pedido("abre o bloco de notas e um site")
 
 
 def usar(nome, /, **dados):
