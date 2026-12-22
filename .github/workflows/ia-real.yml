@@ -12,7 +12,10 @@ on:
         description: Modelos desse serviço, separados por espaço
         default: Gemini
       casos:
-        description: "Só estes: prova pedidos licoes cliques grade arquivos sala. Vazio mede tudo"
+        description: "Só estes: prova decisao pedidos licoes cliques grade arquivos sala. Vazio mede tudo"
+        default: ""
+      limite:
+        description: Segundos por resposta, para não esperar modelo lento. Vazio espera
         default: ""
 permissions:
   contents: read
@@ -22,7 +25,7 @@ env:
 jobs:
   medir:
     # A prova usa uma tela simulada, e o Linux começa mais rápido.
-    runs-on: ${{ inputs.casos == 'prova' && 'ubuntu-24.04' || 'windows-latest' }}
+    runs-on: ${{ startsWith(inputs.casos, 'prova') && 'ubuntu-24.04' || 'windows-latest' }}
     environment: ${{ inputs.servico == 'nvidia' && 'NVIDIA_API_KEY' || 'GEMINI_API_KEY' }}  # onde está cada chave
     timeout-minutes: 40
     steps:
@@ -45,3 +48,4 @@ jobs:
           IA_URL: ${{ inputs.servico == 'nvidia' && 'https://integrate.api.nvidia.com/v1' || '' }}
           MODELOS: ${{ inputs.modelos }}
           CASOS: ${{ inputs.casos }}
+          LIMITE: ${{ inputs.limite }}

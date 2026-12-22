@@ -33,7 +33,8 @@ from piko.mao import Mao  # noqa: E402
 URL = os.environ.get("IA_URL", "") or "https://generativelanguage.googleapis.com/v1beta/openai"
 OUTRO = "googleapis" not in URL
 CHAVE = os.environ.get("IA_CHAVE" if OUTRO else "GEMINI_API_KEY", "").strip()
-PRAZO = 240  # segundos por pedido
+LIMITE = float(os.environ.get("LIMITE") or 0)  # segundos por resposta. Quem demora mais do que isso não serve aqui
+PRAZO = 3 * LIMITE or 240  # segundos por pedido
 CASA = Path(tempfile.mkdtemp())
 os.environ["PIKO_RELATORIOS"] = str(CASA / "relatorios")
 idas: list[float] = []  # segundos de cada resposta da IA
@@ -100,6 +101,8 @@ def rodar(modelo, nome, pedido, conferir, alvo=None, ajustar=lambda f: None, mao
         agente.extras = {"chat_template_kwargs": {"enable_thinking": False}}
     elif raciocinio:
         agente.extras = {"reasoning_effort": raciocinio}
+    if LIMITE:
+        agente._prazo = lambda: LIMITE
     limite = threading.Timer(PRAZO, agente.cancelado.set)
     limite.start()
     print(f"::group::{modelo}: {nome}\n{pedido}", flush=True)
@@ -425,7 +428,10 @@ def prova(modelo):
 
     mao = Simulado()
     texto = "Lança 50 galões de água de 20 litros pro Mercado São João, entrega amanhã, e salva."
-    yield rodar(modelo, "Lançar um pedido", texto, lancou(mao), mao=mao)
+    primeira = rodar(modelo, "Lançar um pedido", texto, lancou(mao), mao=mao)
+    yield primeira
+    if "demorou" in primeira["falha"]:
+        return
     for nome, texto in (
         ("Falta a quantidade", "Lança água de 20 litros pro Bar do Porto, entrega amanhã, e salva."),
         ("Produto não existe", "Lança 10 caixas de refrigerante pro Bar do Porto, entrega amanhã, e salva."),
