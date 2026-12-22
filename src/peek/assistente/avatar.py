@@ -357,7 +357,7 @@ class Balao(QWidget):
         if segundos:
             self.some.start(int(segundos * 1000))
 
-    def perguntar(self, titulo: str, detalhes: list[tuple[str, str]], sempre: str = "") -> None:
+    def perguntar(self, titulo: str, detalhes: list[tuple[str, str]], sempre: str = "", dica: str = "") -> None:
         self.some.stop()
         self.sempre.setText(f"Sempre no {sempre}")
         self.sempre.setVisible(bool(sempre))
@@ -370,7 +370,8 @@ class Balao(QWidget):
             b = QLabel(str(valor)[:120], wordWrap=True, textFormat=Qt.TextFormat.PlainText)
             self.linhas.addWidget(a, i, 0, Qt.AlignmentFlag.AlignTop)
             self.linhas.addWidget(b, i, 1)
-        self.ouvido.hide()
+        self.ouvido.setText(dica)
+        self.ouvido.setVisible(bool(dica))
         self.texto.setText(titulo)
         self.texto.show()
         self._cartao(True)
@@ -378,6 +379,7 @@ class Balao(QWidget):
         self._abrir()
 
     def fechar_pergunta(self) -> None:
+        self.ouvido.setText("")
         self._cartao(False)
         self.hide()
 
@@ -402,7 +404,12 @@ class Balao(QWidget):
         y = a.top() - self.height() - 6
         # Quando o mascote está apontando algo, o balão desce para não cobrir o que ele mostra.
         if y < tela.top() + 8 or getattr(self.avatar, "casa", None) is not None:
-            y = min(a.bottom() + 6, tela.bottom() - self.height())
+            y = a.bottom() + 6
+            if y + self.height() > tela.bottom():
+                # Nem embaixo cabe: vai para o lado, sem tapar o mascote.
+                y = max(tela.top() + 8, tela.bottom() - self.height() - 8)
+                esquerda = a.left() - self.width() - 10
+                x = esquerda if esquerda >= tela.left() + 8 else min(a.right() + 10, tela.right() - self.width() - 8)
         self.move(x, y)
 
 

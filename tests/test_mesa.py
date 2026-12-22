@@ -206,6 +206,7 @@ def test_links_prontos():
     q = lambda u: {k: v[0] for k, v in parse_qs(urlsplit(u).query).items()}  # noqa: E731
     assert q(receitas.whatsapp("(81) 98888-7777", "Oi & tchau\n1+1"))["phone"] == "5581988887777"
     assert q(receitas.whatsapp("81 98888-7777", "Oi & tchau\n1+1"))["text"] == "Oi & tchau\n1+1"
+    assert receitas.whatsapp("81988887777", "oi", aplicativo=True).startswith("whatsapp://send?phone=5581988887777")
     e = q(receitas.email("ana@x.com; bia@y.com.br", "Pedido #1", "Olá,\ntudo certo?", "gmail"))
     assert e["to"] == "ana@x.com,bia@y.com.br" and e["body"] == "Olá,\ntudo certo?"
     assert receitas.email("ana@x.com", "a", "b", "padrao").startswith("mailto:ana@x.com?subject=a")

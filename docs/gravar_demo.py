@@ -18,8 +18,8 @@ RAIZ = Path(__file__).parent.parent
 sys.path[:0] = [str(RAIZ / "tests"), str(RAIZ / "src")]
 import anthropic  # noqa: E402
 from claude_falso import servir  # noqa: E402
-from PySide6.QtCore import QPoint, QTimer  # noqa: E402
-from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
+from PySide6.QtCore import QPoint, Qt, QTimer  # noqa: E402
+from PySide6.QtWidgets import QApplication, QPushButton, QWidget  # noqa: E402
 
 from peek.assistente.app import Assistente  # noqa: E402
 from peek.mao import Mao  # noqa: E402
@@ -28,10 +28,7 @@ from peek.teclado import mouse_em  # noqa: E402
 destino = Path(sys.argv[1])
 destino.mkdir(parents=True, exist_ok=True)
 u = ctypes.windll.user32
-u.SystemParametersInfoW(20, 0, "", 3)  # sem papel de parede
-u.SetSysColors(1, (ctypes.c_int * 1)(1), (ctypes.c_uint * 1)(0xF5D9CF))  # cor lisa, em BGR
-for barulho in ("explorer.exe", "SystemPropertiesPerformance.exe"):  # só o que interessa na gravação
-    subprocess.run(["taskkill", "/F", "/IM", barulho], check=False, capture_output=True)
+subprocess.run(["taskkill", "/F", "/IM", "SystemPropertiesPerformance.exe"], check=False, capture_output=True)
 mao = Mao()
 saida = destino / "pedido.jsonl"
 formulario = str(RAIZ / "tests" / "e2e" / "formulario_windows.ps1")
@@ -50,6 +47,14 @@ app = QApplication([])
 app.setQuitOnLastWindowClosed(False)
 tela = app.primaryScreen()
 dpr = tela.devicePixelRatio()
+fundo = QWidget()  # um fundo liso no lugar da área de trabalho da máquina de teste
+fundo.setWindowTitle("Peek: fundo")
+fundo.setStyleSheet("background: #CFC6FF")
+fundo.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint)
+fundo.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+fundo.setGeometry(tela.geometry())
+fundo.show()
+u.SetWindowPos(ctypes.c_void_p(int(fundo.winId())), ctypes.c_void_p(-2), 0, 0, 0, 0, 0x13)  # deixa de ficar por cima
 mao.por_em(alvo["id"], round(130 * dpr), round(56 * dpr), round(600 * dpr), round(370 * dpr))
 mao.trazer_para_frente(alvo["id"])
 

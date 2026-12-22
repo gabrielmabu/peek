@@ -136,6 +136,13 @@ def test_nome_mal_transcrito_ainda_vale():
         assert tirar_nome(outro) is None, outro
 
 
+def test_enviar_por_voz_pede_a_frase_certa():
+    assert resposta("Sim.", para_enviar=True) is None
+    assert resposta("Pode.", para_enviar=True) is None
+    assert resposta("Pode enviar!", para_enviar=True) is True
+    assert resposta("Não", para_enviar=True) is False
+
+
 def test_so_sim_exato_autoriza():
     assert resposta("Pode salvar.") is True
     assert resposta("Não.") is False

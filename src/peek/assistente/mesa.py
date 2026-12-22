@@ -607,8 +607,10 @@ class Mesa:
         return webbrowser.open(endereco)
 
     def _abrir_whatsapp(self, telefone: str, mensagem: str) -> dict:
+        # Quem usa o aplicativo do WhatsApp continua nele. Senão, vai pelo navegador.
+        aplicativo = any("whatsapp" in self._programa(j) for j in self.mao.janelas())
         try:
-            endereco = receitas.whatsapp(telefone, mensagem)
+            endereco = receitas.whatsapp(telefone, mensagem, aplicativo)
         except ValueError as erro:
             raise NaoDeu(str(erro)) from None
         saida = self._no_navegador(endereco)

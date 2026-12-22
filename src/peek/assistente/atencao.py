@@ -15,6 +15,17 @@ FIQUE = re.compile(r"[Ff]i(?:que|qui|ck)[,.!]")  # só com pausa: “Fique tranq
 COLADO = re.compile(r"([A-Z][a-z]+)([A-Z][a-z].*)")  # "PeakyAbra o WhatsApp"
 CUMPRIMENTOS = {"oi", "hoy", "a", "ola", "ei", "ey", "hey", "o", "e"}
 SIM = {"sim", "pode", "pode sim", "pode salvar", "sim pode", "sim pode salvar", "confirma", "confirmo"}
+# Para enviar por voz, um “sim” solto não basta: pode ser de outra conversa na sala.
+SIM_ENVIAR = {
+    "pode enviar",
+    "sim pode enviar",
+    "sim envia",
+    "envia",
+    "pode mandar",
+    "sim pode mandar",
+    "manda",
+    "sim manda",
+}
 NAO = {"nao", "nao pode", "cancela", "cancelar", "espera", "para", "pare", "nao salva"}
 PARAR = {"para", "pare", "chega", "silencio", "para peek", "peek para", "piki para"}
 
@@ -35,12 +46,12 @@ def tirar_nome(texto: str) -> str | None:
     return None
 
 
-def resposta(texto: str) -> bool | None:
+def resposta(texto: str, para_enviar: bool = False) -> bool | None:
     """Sim ou não curto e exato. Qualquer outra coisa não autoriza nada."""
     limpo = normalizar(texto)
     pedido = tirar_nome(texto)
     for candidato in (limpo, normalizar(pedido or "")):
-        if candidato in SIM:
+        if candidato in (SIM_ENVIAR if para_enviar else SIM):
             return True
         if candidato in NAO:
             return False

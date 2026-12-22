@@ -126,7 +126,7 @@ class Assistente(QObject):
         self.interrompido_em = -60.0
         self._sim: bool | str = False
         self._decidiu = threading.Event()
-        self._so_clique = False
+        self._voz_vale = "sim"  # sim, enviar ou nada: o que a voz pode autorizar no cartão aberto
         self._arquivo = ""
         self._parar = threading.Event()
 
@@ -486,9 +486,9 @@ class Assistente(QObject):
 
     def _final(self, texto: str, chamou: bool = False) -> None:
         if self.balao.perguntando:
-            decisao = resposta(texto)
+            decisao = resposta(texto, para_enviar=self._voz_vale == "enviar")
             # Ação perigosa só com clique: a voz pode ser de outra pessoa.
-            if decisao is False or (decisao and not self._so_clique):
+            if decisao is False or (decisao and self._voz_vale != "nada"):
                 self.decidir("sim" if decisao else "nao")
             return
         if self.ocupado and normalizar(texto) in PARAR:
@@ -696,9 +696,15 @@ class Assistente(QObject):
         return self._sim
 
     def _perguntar(self, titulo: str, detalhes: list, sempre: str) -> None:
-        self._so_clique = bool(set(normalizar(titulo).split()) & (set(PERIGOSOS) | {"terminal", "comprar", "site"}))
+        palavras = set(normalizar(titulo).split())
+        if palavras & (set(PERIGOSOS) - {"enviar"} | {"terminal", "comprar", "site"}):
+            self._voz_vale, dica = "nada", "Só com clique"
+        elif "enviar" in palavras:
+            self._voz_vale, dica = "enviar", "Clique, ou diga “pode enviar”"
+        else:
+            self._voz_vale, dica = "sim", "Clique, ou diga “sim”"
         self.avatar.mudar("ouvindo")
-        self.balao.perguntar(titulo, detalhes, sempre)
+        self.balao.perguntar(titulo, detalhes, sempre, dica if self.ouvido and self.ouvido.vivo else "")
 
     def decidir(self, resposta: str) -> None:
         self._sim = {"sim": True, "sempre": "sempre"}.get(resposta, False)

@@ -81,8 +81,9 @@ def telefone(bruto: str) -> str:
     return n
 
 
-def whatsapp(numero: str, mensagem: str) -> str:
-    return "https://web.whatsapp.com/send?" + urlencode({"phone": telefone(numero), "text": mensagem}, quote_via=quote)
+def whatsapp(numero: str, mensagem: str, aplicativo: bool = False) -> str:
+    base = "whatsapp://send?" if aplicativo else "https://web.whatsapp.com/send?"
+    return base + urlencode({"phone": telefone(numero), "text": mensagem}, quote_via=quote)
 
 
 EMAIL = re.compile(r"[^@\s,;<>?&]+@[^@\s,;<>?&]+\.[^@\s,;<>?&]+")
