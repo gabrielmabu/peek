@@ -193,6 +193,8 @@ def sala(tmp_path, monkeypatch):
 
         def acompanhar(titulo, olheiro):
             olheiro.espiar, olheiro.foto = espiar, None
+            # Quem trabalha num ritmo normal dá tempo de a tela ser lida, seja o computador rápido ou lento.
+            pessoa.espera = lambda: olheiro._esperar_leitura(time.monotonic())
             olheiro.comecar()
             pronta.wait()
             gestos(pessoa)
@@ -1025,10 +1027,11 @@ def test_enter_que_faz_o_programa_gerar_o_numero(sala):
         rapida.escreve("BAR DO PORTO")
         erp.foco = "Cliente"
         rapida.sai(teclas="enter")
-        time.sleep(0.15)
+        p.espera()
         rapida.sai(teclas="enter")  # no Número, vazio
-        time.sleep(0.15)
+        p.espera()
         rapida.escreve("Ana")
+        p.espera()  # o Total aparece aqui, e o F10 limpa a tela
         rapida.sai(teclas="f10")
 
     licao = ensinar("lançar pedido", gestos)
