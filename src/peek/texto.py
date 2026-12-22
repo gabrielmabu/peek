@@ -6,8 +6,10 @@ import unicodedata
 
 def normalizar(texto: str) -> str:
     """'  Valor Unitário (R$): ' vira 'valor unitario r$'."""
-    sem_acento = "".join(c for c in unicodedata.normalize("NFKD", texto or "") if not unicodedata.combining(c))
-    return " ".join(re.sub(r"[^\w$%/]+", " ", sem_acento.casefold()).split())
+    texto = texto or ""
+    if not texto.isascii():
+        texto = "".join(c for c in unicodedata.normalize("NFKD", texto) if not unicodedata.combining(c))
+    return " ".join(re.sub(r"[^\w$%/]+", " ", texto.casefold()).split())
 
 
 def contem(trecho: str, texto: str) -> bool:

@@ -1,0 +1,110 @@
+"""Arquivos de verdade no Windows: procurar nas pastas da pessoa, abrir, ler, arrumar e desfazer."""
+
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+AQUI = Path(__file__).parent
+sys.path[:0] = [str(AQUI.parent.parent / "src"), str(AQUI.parent)]
+from test_documento import nfe, pdf_de_texto  # noqa: E402
+
+from peek import arquivos  # noqa: E402
+from peek.assistente.ferramentas import Ferramentas  # noqa: E402
+from peek.mao import Mao  # noqa: E402
+
+cartoes, problemas = [], []
+
+
+def autorizar(titulo, detalhes, sempre=""):
+    cartoes.append((titulo, dict(detalhes)))
+    print("  CARTÃO:", titulo, detalhes, flush=True)
+    return True
+
+
+f = Ferramentas(Mao(), autorizar)
+f.novo_pedido("teste")
+
+
+def usar(nome, /, **dados):
+    t = time.perf_counter()
+    texto, erro = f.usar(nome, dados)
+    print(f"{nome} {time.perf_counter() - t:.2f}s {'ERRO ' if erro else ''}{texto[:900]}", flush=True)
+    return json.loads(texto)
+
+
+def conferir(o_que, certo):
+    print(("  certo: " if certo else "  ERRADO: ") + o_que, flush=True)
+    if not certo:
+        problemas.append(o_que)
+
+
+def procurar(palavras="", onde="", tipo="qualquer"):
+    saida = usar("procurar_arquivos", onde=onde, palavras=palavras, tipo=tipo, desde="")
+    return saida, {a["nome"]: a["codigo"] for a in saida.get("conteudo_da_tela", {}).get("arquivos", [])}
+
+
+pastas = arquivos.pastas_da_pessoa()
+print("PASTAS:", {n: str(p) for n, p in pastas.items()}, flush=True)
+conferir("achou as pastas da pessoa", {"Documentos", "Downloads", "Área de Trabalho"} <= set(pastas))
+conferir("achou o disco do Windows", any(n.startswith("Disco") for n in pastas))
+documentos, baixados = pastas["Documentos"], pastas["Downloads"]
+for caminho, conteudo in {
+    documentos / "Contratos" / "Contrato Crystal 2026.txt": "Contrato de água mineral, prazo de um ano".encode(),
+    documentos / "Contratos" / "Contrato Crystal 2026.pdf": pdf_de_texto("Contrato de fornecimento de água mineral"),
+    baixados / "Peek teste" / "nota 1.xml": nfe(1),
+    baixados / "Peek teste" / "nota 2.xml": nfe(2),
+    baixados / "Peek teste" / "foto da praia.jpg": b"x",
+    baixados / "Peek teste" / "limpar.bat": b"echo nunca > %USERPROFILE%\\peek-executou.txt",
+}.items():
+    caminho.parent.mkdir(parents=True, exist_ok=True)
+    caminho.write_bytes(conteudo)
+
+# “Cristal” é como a transcrição escreve. O arquivo se chama Crystal.
+saida, codigos = procurar("contrato da cristal")
+conferir("achou o contrato em Documentos", {"Contrato Crystal 2026.txt", "Contrato Crystal 2026.pdf"} <= set(codigos))
+lugares = {a["fica_em"] for a in saida["conteudo_da_tela"]["arquivos"] if a["nome"].startswith("Contrato Crystal")}
+conferir("disse a pasta em português", lugares == {"Documentos > Contratos"})
+
+r = usar("abrir_arquivo", arquivo=codigos["Contrato Crystal 2026.txt"], como="abrir")
+conferir("abriu no Bloco de Notas", "Contrato Crystal 2026" in r.get("titulo", ""))
+if j := r.get("janela"):
+    time.sleep(1)
+    tela = json.dumps(usar("ler_tela", janela=j, procurar=""), ensure_ascii=False)
+    conferir("o conteúdo está na tela", "prazo de um ano" in tela)
+subprocess.run(["taskkill", "/F", "/IM", "Notepad.exe"], check=False, capture_output=True)
+
+r = usar("abrir_arquivo", arquivo=codigos["Contrato Crystal 2026.pdf"], como="mostrar_na_pasta")
+conferir("mostrou na pasta", "Contratos" in r.get("titulo", ""))
+if j := r.get("janela"):
+    usar("organizar_janela", janela=j, acao="fechar")
+r = usar("ler_arquivo", arquivo=codigos["Contrato Crystal 2026.pdf"], parte=1)
+conferir("leu o PDF", "água mineral" in json.dumps(r, ensure_ascii=False) and cartoes[-1][0] == "Posso ler este arquivo?")
+
+_, pasta = procurar("peek teste", "downloads", "pasta")
+_, codigos = procurar(onde=pasta["Peek teste"])
+conferir("listou a pasta", len(codigos) == 4)
+r = usar("abrir_arquivo", arquivo=codigos["limpar.bat"], como="abrir")
+conferir("não executou o .bat", "erro" in r and not (Path.home() / "peek-executou.txt").exists())
+r = usar("planilha_de_notas", arquivo=pasta["Peek teste"], por_item=True)
+conferir("juntou as notas", r.get("notas") == 2 and r.get("valor_total") == "1370,00")
+
+plano = [{"arquivo": codigos[f"nota {n}.xml"], "pasta": "Notas/2026", "nome": f"NF {n}"} for n in (1, 2)]
+plano.append({"arquivo": codigos["foto da praia.jpg"], "pasta": "Imagens", "nome": ""})
+teste = baixados / "Peek teste"
+aberto = open(teste / "nota 2.xml", "rb")  # noqa: SIM115 -- aberto em outro programa: o Windows não deixa mover
+r = usar("organizar_arquivos", mudancas=plano, desfazer=False)
+conferir("moveu o que dava e contou o resto", r.get("mudaram") == 2 and "nota 2.xml" in str(r.get("problemas")))
+aberto.close()
+conferir("foi para o lugar certo", (teste / "Notas/2026/NF 1.xml").exists())
+conferir("a foto foi para Imagens", (pastas["Imagens"] / "foto da praia.jpg").exists())
+r = usar("organizar_arquivos", mudancas=[], desfazer=True)
+conferir("desfez", r.get("voltaram") == 2 and {p.name for p in teste.iterdir()} == set(codigos))
+
+# Endereço de rede vindo de um texto: nem olhar.
+r = usar("procurar_arquivos", onde=r"\\10.255.255.1\pasta", palavras="", tipo="qualquer", desde="")
+conferir("não encostou na rede", "não conheço a pasta" in r.get("erro", ""))
+print("PROBLEMAS:", problemas or "nenhum")
+os._exit(bool(problemas))

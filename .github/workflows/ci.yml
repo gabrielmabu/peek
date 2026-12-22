@@ -42,7 +42,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with: { python-version: "3.13" }
-      - run: pip install -e ".[assistente]"
+      - run: pip install -e ".[assistente]" pytest
       - run: npm install -g agent-desktop@1.4.1
       - name: Planilha, Bloco de Notas, grade, mascote, Chrome e Edge
         shell: pwsh
@@ -66,6 +66,7 @@ jobs:
           Testar 'lote-direto' @('tests/e2e/lote.py', 'direto')
           Testar 'lote-teclado' @('tests/e2e/lote.py', 'teclado')
           Testar 'geral' @('tests/e2e/geral_windows.py')
+          Testar 'arquivos' @('tests/e2e/arquivos_windows.py')
           Testar 'grade' @('tests/e2e/grade.py')
           Testar 'mascote' @('tests/e2e/mascote_windows.py')
           Testar 'chrome' @('tests/e2e/navegador.py', 'C:\Program Files\Google\Chrome\Application\chrome.exe')

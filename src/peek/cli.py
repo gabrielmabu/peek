@@ -129,13 +129,29 @@ def _planilhas() -> str:
     return f"openpyxl {openpyxl.__version__}"
 
 
+def _documentos() -> str:
+    import pypdfium2
+
+    pdf = pypdfium2.PdfDocument.new()
+    pdf.new_page(100, 100)
+    pdf[0].render()
+    return f"pypdfium2 {pypdfium2.version.PYPDFIUM_INFO}"
+
+
 def _ia() -> str:
     import anthropic
 
     return f"anthropic {anthropic.__version__}"
 
 
-PARTES = {"Cofre de chaves": _cofre, "Voz": _voz, "Eco": _eco, "Excel": _planilhas, "Claude": _ia}
+PARTES = {
+    "Cofre de chaves": _cofre,
+    "Voz": _voz,
+    "Eco": _eco,
+    "Excel": _planilhas,
+    "PDF": _documentos,
+    "Claude": _ia,
+}
 
 
 def cmd_diagnostico(_) -> int:

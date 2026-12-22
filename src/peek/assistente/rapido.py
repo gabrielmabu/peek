@@ -28,6 +28,7 @@ _REGRAS: list[tuple[str, str, str]] = [
     (r"(abaixa|abaixe|baixa|diminui|diminua) o (volume|som)( mais)?( um pouco)?", "volume", "abaixar"),
     (r"(tira|corta|desliga|liga|volta) o som|muta|mudo", "volume", "mudo"),
     (r"(desfaz|desfaca|desfazer)( isso)?", "teclas", "ctrl+z"),
+    (r"(desfaz|desfaca|volta)( a| os)? (ultima )?(arrumacao|organizacao|arquivos)", "arrumacao", ""),
     (r"que horas sao|que hora e|me diz as horas", "hora", ""),
     (r"que dia (e|e hoje|sera|sera hoje)|qual a data( de hoje)?|que data e hoje", "data", ""),
     (r"(dorme|durma|pode dormir|vai dormir|para de ouvir|pare de ouvir|desliga o microfone)", "dormir", ""),

@@ -362,7 +362,8 @@ class Balao(QWidget):
 
     def perguntar(self, titulo: str, detalhes: list[tuple[str, str]], sempre: str = "", dica: str = "") -> None:
         self.some.stop()
-        self.sempre.setText("Sempre abrir" if sempre.startswith("abrir ") else f"Sempre no {sempre}")
+        proprio = {"abrir": "Sempre abrir", "ler": "Sempre nesta pasta"}.get(sempre.split(" ")[0])
+        self.sempre.setText(proprio or f"Sempre no {sempre}")
         self.sempre.setVisible(bool(sempre))
         while self.linhas.count():
             item = self.linhas.takeAt(0).widget()
@@ -370,7 +371,8 @@ class Balao(QWidget):
             item.deleteLater()
         for i, (nome, valor) in enumerate(detalhes):
             a = QLabel(nome, objectName="fraco", textFormat=Qt.TextFormat.PlainText)
-            b = QLabel(str(valor)[:120], wordWrap=True, textFormat=Qt.TextFormat.PlainText)
+            valor = str(valor) if len(str(valor)) <= 160 else f"{str(valor)[:159]}…"
+            b = QLabel(valor, wordWrap=True, textFormat=Qt.TextFormat.PlainText)
             self.linhas.addWidget(a, i, 0, Qt.AlignmentFlag.AlignTop)
             self.linhas.addWidget(b, i, 1)
         self.ouvido.hide()

@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import contextlib
 import datetime as dt
+import json
 import queue
 import random
 import ssl
 import sys
 import threading
 import time
+from pathlib import Path
 
 from PySide6.QtCore import QLockFile, QObject, QPoint, QPointF, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QGuiApplication, QIcon, QPainter, QPixmap
@@ -72,6 +74,12 @@ PASSOS = {
     "ver_planilha": "Escolha a planilha…",
     "resumir_planilha": "Fazendo as contas…",
     "criar_planilha": "Criando a planilha…",
+    "procurar_arquivos": "Procurando…",
+    "abrir_arquivo": "Abrindo…",
+    "ler_arquivo": "Lendo o arquivo…",
+    "anexar_arquivo": "Anexando…",
+    "organizar_arquivos": "Montando o plano…",
+    "planilha_de_notas": "Lendo as notas…",
 }
 SEM_SOM = (
     "Não chega som do microfone. No Windows, confira em Configurações > Privacidade e segurança > Microfone "
@@ -328,15 +336,23 @@ class Assistente(QObject):
             self.mao = self.mao or Mao()
             f = Ferramentas(self.mao, self.autorizar, self.escolher_arquivo, self.andamento.emit, self._parar.is_set)
             f.quadro, f.pode_ver, f.guardar_nota = self.quadro, self._pode_ver, self._guardar_nota
+            f.para_onde = self._para_onde
             f.liberados, f.liberar = set(self.config.liberados), self._liberar
             self.ferramentas = f
         self.ferramentas.devagar = self.config.devagar
         return self.ferramentas
 
+    def _para_onde(self) -> str:
+        """Quem recebe o que a IA lê. Vazio quando o modelo roda neste computador."""
+        if self.conector:
+            return "o aplicativo do Claude"
+        aqui = self.config.url.startswith(("http://localhost", "http://127.0.0.1"))
+        return "" if aqui else self.config.modelo
+
     def _pode_ver(self) -> bool:
         if self.config.ver_tela:
             return True
-        quem = "o aplicativo do Claude" if self.conector else self.config.modelo
+        quem = self._para_onde() or self.config.modelo
         detalhes = [("O que vai", "uma imagem da janela, quando precisar"), ("Para", quem), ("Fica guardada", "não")]
         if self.autorizar("Posso olhar a tela?", detalhes):
             self.config.ver_tela = True
@@ -578,7 +594,13 @@ class Assistente(QObject):
             return ""
         f = self._ferramentas()
         f.novo_pedido(valor)
-        if acao == "abrir":
+        if acao == "arrumacao":
+            texto, erro = f.usar("organizar_arquivos", {"mudancas": [], "desfazer": True})
+            if not erro:
+                volta = json.loads(texto)
+                resto = f" {len(volta['problemas'])} não deram." if volta["problemas"] else ""
+                return self._dizer(f"Pronto, voltei {volta['voltaram']} arquivos para o lugar.{resto}")
+        elif acao == "abrir":
             texto, erro = f.usar("abrir_programa", {"nome": valor})
         else:
             janelas = f.situacao()["janelas"]
@@ -593,8 +615,6 @@ class Assistente(QObject):
             else:
                 texto, erro = f.usar("apertar_teclas", {"janela": alvo, "teclas": valor})
         if erro:
-            import json
-
             return self._dizer(f"Não deu: {json.loads(texto)['erro']}.")
         return self._dizer("Abri.") if acao == "abrir" else ""
 
@@ -702,7 +722,7 @@ class Assistente(QObject):
 
     def _perguntar(self, titulo: str, detalhes: list, sempre: str) -> None:
         palavras = set(normalizar(titulo).split())
-        if palavras & (set(PERIGOSOS) - {"enviar"} | {"terminal", "comprar", "site"}):
+        if palavras & (set(PERIGOSOS) - {"enviar"} | {"terminal", "comprar", "site", "executar"}):
             self._voz_vale, dica = "nada", "Só com clique"
         elif "enviar" in palavras:
             self._voz_vale, dica = "enviar", "Clique, ou diga “pode enviar”"
@@ -803,7 +823,8 @@ class Assistente(QObject):
         if self.config.liberados:
             livres = a.addMenu("Programas com “sempre”")
             for p in self.config.liberados:
-                item(livres, NOMES.get(p, p), lambda x=p: self._proibir(x), True)
+                nome = f"ler a pasta {Path(p[4:]).name}" if p.startswith("ler ") else NOMES.get(p, p)
+                item(livres, nome, lambda x=p: self._proibir(x), True)
         if getattr(sys, "frozen", False) and sys.platform == "win32":
             ligado = abrir_com_o_windows()
             item(a, "Abrir junto com o Windows", lambda: abrir_com_o_windows(not ligado), ligado)

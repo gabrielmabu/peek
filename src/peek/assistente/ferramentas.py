@@ -15,8 +15,10 @@ from collections.abc import Callable
 from pathlib import Path
 
 from .. import atalhos
+from ..arquivos import ArquivoRecusado
 from ..cerebro import Item, SemIA, conferir_valor, ligar_colunas
 from ..diario import Diario
+from ..documento import DocumentoIlegivel
 from ..excel_vivo import GRAFICOS, Excel, ExcelIndisponivel
 from ..executor import NaoDeu, abrir, conferir, ler_janela, preencher, pronta
 from ..formatos import ValorInvalido, iguais
@@ -27,8 +29,9 @@ from ..relatorio import OPERACOES, abrir_arquivo, coluna, criar, resumir
 from ..teclado import NO_WINDOWS, PessoaNoComando, digitar
 from ..tela import Botao, Campo, Tela, TelaMudou
 from ..texto import normalizar
-from . import mesa, receitas
+from . import mesa, pastas, receitas
 from .mesa import TECLAS_COM_LICENCA, TECLAS_F, TERMINAIS, Coberto, Mesa
+from .pastas import Pastas
 
 # Só navegação. O resto pede licença para a janela, e o que grava ou envia pede sempre.
 LIVRES = {
@@ -104,6 +107,7 @@ ESQUEMAS = [
         teclas=_texto("atalho, com + entre as teclas"),
     ),
     *mesa.esquemas(_objeto, _texto),
+    *pastas.esquemas(_objeto, _texto),
     _ferramenta(
         "excel_ler",
         "Lê células da planilha aberta no Excel.",
@@ -125,7 +129,8 @@ ESQUEMAS = [
     _ferramenta("excel_selecionar", "Seleciona células na planilha aberta no Excel.", intervalo=_texto(_FAIXA)),
     _ferramenta(
         "ver_planilha",
-        "A pessoa escolhe um arquivo .xlsx ou .csv. Devolve id, colunas, número de linhas e exemplos.",
+        "Prepara um arquivo .xlsx ou .csv para contas. Devolve id, colunas, número de linhas e exemplos.",
+        arquivo=_texto("código de procurar_arquivos, ou vazio para a pessoa escolher numa janela"),
     ),
     _ferramenta(
         "resumir_planilha",
@@ -159,7 +164,7 @@ ESQUEMAS = [
 ESTRITAS = {
     "preencher", "clicar", "clicar_em", "arrastar", "rolar", "digitar", "digitar_tabela", "colar_tabela",
     "organizar_janela", "abrir_whatsapp", "escrever_email", "criar_compromisso", "apontar", "desenhar",
-    "excel_escrever", "excel_grafico", "resumir_planilha", "criar_planilha",
+    "excel_escrever", "excel_grafico", "resumir_planilha", "criar_planilha", "procurar_arquivos", "organizar_arquivos",
 }  # fmt: skip
 for _e in ESQUEMAS:
     if _e["name"] in ESTRITAS:
@@ -167,7 +172,7 @@ for _e in ESQUEMAS:
 NOMES = {e["name"] for e in ESQUEMAS}
 
 
-class Ferramentas(Mesa):
+class Ferramentas(Mesa, Pastas):
     def __init__(
         self,
         mao: Mao,
@@ -183,6 +188,11 @@ class Ferramentas(Mesa):
         self.planilhas: dict[str, Planilha] = {}
         self.excel = Excel
         self.iniciar_mesa()
+        self.iniciar_pastas()
+
+    def novo_pedido(self, texto: str) -> None:
+        super().novo_pedido(texto)
+        self.leituras.clear()
 
     def usar(self, nome: str, dados: dict) -> tuple[str, bool]:
         """Devolve (resposta em JSON, deu erro?). Uma imagem, se houver, fica em `self.imagem`."""
@@ -201,6 +211,8 @@ class Ferramentas(Mesa):
             ValorInvalido,
             PessoaNoComando,
             ExcelIndisponivel,
+            ArquivoRecusado,
+            DocumentoIlegivel,
         ) as erro:
             return json.dumps({"erro": str(erro)}, ensure_ascii=False), True
         except (TypeError, KeyError, ValueError, OSError) as erro:
@@ -636,8 +648,13 @@ class Ferramentas(Mesa):
 
     # --- arquivos do Excel ---
 
-    def _ver_planilha(self) -> dict:
-        arquivo = self.escolher_arquivo()
+    def _ver_planilha(self, arquivo: str = "") -> dict:
+        if arquivo.strip():
+            caminho = self._achado(arquivo)
+            self._deixar_ler(caminho)
+            arquivo = str(caminho)
+        else:
+            arquivo = self.escolher_arquivo()  # escolher já é dizer que pode
         if not arquivo:
             raise NaoDeu("nenhum arquivo foi escolhido")
         planilha = ler_planilha(arquivo)
