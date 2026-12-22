@@ -45,7 +45,7 @@ Campos de senha nunca são lidos. Numa empresa, combine antes com a TI e avise q
 
 ## Lançar uma planilha
 
-Com um perfil do programa, a IA nem é usada: o código lança linha por linha, a cerca de 1 segundo cada no teste.
+Com um perfil do programa, a IA nem é usada: o código lança linha por linha, a cerca de 3 segundos cada no teste em Windows.
 
 ```
 peek diagnostico                              # confere a instalação e lista as janelas
