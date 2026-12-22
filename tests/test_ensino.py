@@ -193,8 +193,8 @@ def sala(tmp_path, monkeypatch):
 
         def acompanhar(titulo, olheiro):
             olheiro.espiar, olheiro.foto = espiar, None
-            # Quem trabalha num ritmo normal dá tempo de a tela ser lida, seja o computador rápido ou lento.
-            pessoa.espera = lambda: olheiro._esperar_leitura(time.monotonic())
+            # Quem trabalha num ritmo normal dá tempo de a tela assentar e ser lida, num computador rápido ou lento.
+            pessoa.espera = lambda: olheiro._esperar_leitura(time.monotonic() + aprendiz.ASSENTA)
             olheiro.comecar()
             pronta.wait()
             gestos(pessoa)
