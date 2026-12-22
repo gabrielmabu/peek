@@ -40,6 +40,35 @@ jobs:
           python -c "import base64,pathlib,os; [print(f'@@{p.name}@@{i:05d}@@{t[i:i+3000]}') for p in sorted(pathlib.Path(os.environ['FOTOS']).glob('*.jpg')) for t in [base64.b64encode(p.read_bytes()).decode()] for i in range(0,len(t),3000)]"
           Write-Output "FALHOU: $falhou"
           if ($falhou) { exit 1 }
+  escala:
+    runs-on: windows-latest
+    env: { PYTHONUTF8: "1", PYTHONUNBUFFERED: "1" }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.13" }
+      - run: pip install -e ".[assistente,dev]"
+      - run: npm install -g agent-desktop@1.4.1
+      - shell: pwsh
+        run: |
+          $env:FOTOS = "$env:RUNNER_TEMP\fotos"; mkdir $env:FOTOS | Out-Null
+          $env:PEEK_PASTA = "$env:RUNNER_TEMP\peek"; mkdir $env:PEEK_PASTA | Out-Null
+          $falhou = @()
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          Start-Sleep 2
+          python tests/e2e/escala_windows.py 150; if ($LASTEXITCODE) { $falhou += 'escala' }
+          Start-Sleep 2
+          Write-Output "=== GRADE"
+          $env:SAIDA = "$env:RUNNER_TEMP\grade.json"
+          python tests/e2e/grade.py; if ($LASTEXITCODE) { $falhou += 'grade' }
+          Write-Output "=== MASCOTE"
+          $env:SAIDA = "$env:RUNNER_TEMP\mascote.jsonl"
+          python tests/e2e/mascote_windows.py; if ($LASTEXITCODE) { $falhou += 'mascote' }
+          Write-Output "=== CHROME"
+          python tests/e2e/navegador.py "C:\Program Files\Google\Chrome\Application\chrome.exe"; if ($LASTEXITCODE) { $falhou += 'chrome' }
+          python -c "import base64,pathlib,os; [print(f'@@{p.name}@@{i:05d}@@{t[i:i+3000]}') for p in sorted(pathlib.Path(os.environ['FOTOS']).glob('*.jpg')) for t in [base64.b64encode(p.read_bytes()).decode()] for i in range(0,len(t),3000)]"
+          Write-Output "FALHOU: $falhou"
+          if ($falhou) { exit 1 }
   voz:
     runs-on: windows-latest
     env: { PYTHONUTF8: "1", PYTHONUNBUFFERED: "1" }

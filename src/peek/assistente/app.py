@@ -6,6 +6,7 @@ import contextlib
 import datetime as dt
 import queue
 import random
+import ssl
 import sys
 import threading
 import time
@@ -75,6 +76,10 @@ PASSOS = {
     "resumir_planilha": "Fazendo as contas…",
     "criar_planilha": "Criando a planilha…",
 }
+SEM_SOM = (
+    "Não chega som do microfone. No Windows, confira em Configurações > Privacidade e segurança > Microfone "
+    "se os aplicativos da área de trabalho podem usar."
+)
 NOMES = {
     "chrome": "Chrome", "msedge": "Edge", "firefox": "Firefox", "excel": "Excel", "winword": "Word",
     "powerpnt": "PowerPoint", "outlook": "Outlook", "olk": "Outlook", "explorer": "Explorador de arquivos",
@@ -282,9 +287,7 @@ class Assistente(QObject):
                     if nomes and modelo not in nomes:
                         raise RuntimeError(f"A chave funciona, mas não achei o modelo {modelo}")
                 else:
-                    import anthropic
-
-                    anthropic.Anthropic(api_key=ler_chave(), timeout=30).models.retrieve(modelo)
+                    cliente_do_claude(ler_chave(), 30).models.retrieve(modelo)
                 self.chave_testada.emit("")
             except Exception as erro:
                 self.registro.warning("teste da chave: %s", type(erro).__name__)
@@ -376,9 +379,7 @@ class Assistente(QObject):
             chave = ler_chave()
             if not chave:
                 raise RuntimeError("Falta a chave da IA. Botão direito em mim > Modelo.")
-            import anthropic
-
-            self.cliente = anthropic.Anthropic(api_key=chave, timeout=90, max_retries=2)
+            self.cliente = cliente_do_claude(chave, 90)
         self.agente = Agente(
             self.cliente, self._ferramentas(), *falas, self.config.modelo, self.config.esforco, **comum
         )
@@ -441,6 +442,7 @@ class Assistente(QObject):
                 lambda: self.voz.falando,
                 self.calar,
                 eco,
+                lambda: self.andamento.emit(SEM_SOM),
             )
             self.voz_pronta.emit(None)
         except Exception as erro:
@@ -835,6 +837,14 @@ class Assistente(QObject):
         if self.ouvido:
             self.ouvido.desligar()
         QApplication.quit()
+
+
+def cliente_do_claude(chave: str, prazo: float):
+    import anthropic
+
+    # Os certificados do próprio Windows: rede de empresa costuma ter um que só está lá.
+    rede = anthropic.DefaultHttpxClient(verify=ssl.create_default_context())
+    return anthropic.Anthropic(api_key=chave, timeout=prazo, max_retries=2, http_client=rede)
 
 
 def explicar(erro: Exception) -> str:

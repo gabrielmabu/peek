@@ -197,3 +197,36 @@ def test_ligar_ao_claude_preserva_o_que_ja_existe(tmp_path):
     with pytest.raises(ValueError):
         ligar_ao_claude(arquivo)
     assert arquivo.read_text(encoding="utf-8") == "{quebrado"
+
+
+def test_download_da_voz_continua_de_onde_parou(tmp_path):
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    from peek.assistente import modelos
+
+    conteudo, pedidos = bytes(range(256)) * 9000, []
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_GET(self):
+            faixa = self.headers.get("range")
+            pedidos.append(faixa)
+            inicio = int(faixa.split("=")[1][:-1]) if faixa else 0
+            self.send_response(206 if faixa else 200)
+            self.send_header("content-length", str(len(conteudo) - inicio))
+            self.end_headers()
+            # A primeira conexão cai no meio.
+            self.wfile.write(conteudo[inicio : inicio + 1_200_000] if len(pedidos) == 1 else conteudo[inicio:])
+
+    servidor = HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=servidor.serve_forever, daemon=True).start()
+    destino = tmp_path / "voz"
+    modelos.time.sleep, antes = (lambda _: None), modelos.time.sleep
+    try:
+        modelos._trazer(f"http://127.0.0.1:{servidor.server_port}/x", destino, lambda _: None)
+    finally:
+        modelos.time.sleep = antes
+    assert destino.read_bytes() == conteudo and pedidos[0] is None and pedidos[1].startswith("bytes=")

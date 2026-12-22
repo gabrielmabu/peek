@@ -86,6 +86,7 @@ class Ouvido:
         falando: Callable[[], bool] = lambda: False,
         interromper: Callable[[], None] = lambda: None,
         eco: Eco | None = None,
+        mudo: Callable[[], None] = lambda: None,
     ):
         import sherpa_onnx
 
@@ -99,7 +100,8 @@ class Ouvido:
         self.vad = sherpa_onnx.VoiceActivityDetector(ajuste, buffer_size_in_seconds=60)
         self.transcritor, self.parcial, self.final = transcritor, parcial, final
         self.nivel, self.falando, self.interromper = nivel, falando, interromper
-        self.eco = eco
+        self.eco, self.mudo = eco, mudo
+        self.zeros = 0  # quadros seguidos de silêncio absoluto desde que ligou
         self.atraso_ms = 80
         self.fila: queue.Queue = queue.Queue(maxsize=3000)
         self.antes: deque = deque(maxlen=40)  # 0,4 s antes de a fala ser percebida
@@ -114,6 +116,7 @@ class Ouvido:
         if self.vivo:
             return
         self.vivo = True
+        self.zeros = 0
         self.fluxo = sd.InputStream(
             samplerate=TAXA, channels=1, dtype="float32", blocksize=QUADRO, callback=self._chegou
         )
@@ -141,9 +144,15 @@ class Ouvido:
     def _trabalhar(self) -> None:
         while self.vivo:
             try:
-                self.processar(self.fila.get(timeout=0.3))
+                quadro = self.fila.get(timeout=0.3)
             except queue.Empty:
                 continue
+            if self.zeros >= 0:
+                # Microfone de verdade sempre tem algum ruído. Zero puro é o Windows bloqueando.
+                self.zeros = -1 if quadro.any() else self.zeros + 1
+                if self.zeros == 500:
+                    self.mudo()
+            self.processar(quadro)
 
     def processar(self, quadro: np.ndarray) -> None:
         if self.eco and self.eco.ativo:
