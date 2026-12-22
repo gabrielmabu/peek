@@ -1,9 +1,10 @@
-"""O caso que falhou com gente de verdade: exportar um relatório de um site, trocar o nome no “Salvar como” e salvar.
+"""O caso que falhou com gente de verdade: exportar um relatório, trocar o nome no “Salvar como” e salvar.
 
 A página demora a responder, e o “Salvar como” é do sistema: outra janela, de outro processo, por cima do navegador.
 Na segunda vez, ele só abre depois que a resposta do clique já foi para a IA.
 
 Uso: python tests/e2e/exportar_windows.py CAMINHO_DO_NAVEGADOR
+Sem o caminho, exporta de um programa instalado.
 """
 
 import base64
@@ -122,6 +123,48 @@ def foto(nome):
         Path(os.environ["FOTOS"], f"exportar-{nome}.jpg").write_bytes(base64.b64decode(f.imagem))
 
 
+def salvar_com_o_nome(dialogo, campos, nome):
+    por_dentro(dialogo)
+    print("  campos:", campos, "botões:", [b.rotulo for b in f.telas[dialogo].botoes][:40], flush=True)
+    campo = next((c for c in campos if re.search("file name|nome", c["nome"], re.I)), None)
+    conferir("achou o campo do nome, e ele aceita texto", bool(campo) and campo["tipo"] == "texto")
+    r = usar("preencher", janela=dialogo, campos=[{"campo": campo["id"], "valor": nome}])
+    conferir("trocou o nome", all(c["conferido"] for c in r.get("campos") or [{"conferido": False}]))
+    salvar = next(b.rotulo for b in f.telas[dialogo].botoes if b.rotulo in ("Save", "Salvar"))
+    usar("clicar", janela=dialogo, botao=salvar)
+
+
+def conferir_cartoes():
+    licencas = sum(c.startswith("Usar o mouse") for c in cartoes)
+    conferir("pediu licença uma vez só, e salvar teve cartão", licencas == 1 and any("Clicar em" in c for c in cartoes))
+
+
+def do_programa():
+    saida = Path(tempfile.mkdtemp()) / "saida.json"
+    roteiro = ["powershell", "-STA", "-ExecutionPolicy", "Bypass", "-File", str(AQUI / "relatorio_windows.ps1")]
+    abertos.append(subprocess.Popen([*roteiro, str(saida)]))
+    f.novo_pedido("exporta as vendas do dia, com o nome Vendas do programa, e salva")
+    achar = lambda: next((k for k in f.mao.janelas() if k.get("title") == "Vendas do dia"), None)  # noqa: E731
+    assert esperar(achar, 60), "o programa não abriu"
+    abertas = json.loads(f.usar("listar_janelas", {})[0])["janelas"]
+    j = next(k["id"] for k in abertas if k["titulo"] == "Vendas do dia")
+    usar("ler_tela", janela=j, procurar="")
+    r = usar("clicar", janela=j, botao="Exportar")
+    if "janela_nova" not in r:
+        r = usar("esperar", segundos=10)
+    janelas()
+    conferir("a resposta já trouxe o que há no “Salvar como”", "janela_nova" in r)
+    if "janela_nova" in r:
+        nova = r["janela_nova"]
+        de_novo = usar("clicar", janela=j, botao="Exportar")
+        conferir("não mexeu na janela de trás", "por cima" in de_novo.get("erro", ""))
+        salvar_com_o_nome(nova["janela"], nova["conteudo_da_tela"]["campos"], "Vendas do programa")
+        esperar(saida.exists)
+        salvo = json.loads(saida.read_text(encoding="utf-8")) if saida.exists() else {}
+        conferir("salvou com o nome novo", salvo == {"nome": "Vendas do programa.csv"})
+        conferir_cartoes()
+
+
 def exportar(demora):
     nome = f"Vendas {Path(sys.argv[1]).stem} {demora}.csv"
     print(f"\n== “Salvar como” abre em {demora / 1000:.1f} s", flush=True)
@@ -158,32 +201,25 @@ def exportar(demora):
         r = usar("clicar_em", janela=j, **meio, descricao="Excel", tipo="simples")
         conferir("não clicou através do “Salvar como”", "por cima" in r.get("erro", "") and "janela_nova" in r)
 
-    por_dentro(dialogo)
-    campos = r["janela_nova"]["conteudo_da_tela"]["campos"]
-    print("  campos:", campos, "botões:", [b.rotulo for b in f.telas[dialogo].botoes][:40], flush=True)
-    campo = next((c for c in campos if re.search("file name|nome", c["nome"], re.I)), None)
-    conferir("achou o campo do nome, e ele aceita texto", bool(campo) and campo["tipo"] == "texto")
-    r = usar("preencher", janela=dialogo, campos=[{"campo": campo["id"], "valor": nome}])
-    conferir("trocou o nome", all(c["conferido"] for c in r.get("campos") or [{"conferido": False}]))
-    salvar = next(b.rotulo for b in f.telas[dialogo].botoes if b.rotulo in ("Save", "Salvar"))
-    usar("clicar", janela=dialogo, botao=salvar)
+    salvar_com_o_nome(dialogo, r["janela_nova"]["conteudo_da_tela"]["campos"], nome)
     conferir("salvou com o nome novo", bool(esperar(lambda: {"tipo": "arquivo", "nome": nome} in recebidos)))
     usar("olhar", janela=j)
     foto(f"{demora}-fim")
     conferir("não clicou no que apareceu no lugar", {"tipo": "excluiu"} not in recebidos)
-    licencas = sum(c.startswith("Usar o mouse") for c in cartoes)
-    conferir("pediu licença uma vez só, e salvar teve cartão", licencas == 1 and any("Clicar em" in c for c in cartoes))
+    conferir_cartoes()
 
 
 try:
-    for demora in (500, 4000):
+    if len(sys.argv) < 2:
+        do_programa()
+    for demora in (500, 4000) if len(sys.argv) > 1 else ():
         exportar(demora)
 except Exception as erro:
     janelas()
     problemas.append(f"parou: {type(erro).__name__}: {erro}")
 finally:
-    for navegador in abertos:
-        navegador.kill()
+    for programa in abertos:
+        programa.kill()
     servidor.shutdown()
 print("PROBLEMAS:", problemas or "nenhum")
 os._exit(bool(problemas))
