@@ -277,6 +277,8 @@ if NO_WINDOWS:
                 self.fila = ThreadPoolExecutor(1)
                 return "", ""
 
+    _EM_AULA = threading.Event()
+
     class _Pouso:
         """O que há embaixo do mouse assim que ele para. Um toque no touchpad é tão rápido que o menu some antes de dar
         para perguntar."""
@@ -316,8 +318,19 @@ if NO_WINDOWS:
     def espiar(parar: threading.Event, ao_ver: Callable[[Gesto], None], pousar: bool = False) -> None:
         """Avisa cada clique, atalho e campo em que a pessoa entra, até `parar`. Janelas do próprio Piko não contam.
 
-        Também avisa que ela escreveu, sem saber o quê: houve tecla, e o traço que pisca no texto andou.
+        Também avisa que ela escreveu, sem saber o quê: houve tecla, e o traço que pisca no texto andou. `pousar` é para
+        a aula: olha o que há embaixo do mouse antes do clique, e quem só observa espera ela acabar.
         """
+        if pousar:
+            _EM_AULA.set()
+            try:
+                _espiar(parar, ao_ver, True)
+            finally:
+                _EM_AULA.clear()
+        else:
+            _espiar(parar, ao_ver, False)
+
+    def _espiar(parar: threading.Event, ao_ver: Callable[[Gesto], None], pousar: bool) -> None:
         abaixo: dict[int, bool] = {}
 
         def apertou(tecla: int, conta_o_que_perdeu: bool = True) -> bool:
@@ -338,6 +351,9 @@ if NO_WINDOWS:
             apertou(tecla)
         with _pixels_reais():
             while not parar.wait(0.008):
+                if not pousar and _EM_AULA.is_set():  # dois perguntando ao mesmo tempo roubariam os toques um do outro
+                    parar.wait(0.2)
+                    continue
                 frente, hora, ponto = _u.GetForegroundWindow(), time.monotonic(), wintypes.POINT()
                 _u.GetCursorPos(ctypes.byref(ponto))
                 onde, ultima = (ponto.x, ponto.y), _parado_ha()[0]
@@ -369,7 +385,9 @@ if NO_WINDOWS:
                 if agora and agora != foco:
                     ao_ver(Gesto("foco", f"w-{frente}", agora[1], agora[2], hora=hora))
                 foco = agora
-                if achadas or any([_u.GetAsyncKeyState(t) & 0x8001 for t in ANDAM]) or any(map(segura, (1, 2, 4))):
+                # Perguntar de novo pelo botão esquerdo faria o Windows esquecer um toque rápido: vale o que já se sabe.
+                botao = abaixo[esquerdo] or segura(3 - esquerdo) or segura(4)
+                if botao or achadas or any([_u.GetAsyncKeyState(t) & 0x8001 for t in ANDAM]):
                     livre, tecla_em = hora + 0.12, 0.0  # soltar a tecla também conta como entrada
                 elif mexeu and hora > livre:
                     tecla_em = hora
