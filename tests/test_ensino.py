@@ -504,6 +504,18 @@ def test_desistir_nao_guarda_nada(sala):
     assert f.ensinar_como("fechar o caixa") is None
 
 
+def test_o_que_parecia_fixo_pode_passar_a_ser_perguntado(sala):
+    erp, f, cartoes, ensinar, autorizar = sala
+    autorizar.resposta = lambda titulo: "sempre" if "Guardo assim?" in titulo else True
+    licao = ensinar("dar baixa no boleto 4512", baixa)
+    assert cartoes[-1][2] == "perguntar" and [p.muda for p in licao.passos] == [False, True, True, False]
+    f.novo_pedido("Dá baixa no boleto 9981")
+    f.tarefas_ensinadas("Dá baixa no boleto 9981")
+    dados = {"licao": "l1", "valores": [{"campo": "Número", "valor": "9981"}], "do_passo": 1}
+    saida, erro = f.usar("seguir_licao", dados)
+    assert erro and "falta o valor de Vendedor" in saida
+
+
 def test_dois_cliques_e_volta_ao_campo(sala):
     *_, ensinar, _ = sala
 

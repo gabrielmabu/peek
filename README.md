@@ -51,7 +51,8 @@ No menu **Me ensinar**, "Contar o meu dia" faz quatro perguntas sobre a sua fun�
 você repete. E, se você ligar **Observar e oferecer ajuda**, ele percebe quando uma sequência de cliques se repete e se
 oferece para aprender.
 
-O que muda a cada vez ele não decora. Numa tabela de itens, aprende que ali entram os itens do pedido. Se você escrever
+O que muda a cada vez ele não decora, e o cartão mostra o que entendeu. Se ele achar que um valor é sempre igual e não
+for, toque em **Perguntar todos os valores**. Numa tabela, aprende que ali entram os itens do pedido. Se você escrever
 num lugar que ele não consegue ler, o cartão avisa. Ainda não aprende o que é feito com o botão direito ou arrastando.
 
 ## Instalar

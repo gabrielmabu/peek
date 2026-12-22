@@ -220,7 +220,6 @@ class Ensino:
         nome = generalizar(nome, (p.valor for p in passos if p.muda))
         programa = Counter(p.programa for p in passos).most_common(1)[0][0]
         passos = [replace(p, programa="" if p.programa == programa else p.programa) for p in passos]
-        licao = Licao("como", (nome,), programa, passos[0].janela, tuple(passos))
         linhas = [(f"{i}.", p.descrever()) for i, p in enumerate(passos, 1)]
         if len(linhas) > 13:  # o cartão precisa caber na tela
             linhas = [*linhas[:12], ("", f"… e mais {len(linhas) - 12} passos")]
@@ -228,9 +227,13 @@ class Ensino:
             linhas.append(("Atenção", "o menu do botão direito eu ainda não abro sozinho. Nessa hora, vou pedir ajuda"))
         if olheiro.perdidos:
             linhas.append(("Atenção", "perdi um clique. Se faltar um passo, responda Não e faça de novo, mais devagar"))
-        if not self.autorizar(f"Aprendi a {nome}. Guardo assim?", linhas):
+        fixos = [p for p in passos if p.acao == "escrever" and not p.muda and p.valor not in ("sim", "não")]
+        decisao = self.autorizar(f"Aprendi a {nome}. Guardo assim?", linhas, "perguntar" if fixos else "")
+        if not decisao:
             return None
-        return self.licoes.guardar(licao)
+        if decisao == "sempre":  # o que parecia fixo muda também
+            passos = [replace(p, muda=True) if p in fixos else p for p in passos]
+        return self.licoes.guardar(Licao("como", (nome,), programa, passos[0].janela, tuple(passos)))
 
     @staticmethod
     def _titulo_da_aula(titulo: str, passos: list[Passo]) -> str:

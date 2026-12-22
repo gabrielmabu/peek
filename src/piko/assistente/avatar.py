@@ -373,7 +373,10 @@ class Balao(QWidget):
         self.some.stop()
         self.nao.setText(botoes[0])
         self.sim.setText(botoes[1])
-        proprios = {"abrir": "Sempre abrir", "ler": "Sempre nesta pasta", "corrigir": "Corrigir e me ensinar"}
+        proprios = {
+            "abrir": "Sempre abrir", "ler": "Sempre nesta pasta", "corrigir": "Corrigir e me ensinar",
+            "perguntar": "Perguntar todos os valores",
+        }  # fmt: skip
         self.sempre.setText(proprios.get(sempre.split(" ")[0]) or f"Sempre no {sempre}")
         self.sempre.setVisible(bool(sempre))
         self.ouvido.hide()
