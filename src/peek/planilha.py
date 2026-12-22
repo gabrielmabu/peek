@@ -87,9 +87,7 @@ def _ler_excel(arquivo: Path, aba: str) -> list[list]:
     for linha, original in zip(folha.iter_rows(), formulas.iter_rows(), strict=True):
         for celula, com_formula in zip(linha, original, strict=True):
             if celula.value is None and com_formula.data_type == "f":
-                raise PlanilhaInvalida(
-                    f"a célula {celula.coordinate} tem fórmula sem resultado. Abra e salve no Excel"
-                )
+                raise PlanilhaInvalida(f"a célula {celula.coordinate} tem fórmula sem resultado. Abra e salve no Excel")
             if celula.data_type == "e":
                 raise PlanilhaInvalida(f"a célula {celula.coordinate} está com erro: {celula.value}")
         tabela.append([c.value for c in linha])

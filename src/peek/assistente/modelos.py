@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import shutil
+import sys
 import tarfile
+import time
+import urllib.error
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
@@ -29,8 +33,11 @@ ARQUIVOS = {
 
 
 def pasta() -> Path:
-    destino = pasta_de_dados() / "modelos"
-    destino.mkdir(exist_ok=True)
+    base = pasta_de_dados()
+    if sys.platform == "win32" and not os.environ.get("PEEK_PASTA") and (local := os.environ.get("LOCALAPPDATA")):
+        base = Path(local) / "peek"  # em rede de empresa, o que fica em APPDATA viaja a cada login
+    destino = base / "modelos"
+    destino.mkdir(parents=True, exist_ok=True)
     return destino
 
 
@@ -38,20 +45,16 @@ def faltam() -> list[str]:
     return [nome for nome in ARQUIVOS if not (pasta() / nome).exists()]
 
 
-def baixar(avisar: Callable[[str], None] = lambda _: None) -> None:
+def baixar(avisar: Callable[[str], None] = lambda _: None, base: str = BASE) -> None:
     for ordem, nome in enumerate(pendentes := faltam(), 1):
         caminho, impressao = ARQUIVOS[nome]
         parcial = pasta() / f"{nome}.parcial"
-        conta = hashlib.sha256()
-        with urllib.request.urlopen(BASE + caminho, timeout=60) as origem, open(parcial, "wb") as f:
-            total, feito = int(origem.headers.get("content-length") or 0), 0
-            while bloco := origem.read(1 << 20):
-                f.write(bloco)
-                conta.update(bloco)
-                feito += len(bloco)
-                if total:
-                    avisar(f"Baixando a voz, parte {ordem} de {len(pendentes)}: {100 * feito // total}%")
-        if conta.hexdigest() != impressao:
+        _trazer(
+            base + caminho, parcial, lambda p, n=ordem: avisar(f"Baixando a voz, parte {n} de {len(pendentes)}: {p}%")
+        )
+        with open(parcial, "rb") as f:
+            confere = hashlib.file_digest(f, "sha256").hexdigest() == impressao
+        if not confere:
             parcial.unlink()
             raise OSError(f"o arquivo {nome} chegou diferente do esperado e foi descartado")
         if caminho.endswith(".tar.bz2"):
@@ -65,3 +68,31 @@ def baixar(avisar: Callable[[str], None] = lambda _: None) -> None:
             parcial.unlink()
         else:
             parcial.rename(pasta() / nome)
+
+
+def _trazer(endereco: str, destino: Path, andamento: Callable[[int], None], tentativas: int = 6) -> None:
+    """Baixa continuando de onde parou. Internet de empresa cai, e são 600 MB."""
+    for tentativa in range(1, tentativas + 1):
+        feito = destino.stat().st_size if destino.exists() else 0
+        pedido = urllib.request.Request(endereco, headers={"Range": f"bytes={feito}-"} if feito else {})
+        try:
+            with urllib.request.urlopen(pedido, timeout=60) as origem:
+                if origem.status != 206:
+                    feito = 0  # o servidor mandou do começo
+                total = feito + int(origem.headers.get("content-length") or 0)
+                with open(destino, "ab" if feito else "wb") as f:
+                    while bloco := origem.read(1 << 20):
+                        f.write(bloco)
+                        feito += len(bloco)
+                        andamento(100 * feito // total if total else 0)
+            if feito >= total:
+                return
+        except urllib.error.HTTPError as erro:
+            if erro.code == 416:  # já estava inteiro
+                return
+            raise
+        except OSError:
+            if tentativa == tentativas:
+                raise OSError("a internet caiu durante o download. Toque em mim para continuar de onde parou") from None
+        time.sleep(min(20, 2**tentativa))
+    raise OSError("o download não terminou. Toque em mim para continuar de onde parou")

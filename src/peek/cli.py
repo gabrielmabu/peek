@@ -87,6 +87,53 @@ def pedir_confianca(perfil: Perfil) -> None:
 # --- comandos ------------------------------------------------------------------
 
 
+def _cofre() -> str:
+    import keyring
+
+    keyring.set_password("peek-teste", "teste", "abc")
+    lido = keyring.get_password("peek-teste", "teste")
+    keyring.delete_password("peek-teste", "teste")
+    if lido != "abc":
+        raise OSError("o cofre não devolveu o que foi guardado")
+    return type(keyring.get_keyring()).__name__
+
+
+def _voz() -> str:
+    import sherpa_onnx
+    import sounddevice
+
+    from .assistente import modelos
+
+    falta = "vozes por baixar" if modelos.faltam() else "vozes prontas"
+    return f"sherpa-onnx {sherpa_onnx.__version__}, {len(sounddevice.query_devices())} aparelhos de som, {falta}"
+
+
+def _eco() -> str:
+    from .assistente.som import Eco
+
+    if not Eco().ativo:
+        raise ImportError("livekit")
+    return "cancelamento de eco"
+
+
+def _planilhas() -> str:
+    import openpyxl
+
+    if sys.platform == "win32":
+        import pythoncom  # noqa: F401
+        import win32com.client.dynamic  # noqa: F401
+    return f"openpyxl {openpyxl.__version__}"
+
+
+def _ia() -> str:
+    import anthropic
+
+    return f"anthropic {anthropic.__version__}"
+
+
+PARTES = {"Cofre de chaves": _cofre, "Voz": _voz, "Eco": _eco, "Excel": _planilhas, "Claude": _ia}
+
+
 def cmd_diagnostico(_) -> int:
     print(f"Peek {__version__}, Python {sys.version.split()[0]}, {sys.platform}")
     mao = Mao()
@@ -100,6 +147,11 @@ def cmd_diagnostico(_) -> int:
         print(f"IA: {escolher().nome}")
     except ErroCerebro as erro:
         print(f"IA: {erro}")
+    for nome, conferir in PARTES.items():
+        try:
+            print(f"{nome}: ok ({conferir()})")
+        except Exception as erro:  # o diagnóstico existe para contar o que falta
+            print(f"{nome}: FALTA ({type(erro).__name__}: {erro})")
     print(f"Seus perfis ficam em {pasta_de_dados() / 'perfis'}")
     print("Janelas abertas:")
     for j in mao.janelas():
@@ -213,11 +265,7 @@ def cmd_mapear(args) -> int:
 def mostrar_plano(plano: Plano) -> None:
     linhas = []
     for item in plano.itens:
-        antes = (
-            f"(antes: {item.campo.valor})"
-            if item.campo.valor and item.campo.tipo in ("texto", "lista")
-            else ""
-        )
+        antes = f"(antes: {item.campo.valor})" if item.campo.valor and item.campo.tipo in ("texto", "lista") else ""
         linhas.append(
             (item.campo.rotulo, item.valor, " ".join(filter(None, (antes, item.aviso and f"! {item.aviso}"))))
         )
@@ -267,9 +315,7 @@ def cmd_fazer(args) -> int:
         return 0
     estado, detalhe = salvar(mao, depois, plano.itens, perfil)
     print(
-        {"salvo": "Salvo", "recusado": "O programa recusou", "incerto": "Não tenho certeza se salvou"}[
-            estado
-        ],
+        {"salvo": "Salvo", "recusado": "O programa recusou", "incerto": "Não tenho certeza se salvou"}[estado],
         end="",
     )
     print(f": {detalhe}")
@@ -309,8 +355,7 @@ def cmd_planilha(args) -> int:
         args.de_novo,
     )
     print(
-        f"{resumo.salvas} salvas, {resumo.puladas} puladas, {resumo.com_problema} com problema, "
-        f"em {_segundos(inicio)}"
+        f"{resumo.salvas} salvas, {resumo.puladas} puladas, {resumo.com_problema} com problema, em {_segundos(inicio)}"
     )
     if resumo.parou:
         print(f"Parei na {resumo.parou}")
@@ -331,16 +376,19 @@ def cmd_assistente(_) -> int:
     return rodar()
 
 
-def cmd_conector(_) -> int:
+def cmd_conector(args) -> int:
+    if args.desligar:
+        from .assistente.config import desligar_do_claude
+
+        print("Pronto." if desligar_do_claude() else "O Peek não estava no aplicativo do Claude.")
+        return 0
     from .assistente.conector import rodar
 
     return rodar()
 
 
 def montar_argumentos() -> argparse.ArgumentParser:
-    raiz = argparse.ArgumentParser(
-        prog="peek", description="Preenche telas do Windows a partir de um pedido."
-    )
+    raiz = argparse.ArgumentParser(prog="peek", description="Assistente que vê a tela e usa os programas com você.")
     raiz.add_argument("--versao", action="version", version=__version__)
     comandos = raiz.add_subparsers(dest="comando")
 
@@ -349,6 +397,7 @@ def montar_argumentos() -> argparse.ArgumentParser:
     c.set_defaults(funcao=cmd_assistente)
 
     c = comandos.add_parser("conector", help="usado pelo aplicativo do Claude (servidor MCP)")
+    c.add_argument("--desligar", action="store_true", help="tira o Peek da configuração do aplicativo do Claude")
     c.set_defaults(funcao=cmd_conector)
 
     c = comandos.add_parser("diagnostico", help="confere a instalação e lista as janelas abertas")
@@ -386,9 +435,7 @@ def montar_argumentos() -> argparse.ArgumentParser:
     c.add_argument("perfil")
     c.add_argument("arquivo", help=".xlsx ou .csv, com títulos na primeira linha")
     c.add_argument("--aba", default="")
-    c.add_argument(
-        "--continuar", action="store_true", help="segue para a próxima quando uma linha é recusada"
-    )
+    c.add_argument("--continuar", action="store_true", help="segue para a próxima quando uma linha é recusada")
     c.add_argument("--de-novo", action="store_true", help="lança também o que o diário diz que já foi salvo")
     c.set_defaults(funcao=cmd_planilha)
     return raiz

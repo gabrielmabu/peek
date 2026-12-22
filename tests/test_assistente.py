@@ -4,7 +4,7 @@ import pytest
 from arvores import arvore, campo, no, texto
 
 from peek.assistente.agente import separar_frases
-from peek.assistente.atencao import Atencao, resposta
+from peek.assistente.atencao import Atencao, resposta, tirar_nome
 from peek.assistente.ferramentas import ESQUEMAS, Ferramentas
 
 
@@ -40,7 +40,7 @@ def pasta(tmp_path, monkeypatch):
 def preparar(resposta_da_pessoa=False):
     pedidos = []
 
-    def autorizar(titulo, detalhes):
+    def autorizar(titulo, detalhes, sempre=""):
         pedidos.append((titulo, detalhes))
         return resposta_da_pessoa
 
@@ -117,6 +117,32 @@ def test_so_atende_pelo_nome_e_depois_fica_atento():
     assert a.filtrar("Hey Picky!") == ""
 
 
+def test_nome_percebido_so_na_segunda_escuta():
+    a = Atencao()
+    assert a.filtrar("Abre o Excel", False) is None
+    assert a.filtrar("Abre o Excel", True) == "Abre o Excel"
+
+
+def test_nome_mal_transcrito_ainda_vale():
+    for ouvido in (
+        "PeakyAbra o Excel",
+        "P Key, abra o Excel",
+        "Piquin abra o Excel",
+        "Oi, Pique. abra o Excel",
+        "Fique, abra o Excel",
+    ):
+        assert (tirar_nome(ouvido) or "").lower() == "abra o excel", ouvido
+    for outro in ("Fique tranquilo", "WhatsApp caiu de novo", "O que você acha", "Pequeno atraso", "P de pato"):
+        assert tirar_nome(outro) is None, outro
+
+
+def test_enviar_por_voz_pede_a_frase_certa():
+    assert resposta("Sim.", para_enviar=True) is None
+    assert resposta("Pode.", para_enviar=True) is None
+    assert resposta("Pode enviar!", para_enviar=True) is True
+    assert resposta("Não", para_enviar=True) is False
+
+
 def test_so_sim_exato_autoriza():
     assert resposta("Pode salvar.") is True
     assert resposta("Não.") is False
@@ -171,14 +197,49 @@ def test_conversa_com_outro_modelo_usa_as_mesmas_regras():
 
 
 def test_ligar_ao_claude_preserva_o_que_ja_existe(tmp_path):
-    from peek.assistente.config import ligar_ao_claude
+    from peek.assistente.config import desligar_do_claude, ligar_ao_claude
 
     arquivo = tmp_path / "claude_desktop_config.json"
     arquivo.write_text('{"tema": 1, "mcpServers": {"outro": {"command": "x"}}}', encoding="utf-8")
     ligar_ao_claude(arquivo)
     dados = json.loads(arquivo.read_text(encoding="utf-8"))
     assert dados["tema"] == 1 and set(dados["mcpServers"]) == {"outro", "peek"}
+    assert desligar_do_claude(arquivo) and not desligar_do_claude(arquivo)
+    assert json.loads(arquivo.read_text(encoding="utf-8")) == {"tema": 1, "mcpServers": {"outro": {"command": "x"}}}
     arquivo.write_text("{quebrado", encoding="utf-8")
     with pytest.raises(ValueError):
         ligar_ao_claude(arquivo)
     assert arquivo.read_text(encoding="utf-8") == "{quebrado"
+
+
+def test_download_da_voz_continua_de_onde_parou(tmp_path):
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    from peek.assistente import modelos
+
+    conteudo, pedidos = bytes(range(256)) * 9000, []
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_GET(self):
+            faixa = self.headers.get("range")
+            pedidos.append(faixa)
+            inicio = int(faixa.split("=")[1][:-1]) if faixa else 0
+            self.send_response(206 if faixa else 200)
+            self.send_header("content-length", str(len(conteudo) - inicio))
+            self.end_headers()
+            # A primeira conexão cai no meio.
+            self.wfile.write(conteudo[inicio : inicio + 1_200_000] if len(pedidos) == 1 else conteudo[inicio:])
+
+    servidor = HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=servidor.serve_forever, daemon=True).start()
+    destino = tmp_path / "voz"
+    modelos.time.sleep, antes = (lambda _: None), modelos.time.sleep
+    try:
+        modelos._trazer(f"http://127.0.0.1:{servidor.server_port}/x", destino, lambda _: None)
+    finally:
+        modelos.time.sleep = antes
+    assert destino.read_bytes() == conteudo and pedidos[0] is None and pedidos[1].startswith("bytes=")

@@ -20,7 +20,9 @@ def achar(corpo, nome):
     for m in reversed(corpo["messages"]):
         if m["role"] == "user" and isinstance(m["content"], list):
             for r in m["content"]:
-                dados = json.loads(r["content"])
+                if r["type"] != "tool_result":
+                    continue
+                dados = json.loads(r["content"][0]["text"])
                 tela = dados.get("conteudo_da_tela") or dados.get("tela", {}).get("conteudo_da_tela")
                 if tela:
                     return next(c["id"] for c in tela["campos"] if c["nome"] == nome)
@@ -50,6 +52,7 @@ def roteiro(n, corpo):
     return [{"type": "text", "text": "Pronto, pedido salvo."}]
 
 
+os.environ["PEEK_COMPOSITOR"] = "1"
 import anthropic  # noqa: E402
 from PySide6.QtCore import QTimer  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
@@ -67,9 +70,19 @@ voz = Voz(int(os.environ.get("VOZ", 0)), a.nivel_voz.emit, a.voz_acabou.emit, No
 a.config.falar = False
 a.ouvido = Ouvido(Transcritor(), a.parcial.emit, a.final.emit, a.nivel_mic.emit)
 a.ouvido.vivo = True
+original = a._ferramentas().usar
+
+
+def usar(nome, dados):
+    saida = original(nome, dados)
+    print(f"  {nome} {'ERRO ' if saida[1] else ''}{saida[0][:200]}", flush=True)
+    return saida
+
+
+a.ferramentas.usar = usar
 marcos, inicio = {}, time.perf_counter()
 marca = lambda n: marcos.setdefault(n, round(time.perf_counter() - inicio, 2))  # noqa: E731
-a.final.connect(lambda t: (print("OUVIU:", t, flush=True), marca("ouviu")))
+a.final.connect(lambda t, chamou: (print("OUVIU:", t, flush=True), marca("ouviu")))
 a.passo.connect(lambda t: marca(t))
 
 
@@ -77,10 +90,10 @@ def foto(nome):
     app.primaryScreen().grabWindow(0).save(str(FOTOS / f"{nome}.png"))
 
 
-def pergunta(titulo, detalhes):
+def pergunta(titulo, detalhes, sempre):
     marca("cartao")
     print("CARTÃO:", titulo, detalhes, flush=True)
-    QTimer.singleShot(400, lambda: (foto("cartao"), a.balao.respondido.emit(True)))
+    QTimer.singleShot(400, lambda: (foto("cartao"), a.balao.respondido.emit("sim")))
 
 
 a.pergunta.connect(pergunta)
@@ -98,9 +111,7 @@ def falar():
     import threading
 
     def roda():
-        amostras, taxa = voz.gerar(
-            "Píqui, lança cinquenta galões de água pro Mercado Bom Preço, entrega amanhã."
-        )
+        amostras, taxa = voz.gerar("Píqui, lança cinquenta galões de água pro Mercado Bom Preço, entrega amanhã.")
         n = int(len(amostras) * 16000 / taxa)
         fala = np.interp(np.arange(n) * taxa / 16000, np.arange(len(amostras)), amostras).astype(np.float32)
         audio = np.concatenate([np.zeros(8000, np.float32), fala, np.zeros(16000, np.float32)])

@@ -119,9 +119,7 @@ def interpretar(conteudo: str, nome: str) -> Perfil:
     ajustes = {}
     for rotulo in dados.get("campos", {}):
         onde = f"[campos.“{rotulo}”]"
-        c = _tabela(
-            dados["campos"], rotulo, {"tipo": str, "formato": str, "modo": str, "apelidos": list}, onde
-        )
+        c = _tabela(dados["campos"], rotulo, {"tipo": str, "formato": str, "modo": str, "apelidos": list}, onde)
         if c.get("tipo", "texto") not in TIPOS_DE_VALOR:
             raise PerfilInvalido(f"{onde}: “tipo” é um destes: {', '.join(TIPOS_DE_VALOR)}")
         if c.get("modo", "direto") not in modos:

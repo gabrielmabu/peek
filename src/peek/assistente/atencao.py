@@ -7,11 +7,25 @@ import time
 
 from ..texto import normalizar
 
-# "Peek" é curto e inglês: a transcrição escreve de muitos jeitos (Piki, Pique, Pic, Hey Picky, Eipiki).
+# "Peek" é curto e inglês: a transcrição escreve de muitos jeitos (Piki, Pique, Picchi, Hey Picky, Eipiki).
 # O padrão vale só para o começo da fala, com ou sem cumprimento grudado.
-NOME = re.compile(r"(?:oi|ei|ey|hey|hoy|ola|a)?p(?:i|ee|ea)(?:que|qui|ck|k|c)(?:i|y|ei)?")
+NOME = re.compile(r"(?:oi|ei|ey|hey|hoy|ola|a)?p(?:i|ee|ea)(?:que|qui|c?ch|ck|k|c)(?:i|y|ei|n)?")
+PARTIDO = re.compile(r"p(?:i|e|ee)? (?:key|que|qui|ki|quei)")  # "P Key, abre o Excel"
+FIQUE = re.compile(r"[Ff]i(?:que|qui|ck)[,.!]")  # só com pausa: “Fique tranquilo” não é com ele
+COLADO = re.compile(r"([A-Z][a-z]+)([A-Z][a-z].*)")  # "PeakyAbra o WhatsApp"
 CUMPRIMENTOS = {"oi", "hoy", "a", "ola", "ei", "ey", "hey", "o", "e"}
 SIM = {"sim", "pode", "pode sim", "pode salvar", "sim pode", "sim pode salvar", "confirma", "confirmo"}
+# Para enviar por voz, um “sim” solto não basta: pode ser de outra conversa na sala.
+SIM_ENVIAR = {
+    "pode enviar",
+    "sim pode enviar",
+    "sim envia",
+    "envia",
+    "pode mandar",
+    "sim pode mandar",
+    "manda",
+    "sim manda",
+}
 NAO = {"nao", "nao pode", "cancela", "cancelar", "espera", "para", "pare", "nao salva"}
 PARAR = {"para", "pare", "chega", "silencio", "para peek", "peek para", "piki para"}
 
@@ -19,21 +33,25 @@ PARAR = {"para", "pare", "chega", "silencio", "para peek", "peek para", "piki pa
 def tirar_nome(texto: str) -> str | None:
     """O pedido sem o nome, ou None se o nome não foi dito no começo."""
     palavras = texto.split()
+    if palavras and (m := COLADO.fullmatch(palavras[0])):
+        palavras[:1] = m.groups()
     for i, palavra in enumerate(palavras[:3]):
         limpa = normalizar(palavra)
-        if NOME.fullmatch(limpa):
+        if NOME.fullmatch(limpa) or FIQUE.fullmatch(palavra):
             return re.sub(r"^[\s,.!?;:]+", "", " ".join(palavras[i + 1 :]))
+        if PARTIDO.fullmatch(normalizar(" ".join(palavras[i : i + 2]))):
+            return re.sub(r"^[\s,.!?;:]+", "", " ".join(palavras[i + 2 :]))
         if limpa not in CUMPRIMENTOS:
             return None
     return None
 
 
-def resposta(texto: str) -> bool | None:
+def resposta(texto: str, para_enviar: bool = False) -> bool | None:
     """Sim ou não curto e exato. Qualquer outra coisa não autoriza nada."""
     limpo = normalizar(texto)
     pedido = tirar_nome(texto)
     for candidato in (limpo, normalizar(pedido or "")):
-        if candidato in SIM:
+        if candidato in (SIM_ENVIAR if para_enviar else SIM):
             return True
         if candidato in NAO:
             return False
@@ -52,11 +70,11 @@ class Atencao:
     def prolongar(self) -> None:
         self.ate = self.relogio() + self.segundos
 
-    def filtrar(self, texto: str) -> str | None:
+    def filtrar(self, texto: str, chamou: bool = False) -> str | None:
         """O pedido para o Claude, "" se só chamou pelo nome, ou None se não é com ele."""
         if not normalizar(texto):
             return None
-        pedido = tirar_nome(texto)
+        pedido = texto if chamou else tirar_nome(texto)
         if pedido is not None:
             self.prolongar()
             return pedido

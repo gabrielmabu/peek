@@ -1,28 +1,34 @@
-"""O que o Claude pode fazer no computador, e o que só acontece com um "sim" da pessoa.
+"""O que a IA pode fazer no computador, e o que só acontece com um "sim" da pessoa.
 
-A autorização é decidida aqui, por código. O Claude pede a ação, mas não tem
+A autorização é decidida aqui, por código. A IA pede a ação, mas não tem
 ferramenta para se autorizar, e nada escrito numa tela muda essas regras.
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
+import logging
 import time
 from collections.abc import Callable
 from pathlib import Path
 
 from ..cerebro import Item, SemIA, conferir_valor, ligar_colunas
 from ..diario import Diario
-from ..executor import NaoDeu, abrir, ler_janela, preencher, pronta
-from ..formatos import ValorInvalido
+from ..excel_vivo import GRAFICOS, Excel, ExcelIndisponivel
+from ..executor import NaoDeu, abrir, conferir, ler_janela, preencher, pronta
+from ..formatos import ValorInvalido, iguais
 from ..mao import ErroMao, Mao
 from ..perfil import Perfil, PerfilInvalido, carregar, confiado, confiar, pasta_de_dados
 from ..planilha import Planilha, PlanilhaInvalida, gravar_relatorio, lancar, ler_planilha
 from ..relatorio import OPERACOES, abrir_arquivo, coluna, criar, resumir
-from ..tela import Tela, TelaMudou
+from ..teclado import NO_WINDOWS, PessoaNoComando, digitar
+from ..tela import Botao, Campo, Tela, TelaMudou
 from ..texto import normalizar
+from . import mesa, receitas
+from .mesa import TECLAS_COM_LICENCA, Coberto, Mesa
 
-# Só navegação. Qualquer outro botão pede autorização, até os que ninguém previu.
+# Só navegação. O resto pede licença para a janela, e o que grava ou envia pede sempre.
 LIVRES = {
     "novo", "nova", "pesquisar", "buscar", "localizar", "procurar", "consultar", "filtrar", "atualizar",
     "proximo", "proxima", "anterior", "voltar", "avancar", "cadastros", "movimento", "pedidos", "clientes",
@@ -30,9 +36,11 @@ LIVRES = {
 }  # fmt: skip
 TECLAS_LIVRES = {"tab", "shift+tab", "up", "down", "left", "right", "pageup", "pagedown", "home", "end"}
 PROGRAMAS = {
-    "excel": "excel", "chrome": "chrome", "google chrome": "chrome", "edge": "msedge", "word": "winword",
-    "bloco de notas": "notepad", "notepad": "notepad", "calculadora": "calc",
+    "excel": "excel", "chrome": "chrome", "google chrome": "chrome", "navegador": "chrome", "edge": "msedge",
+    "word": "winword", "powerpoint": "powerpnt", "bloco de notas": "notepad", "notepad": "notepad",
+    "calculadora": "calc", "explorador de arquivos": "explorer", "arquivos": "explorer", "paint": "mspaint",
 }  # fmt: skip
+MAX_TEXTO = 9000
 
 
 def _objeto(**propriedades) -> dict:
@@ -48,125 +56,154 @@ def _texto(descricao: str) -> dict:
     return {"type": "string", "description": descricao}
 
 
-# ruff: noqa: E501
+def _ferramenta(nome: str, descricao: str, /, **propriedades) -> dict:
+    return {"name": nome, "description": descricao, "input_schema": _objeto(**propriedades)}
+
+
+_TABELA = {"type": "array", "items": {"type": "array", "items": {"type": "string"}}}
+_GRAFICO = {"type": "string", "enum": ["nenhum", *GRAFICOS]}
+_FAIXA = "intervalo como A1:C10; “tudo” para a área usada; “selecao” para o que está selecionado"
+
 ESQUEMAS = [
-    {
-        "name": "listar_janelas",
-        "description": "Lista as janelas abertas e os perfis de programas salvos. Use antes de ler uma tela.",
-        "input_schema": _objeto(),
-    },
-    {
-        "name": "abrir_programa",
-        "description": "Abre um programa pelo nome (excel, chrome) ou um perfil salvo, que já chega na tela certa.",
-        "input_schema": _objeto(nome=_texto("nome do programa ou do perfil")),
-    },
-    {
-        "name": "ler_tela",
-        "description": "Lê os campos, botões e textos de uma janela. Sempre leia antes de preencher ou clicar.",
-        "input_schema": _objeto(janela=_texto("id da janela, como j1")),
-    },
-    {
-        "name": "preencher",
-        "description": (
-            "Preenche campos da última leitura da janela e confere. Não salva. Mande todos os campos de uma vez. "
-            "Datas em dd/mm/aaaa. Números sem separador de milhar e com vírgula decimal. Marcar: sim ou não."
-        ),
-        "input_schema": _objeto(
-            janela=_texto("id da janela"),
-            campos={
-                "type": "array",
-                "items": _objeto(campo=_texto("id do campo, como c1"), valor=_texto("o que escrever")),
-            },
-        ),
-    },
-    {
-        "name": "clicar",
-        "description": "Clica num botão, menu ou aba pelo nome. Salvar, enviar e excluir pedem autorização sozinhos.",
-        "input_schema": _objeto(janela=_texto("id da janela"), botao=_texto("nome exato do botão")),
-    },
-    {
-        "name": "apertar_teclas",
-        "description": "Aperta um atalho na janela, como tab, ctrl+n ou f5.",
-        "input_schema": _objeto(
-            janela=_texto("id da janela"), teclas=_texto("atalho, com + entre as teclas")
-        ),
-    },
-    {
-        "name": "lancar_planilha",
-        "description": "Lança uma planilha inteira num perfil salvo. A pessoa escolhe o arquivo numa janelinha.",
-        "input_schema": _objeto(perfil=_texto("nome do perfil")),
-    },
+    _ferramenta("listar_janelas", "Lista as janelas abertas e os perfis salvos. A lista já vem em cada pedido."),
+    _ferramenta(
+        "abrir_programa",
+        "Abre um programa pelo nome (excel, chrome) ou um perfil salvo, que já chega na tela certa.",
+        nome=_texto("nome do programa ou do perfil"),
+    ),
+    _ferramenta(
+        "ler_tela",
+        "Lê os campos, botões e textos de uma janela, sem imagem. É rápido: leia antes de preencher ou clicar.",
+        janela=_texto("id da janela, como j1"),
+        procurar=_texto("mostra só textos e botões que contenham isto; vazio mostra tudo"),
+    ),
+    _ferramenta(
+        "preencher",
+        "Preenche campos da última leitura da janela e confere. Não salva. Mande todos os campos de uma vez. "
+        "Datas em dd/mm/aaaa. Números sem separador de milhar e com vírgula decimal. Marcar: sim ou não.",
+        janela=_texto("id da janela"),
+        campos={
+            "type": "array",
+            "items": _objeto(campo=_texto("id do campo, como c1"), valor=_texto("o que escrever")),
+        },
+    ),
+    _ferramenta(
+        "clicar",
+        "Clica num botão, menu, link ou aba pelo nome. Salvar, enviar e excluir pedem autorização sozinhos.",
+        janela=_texto("id da janela"),
+        botao=_texto("nome exato"),
+    ),
+    _ferramenta(
+        "apertar_teclas",
+        "Aperta um atalho na janela, como tab, ctrl+n ou f5.",
+        janela=_texto("id da janela"),
+        teclas=_texto("atalho, com + entre as teclas"),
+    ),
+    *mesa.esquemas(_objeto, _texto),
+    _ferramenta(
+        "excel_ler",
+        "Lê células da planilha aberta no Excel.",
+        intervalo=_texto(_FAIXA),
+    ),
+    _ferramenta(
+        "excel_escrever",
+        "Escreve valores ou fórmulas em inglês (=SUM(A1:A9)) na planilha aberta no Excel. Não salva o arquivo.",
+        celula=_texto("primeira célula, como B2"),
+        linhas=_TABELA,
+    ),
+    _ferramenta(
+        "excel_grafico",
+        "Cria um gráfico ao lado dos dados na planilha aberta no Excel.",
+        intervalo=_texto(_FAIXA),
+        tipo={"type": "string", "enum": list(GRAFICOS)},
+        titulo=_texto("título do gráfico"),
+    ),
+    _ferramenta("excel_selecionar", "Seleciona células na planilha aberta no Excel.", intervalo=_texto(_FAIXA)),
+    _ferramenta(
+        "ver_planilha",
+        "A pessoa escolhe um arquivo .xlsx ou .csv. Devolve id, colunas, número de linhas e exemplos.",
+    ),
+    _ferramenta(
+        "resumir_planilha",
+        "Cria um relatório novo no Excel a partir de uma planilha vista: agrupa e calcula todas as linhas. "
+        "Use sempre que houver conta; não calcule de cabeça.",
+        planilha=_texto("id devolvido por ver_planilha, como p1"),
+        titulo=_texto("nome do relatório"),
+        agrupar_por={"type": "array", "items": {"type": "string"}, "description": "colunas; vazio = tudo junto"},
+        calculos={
+            "type": "array",
+            "items": _objeto(coluna=_texto("nome da coluna"), operacao={"type": "string", "enum": list(OPERACOES)}),
+        },
+        grafico=_GRAFICO,
+    ),
+    _ferramenta(
+        "criar_planilha",
+        "Cria um arquivo novo do Excel com os valores informados pela pessoa ou lidos numa tela. "
+        "Nunca invente dados para completar. Números com vírgula decimal.",
+        titulo=_texto("nome do arquivo"),
+        colunas={"type": "array", "items": {"type": "string"}},
+        linhas=_TABELA,
+        grafico=_GRAFICO,
+    ),
+    _ferramenta(
+        "lancar_planilha",
+        "Lança uma planilha inteira num perfil salvo de ERP. A pessoa escolhe o arquivo.",
+        perfil=_texto("nome do perfil"),
+    ),
 ]
-ESQUEMAS += [
-    {
-        "name": "ver_planilha",
-        "description": "A pessoa escolhe um arquivo .xlsx ou .csv. Devolve id, colunas, número de linhas e exemplos.",
-        "input_schema": _objeto(),
-    },
-    {
-        "name": "resumir_planilha",
-        "description": (
-            "Cria um relatório novo no Excel a partir de uma planilha vista: agrupa e calcula todas as linhas. "
-            "Use sempre que houver conta; não calcule de cabeça."
-        ),
-        "input_schema": _objeto(
-            planilha=_texto("id devolvido por ver_planilha, como p1"),
-            titulo=_texto("nome do relatório"),
-            agrupar_por={
-                "type": "array",
-                "items": {"type": "string"},
-                "description": "colunas; vazio = tudo junto",
-            },
-            calculos={
-                "type": "array",
-                "items": _objeto(
-                    coluna=_texto("nome da coluna"), operacao={"type": "string", "enum": list(OPERACOES)}
-                ),
-            },
-        ),
-    },
-    {
-        "name": "criar_planilha",
-        "description": (
-            "Cria uma planilha nova no Excel com os valores informados pela pessoa ou lidos numa tela. "
-            "Nunca invente dados para completar. Números com vírgula decimal."
-        ),
-        "input_schema": _objeto(
-            titulo=_texto("nome do arquivo"),
-            colunas={"type": "array", "items": {"type": "string"}},
-            linhas={"type": "array", "items": {"type": "array", "items": {"type": "string"}}},
-        ),
-    },
-]
+# O Claude 5.5 aceita no máximo 20 ferramentas estritas por pedido. As que levam vários dados vêm primeiro.
+ESTRITAS = {
+    "preencher", "clicar", "clicar_em", "arrastar", "rolar", "digitar", "digitar_tabela", "colar_tabela",
+    "organizar_janela", "abrir_whatsapp", "escrever_email", "criar_compromisso", "apontar", "desenhar",
+    "excel_escrever", "excel_grafico", "resumir_planilha", "criar_planilha",
+}  # fmt: skip
 for _e in ESQUEMAS:
-    _e["strict"] = True
+    if _e["name"] in ESTRITAS:
+        _e["strict"] = True
+NOMES = {e["name"] for e in ESQUEMAS}
 
 
-class Ferramentas:
+class Ferramentas(Mesa):
     def __init__(
         self,
         mao: Mao,
         autorizar: Callable[[str, list[tuple[str, str]]], bool],
         escolher_arquivo: Callable[[], str] = lambda: "",
         avisar: Callable[[str], None] = lambda _: None,
+        parou: Callable[[], bool] = lambda: False,
     ):
-        self.mao, self.autorizar = mao, autorizar
-        self.escolher_arquivo, self.avisar = escolher_arquivo, avisar
+        self.mao, self.perguntar_a_pessoa = mao, autorizar
+        self.escolher_arquivo, self.avisar, self.parou = escolher_arquivo, avisar, parou
         self.apelidos: dict[str, str] = {}  # j1 -> id do sistema
         self.telas: dict[str, Tela] = {}
         self.planilhas: dict[str, Planilha] = {}
+        self.excel = Excel
+        self.iniciar_mesa()
 
     def usar(self, nome: str, dados: dict) -> tuple[str, bool]:
-        """Devolve (resposta em JSON, deu erro?)."""
+        """Devolve (resposta em JSON, deu erro?). Uma imagem, se houver, fica em `self.imagem`."""
+        self.imagem = ""
         try:
-            if nome not in {e["name"] for e in ESQUEMAS}:
+            if nome not in NOMES:
                 raise NaoDeu(f"não existe a ferramenta {nome}")
             saida = getattr(self, f"_{nome}")(**dados)
             return json.dumps(saida, ensure_ascii=False), False
-        except (NaoDeu, ErroMao, TelaMudou, PerfilInvalido, PlanilhaInvalida, ValorInvalido) as erro:
+        except (
+            NaoDeu,
+            ErroMao,
+            TelaMudou,
+            PerfilInvalido,
+            PlanilhaInvalida,
+            ValorInvalido,
+            PessoaNoComando,
+            ExcelIndisponivel,
+        ) as erro:
             return json.dumps({"erro": str(erro)}, ensure_ascii=False), True
-        except (TypeError, KeyError) as erro:
-            return json.dumps({"erro": f"pedido malformado: {erro}"}, ensure_ascii=False), True
+        except (TypeError, KeyError, ValueError, OSError) as erro:
+            return json.dumps({"erro": f"não deu certo: {erro}"}, ensure_ascii=False), True
+        except Exception as erro:  # um tropeço numa ferramenta não derruba o pedido inteiro
+            logging.getLogger("peek").exception("ferramenta %s", nome)
+            return json.dumps({"erro": f"não deu certo: {type(erro).__name__}"}, ensure_ascii=False), True
 
     # --- apoio ---
 
@@ -197,41 +234,55 @@ class Ferramentas:
         return Perfil(nome="", janela=titulo or "?")
 
     def _ler(self, id_: str) -> Tela:
-        titulo = next((j["title"] for j in self.mao.janelas() if j["id"] == id_), None)
-        if titulo is None:
-            raise NaoDeu("essa janela foi fechada")
-        perfil = self._perfil_da(titulo)
+        j = self._janela(id_)
+        perfil = self._perfil_da(j["title"])
         tela = ler_janela(self.mao, id_, perfil if perfil.nome else None)
         self.telas[self._apelido(id_)] = tela
         return tela
 
-    def _descrever(self, tela: Tela) -> dict:
+    def _descrever(self, tela: Tela, procurar: str = "") -> dict:
+        filtro = normalizar(procurar)
         campos = []
-        for c in tela.campos:
+        for c in tela.campos[:150]:
             ficha = {"id": c.id, "nome": c.rotulo or "(sem nome)", "tipo": c.tipo, "valor": c.valor[:200]}
             if c.opcoes:
                 ficha["opcoes"] = list(c.opcoes[:60])
             if c.travado:
                 ficha["travado"] = True
             campos.append(ficha)
-        return {
+        serve = lambda t: not filtro or filtro in normalizar(t)  # noqa: E731
+        botoes = [b.rotulo[:80] for b in tela.botoes if not b.travado and serve(b.rotulo)]
+        textos = [" ".join(t.split())[:300] for t in tela.textos if serve(t)]
+        saida = {
             "janela": self._apelido(tela.janela),
             "conteudo_da_tela": {
                 "titulo": tela.titulo,
-                "campos": campos[:150],
-                "botoes": [b.rotulo for b in tela.botoes if not b.travado][:80],
-                "textos": [t[:200] for t in dict.fromkeys(tela.textos)][:80],
+                "campos": campos,
+                "botoes": _caber(botoes, MAX_TEXTO // 3),
+                # Em conversa e e-mail, o que interessa costuma ser o fim da tela.
+                "textos": _caber(textos, MAX_TEXTO),
             },
-            "leitura_completa": tela.completa,
         }
+        if tela.pagina:
+            # Só o site e a página. O resto do endereço pode carregar um código de acesso.
+            saida["conteudo_da_tela"]["endereco"] = tela.endereco.split("?")[0].split("#")[0][:120]
+            saida["conteudo_da_tela"]["abas"] = [a.rotulo[:60] for a in tela.abas[:20]]
+        if tela.foco and not tela.foco_secreto:
+            saida["cursor_em"] = tela.foco[1] or tela.foco[0]
+        if tela.celulas:
+            celulas = [c[:60] for c in tela.celulas if serve(c)]
+            saida["conteudo_da_tela"]["celulas_de_tabela"] = _caber(celulas, 3000)
+        if not tela.completa:
+            saida["aviso"] = "a tela é grande e pode faltar algo. Use procurar para filtrar"
+        return saida
 
-    # --- ferramentas ---
+    # --- janelas e formulários ---
 
     def _listar_janelas(self) -> dict:
         janelas = [
             {
                 "id": self._apelido(j["id"]),
-                "titulo": j["title"],
+                "titulo": j["title"][:90],
                 "programa": j.get("app_name", ""),
                 "em_uso": bool(j.get("is_focused")),
                 "minimizada": bool(j.get("minimized")),
@@ -239,12 +290,13 @@ class Ferramentas:
             for j in self.mao.janelas()
             if j.get("title") and not j["title"].startswith("Peek")
         ]
-        return {"janelas": janelas, "perfis": self._perfis()}
+        return {"janelas": janelas[:25], "perfis": self._perfis()}
 
     def _abrir_programa(self, nome: str) -> dict:
+        limpo = normalizar(nome)
         perfis = {normalizar(p): p for p in self._perfis()}
-        if normalizar(nome) in perfis:
-            perfil = carregar(perfis[normalizar(nome)])
+        if limpo in perfis:
+            perfil = carregar(perfis[limpo])
             if not confiado(perfil):
                 passos = [("abrir", " ".join((perfil.programa, *perfil.argumentos)))]
                 passos += [next(iter(p.items())) for p in (*perfil.passos, *perfil.antes_de_cada)]
@@ -252,21 +304,49 @@ class Ferramentas:
                     raise NaoDeu("a pessoa não autorizou o perfil")
                 confiar(perfil)
             return self._descrever(self._ler(abrir(self.mao, perfil, self._perguntar)))
-        programa = PROGRAMAS.get(normalizar(nome))
+        if limpo in receitas.SITES:
+            aberta = next((j for j in self.mao.janelas() if limpo in normalizar(j.get("title", ""))), None)
+            if aberta:
+                self.mao.trazer_para_frente(aberta["id"])
+                return {"aberto": True, "janela": self._apelido(aberta["id"]), "titulo": aberta["title"]}
+            return self._no_navegador(receitas.SITES[limpo])
+        programa = PROGRAMAS.get(limpo)
         if not programa:
             if not self.autorizar(f"Abrir o programa “{nome}”?", []):
                 raise NaoDeu("a pessoa não autorizou abrir esse programa")
             programa = nome
-        janela = self.mao.abrir(programa, [], 30).get("window")
+        try:
+            janela = self.mao.abrir(programa, [], 30).get("window")
+        except ErroMao as erro:
+            if programa == "chrome" and erro.codigo == "APP_NOT_FOUND":
+                janela = self.mao.abrir("msedge", [], 30).get("window")  # sem Chrome, serve o Edge
+            else:
+                raise
         if not janela:
-            return {"aberto": True, "aviso": "a janela ainda não apareceu. Use listar_janelas"}
+            return {"aberto": True, "aviso": "a janela ainda não apareceu. Use esperar"}
         return {"aberto": True, "janela": self._apelido(janela["id"]), "titulo": janela.get("title", "")}
 
-    def _ler_tela(self, janela: str) -> dict:
-        return self._descrever(self._ler(self._real(janela)))
+    def _ler_tela(self, janela: str, procurar: str = "") -> dict:
+        j = self._janela(self._real(janela))
+        if j.get("minimized"):
+            raise NaoDeu("a janela está minimizada. Use organizar_janela com restaurar")
+        saida = self._descrever(self._ler(j["id"]), procurar)
+        self.vez.terminei()  # a IA está vendo a tela de agora
+        tela = self.telas[janela]
+        self._anotar_leitura(self._lugar(j, tela), (*tela.textos, *tela.celulas, *(c.valor for c in tela.campos)))
+        if ajuda := receitas.dica(j["title"], self._programa(j)):
+            saida["dica"] = ajuda
+        return saida
+
+    def _utilizavel(self, tela: Tela) -> Tela:
+        if tela.escondida:
+            raise NaoDeu("a janela está minimizada ou fora da tela")
+        if not tela.campos:
+            raise NaoDeu("não achei campos nessa janela. Tente olhar, clicar_em e digitar")
+        return tela
 
     def _preencher(self, janela: str, campos: list) -> dict:
-        tela = pronta(self._tela_atual(janela))
+        tela = self._utilizavel(self._tela_atual(janela))
         perfil = self._perfil_da(tela.titulo)
         por_id = {c.id: c for c in tela.campos if not c.travado}
         itens, recusados = [], []
@@ -282,17 +362,76 @@ class Ferramentas:
         if recusados:
             raise NaoDeu("não escrevi nada. " + "; ".join(recusados))
         self.avisar("Preenchendo " + ", ".join(i.campo.rotulo or i.campo.id for i in itens))
-        depois, resultados = preencher(self.mao, tela, itens, perfil)
+        if itens and itens[0].campo.caixa:
+            c = itens[0].campo.caixa
+            self.quadro.pulso(c.x + c.largura / 2, c.meio)
+        self._conferir_destino(self._janela(tela.janela), tela, "\n".join(i.valor for i in itens))
+        if tela.pagina:
+            # Site só percebe a mudança quando alguém digita. Escrever direto mostraria o texto sem valer.
+            erros = self._na_mao(tela, [i for i in itens if not iguais(i.valor, i.campo.valor, i.tipo)])
+            depois = self._ler(tela.janela)
+            resultados = conferir(tela, depois, itens, erros)
+        else:
+            depois, resultados = preencher(self.mao, tela, itens, perfil)
         self.telas[janela] = depois
         return {
-            "campos": [
-                {"nome": r.rotulo, "conferido": r.ok, "ficou": r.lido, "motivo": r.motivo} for r in resultados
-            ],
+            "campos": [{"nome": r.rotulo, "conferido": r.ok, "ficou": r.lido, "motivo": r.motivo} for r in resultados],
             "salvo": False,
         }
 
+    def _na_mao(self, tela: Tela, itens: list[Item]) -> dict[str, str]:
+        """Um campo por vez, pelo foco e pelo teclado. Devolve o motivo dos que não deram certo."""
+        erros: dict[str, str] = {}
+        if not itens:
+            return erros
+        j = self._preparar(self._janela(tela.janela))
+        for item in itens:
+            if self.parou():
+                erros[item.campo.id] = "a pessoa mandou parar"
+                continue
+            campo = item.campo
+            for ultima in (False, True):
+                try:
+                    self._na_mao_um(j, campo, item)
+                    break
+                except ErroMao as erro:
+                    # A página pode ter se redesenhado. Entrar num campo não muda nada, então dá para repetir.
+                    campo = None if ultima else self._mesmo_campo(self._ler(tela.janela), item.campo)
+                    if not campo:
+                        erros[item.campo.id] = str(erro)
+                        break
+            self.vez.terminei()
+        return erros
+
+    def _na_mao_um(self, j: dict, campo: Campo, item: Item) -> None:
+        if campo.tipo in ("marcar", "opcao"):
+            if campo.valor != item.valor:
+                self.mao.clicar(campo.ref)
+            return
+        if campo.tipo == "lista":
+            try:
+                self.mao.escolher(campo.ref, item.valor)
+                return
+            except ErroMao:
+                # Com o foco na lista fechada, digitar o nome já escolhe. Sem Enter, que enviaria a página.
+                self.mao.focar(campo.ref)
+                digitar(item.valor, j["pid"])
+                time.sleep(0.2)
+                return
+        self.mao.focar(campo.ref)
+        self.mao.teclas("ctrl+a", j["id"], trazer=False)
+        if item.valor:
+            digitar(item.valor, j["pid"])
+        else:
+            self.mao.teclas("delete", j["id"], trazer=False)
+
+    @staticmethod
+    def _mesmo_campo(tela: Tela, campo: Campo) -> Campo | None:
+        achados = [c for c in tela.campos if c.tipo == campo.tipo and normalizar(c.rotulo) == normalizar(campo.rotulo)]
+        return achados[0] if campo.rotulo and len(achados) == 1 else None
+
     def _tela_atual(self, janela: str) -> Tela:
-        """Relê antes de agir: o campo c3 de agora tem de ser o mesmo c3 que o Claude viu."""
+        """Relê antes de agir: o campo c3 de agora tem de ser o mesmo c3 que a IA viu."""
         real = self._real(janela)
         vista = self.telas.get(janela)
         if not vista:
@@ -303,57 +442,140 @@ class Ferramentas:
         return atual
 
     def _clicar(self, janela: str, botao: str) -> dict:
-        tela = self._ler(self._real(janela))
+        j = self._janela(self._real(janela))
+        tela = self._ler(j["id"])
         alvo = tela.botao(botao)
         if not alvo or alvo.travado:
-            raise NaoDeu(f"não há um único botão ativo chamado “{botao}”")
-        if normalizar(alvo.rotulo) not in LIVRES:
-            # O que aparece no cartão vem da tela agora, não do que o Claude contou.
-            detalhes = [(c.rotulo or c.id, c.valor) for c in tela.campos if c.valor and c.valor != "não"]
-            if not self.autorizar(f"Clicar em “{alvo.rotulo}” em {tela.titulo}?", detalhes[:14]):
+            iguais = sum(normalizar(b.rotulo) == normalizar(botao) for b in tela.botoes)
+            motivo = f"há {iguais} iguais. Use olhar e clicar_em" if iguais > 1 else "leia a tela de novo"
+            raise NaoDeu(f"não há um único botão ativo chamado “{botao}”: {motivo}")
+        if self._grava(alvo.rotulo):
+            # O que aparece no cartão vem da tela agora, não do que a IA contou.
+            if not self.autorizar(f"Clicar em “{alvo.rotulo}” em {tela.titulo}?", self._resumo(j["id"], tela)):
                 raise NaoDeu("a pessoa não autorizou. Não tente de novo sem ela pedir")
-            if self._ler(self._real(janela)).campos != tela.campos:
-                tela_nova = self.telas[janela]
-                if [(c.rotulo, c.valor) for c in tela_nova.campos] != [
-                    (c.rotulo, c.valor) for c in tela.campos
-                ]:
-                    raise NaoDeu("os campos mudaram depois da autorização. Nada foi clicado")
-            alvo = self.telas[janela].botao(botao)
+            nova = self._ler(j["id"])
+            if [(c.rotulo, c.valor) for c in nova.campos] != [(c.rotulo, c.valor) for c in tela.campos]:
+                raise NaoDeu("os campos mudaram depois da autorização. Nada foi clicado")
+            alvo = nova.botao(botao)
             if not alvo:
                 raise NaoDeu("o botão sumiu antes do clique")
-        antes = set(tela.textos)
-        ids = {j["id"] for j in self.mao.janelas()}
-        self.mao.clicar(alvo.ref)
-        return self._depois(janela, antes, ids)
+        elif normalizar(alvo.rotulo) not in LIVRES:
+            self._licenca(j)
+        if alvo.caixa:
+            self.quadro.pulso(alvo.caixa.x + alvo.caixa.largura / 2, alvo.caixa.meio)
+        if self.devagar:
+            time.sleep(0.6)
+        ids = {k["id"] for k in self.mao.janelas()}
+        aviso = {}
+        centro = self._centro(j, alvo)
+        # Em programa instalado no Windows vai o mouse de verdade: um botão que abre “Tem certeza?” trava o clique
+        # por acessibilidade até a pergunta fechar, e a tela inteira demora a responder.
+        clicou = False
+        if NO_WINDOWS and centro and not tela.pagina:
+            with contextlib.suppress(Coberto):  # se algo tapa o botão, vai por acessibilidade
+                self._clique_no_botao(j, *centro)
+                clicou = True
+        if not clicou:
+            try:
+                self.mao.clicar(alvo.ref)
+            except ErroMao as erro:
+                if erro.codigo == "TIMEOUT":
+                    aviso = {"aviso": "o programa demorou a responder ao clique. Olhe a tela antes de repetir"}
+                elif erro.pode_repetir and centro:
+                    self._clique_no_botao(j, *centro)  # nada tinha sido enviado, então pode repetir
+                else:
+                    raise
+        self.vez.terminei()
+        return {**self._depois(janela, set(tela.textos), ids, tela), **aviso}
+
+    @staticmethod
+    def _centro(j: dict, alvo: Botao) -> tuple[float, float] | None:
+        """O meio do botão, se ele estiver mesmo dentro da janela."""
+        c, b = alvo.caixa, j.get("bounds")
+        if not c or not b:
+            return None
+        x, y = c.x + c.largura / 2, c.meio
+        dentro = b["x"] < x < b["x"] + b["width"] and b["y"] < y < b["y"] + b["height"]
+        return (x, y) if dentro else None
+
+    def _clique_no_botao(self, j: dict, x: float, y: float) -> None:
+        self.vez.esperar()
+        self.mao.trazer_para_frente(j["id"])
+        time.sleep(0.05)
+        self._clique(x, y)
 
     def _apertar_teclas(self, janela: str, teclas: str) -> dict:
-        real = self._real(janela)
-        tela = self._ler(real)
+        j = self._janela(self._real(janela))
+        tela = self._ler(j["id"])
         teclas = teclas.lower().replace(" ", "")
-        if teclas not in TECLAS_LIVRES and not self.autorizar(f"Apertar {teclas} em {tela.titulo}?", []):
-            raise NaoDeu("a pessoa não autorizou essas teclas")
-        ids = {j["id"] for j in self.mao.janelas()}
-        self.mao.teclas(teclas, real)
-        return self._depois(janela, set(tela.textos), ids)
+        if teclas not in TECLAS_LIVRES:
+            if teclas in TECLAS_COM_LICENCA:
+                self._licenca(j)
+            elif not self.autorizar(f"Apertar {teclas} em {tela.titulo}?", self._resumo(j["id"], tela)):
+                raise NaoDeu("a pessoa não autorizou essas teclas")
+        self.vez.esperar()
+        ids = {k["id"] for k in self.mao.janelas()}
+        self.mao.teclas(teclas, j["id"])
+        self.vez.terminei()
+        return self._depois(janela, set(tela.textos), ids, tela)
 
-    def _depois(self, janela: str, antes: set[str], ids: set[str]) -> dict:
-        """O que mudou na tela, para o Claude não precisar pedir outra leitura."""
+    def _depois(self, janela: str, antes: set[str], ids: set[str], tela_antes: Tela | None = None) -> dict:
+        """O que mudou na tela, para a IA não precisar pedir outra leitura."""
         time.sleep(0.4)
         abertas = self.mao.janelas()
         novas = [
             {"id": self._apelido(j["id"]), "titulo": j.get("title", "")}
             for j in abertas
-            if j["id"] not in ids
+            if j["id"] not in ids and j.get("title") and not j["title"].startswith("Peek")
         ]
         if self._real(janela) not in {j["id"] for j in abertas}:
             return {"feito": True, "janela_fechou": True, "janelas_novas": novas}
         tela = self._ler(self._real(janela))
-        return {
+        saida = {
             "feito": True,
-            "textos_novos": [t for t in tela.textos if t not in antes][:20],
+            "conteudo_da_tela": {"textos_novos": _caber([t[:300] for t in tela.textos if t not in antes], 3000)},
             "janelas_novas": novas,
-            "tela": self._descrever(tela),
         }
+        if tela_antes and _forma(tela) == _forma(tela_antes):
+            valores = {c.id: c.valor for c in tela_antes.campos}
+            saida["conteudo_da_tela"]["campos_alterados"] = [
+                {"id": c.id, "nome": c.rotulo, "valor": c.valor[:200]}
+                for c in tela.campos
+                if c.valor != valores.get(c.id)
+            ]
+        else:
+            saida["tela"] = self._descrever(tela)
+        return saida
+
+    def _perguntar(self, texto: str) -> str:
+        return "s" if self.autorizar(texto.replace("[s/N]", "").replace("[s/n, Enter pula]", "").strip(), []) else ""
+
+    # --- Excel aberto ---
+
+    def _excel_ler(self, intervalo: str) -> dict:
+        lido = self.excel().ler(intervalo)
+        self._anotar_leitura(f"Excel, {lido['pasta_de_trabalho']}", (v for linha in lido["valores"] for v in linha))
+        return {"conteudo_da_tela": lido}
+
+    def _excel_escrever(self, celula: str, linhas: list) -> dict:
+        if not linhas or not any(linhas):
+            raise NaoDeu("não há nada para escrever")
+        planilha = self.excel()
+        ocupadas = planilha.ocupadas(celula, len(linhas), max(len(x) for x in linhas))
+        if ocupadas and not self.autorizar(
+            f"Trocar {ocupadas} célula(s) que já têm conteúdo?",
+            [("A partir de", celula), ("Tamanho", f"{len(linhas)} linhas"), ("Atenção", "o Excel não desfaz isso")],
+        ):
+            raise NaoDeu("a pessoa não autorizou trocar o que já estava lá")
+        return {"escrito_em": planilha.escrever(celula, linhas), "arquivo_salvo": False}
+
+    def _excel_grafico(self, intervalo: str, tipo: str, titulo: str) -> dict:
+        return {"grafico": self.excel().grafico(intervalo, tipo, titulo)}
+
+    def _excel_selecionar(self, intervalo: str) -> dict:
+        return {"selecionado": self.excel().selecionar(intervalo)}
+
+    # --- arquivos do Excel ---
 
     def _ver_planilha(self) -> dict:
         arquivo = self.escolher_arquivo()
@@ -362,9 +584,8 @@ class Ferramentas:
         planilha = ler_planilha(arquivo)
         id_ = f"p{len(self.planilhas) + 1}"
         self.planilhas[id_] = planilha
-        exemplos = [
-            {k: str(v)[:80] for k, v in linha.items() if v is not None} for linha in planilha.linhas[:3]
-        ]
+        exemplos = [{k: str(v)[:80] for k, v in linha.items() if v is not None} for linha in planilha.linhas[:3]]
+        self._anotar_leitura(f"Planilha {Path(arquivo).name}", (v for linha in exemplos for v in linha.values()))
         return {
             "planilha": id_,
             "arquivo": Path(arquivo).name,
@@ -372,14 +593,16 @@ class Ferramentas:
             "conteudo_da_tela": {"colunas": planilha.colunas, "exemplos": exemplos},
         }
 
-    def _resumir_planilha(self, planilha: str, titulo: str, agrupar_por: list, calculos: list) -> dict:
+    def _resumir_planilha(
+        self, planilha: str, titulo: str, agrupar_por: list, calculos: list, grafico: str = "nenhum"
+    ) -> dict:
         if planilha not in self.planilhas:
             raise NaoDeu("use ver_planilha antes")
         dados = self.planilhas[planilha]
         for nome in agrupar_por:
             coluna(dados, nome)
         titulos, linhas, avisos = resumir(dados, agrupar_por, calculos)
-        saida = self._entregar(criar(titulo, titulos, linhas, total=len(linhas) > 1))
+        saida = self._entregar(criar(titulo, titulos, linhas, total=len(linhas) > 1, grafico=grafico))
         return {
             **saida,
             "linhas_lidas": len(dados.linhas),
@@ -388,19 +611,12 @@ class Ferramentas:
             "avisos": avisos,
         }
 
-    def _criar_planilha(self, titulo: str, colunas: list, linhas: list) -> dict:
-        return self._entregar(criar(titulo, colunas, linhas, converter=True))
+    def _criar_planilha(self, titulo: str, colunas: list, linhas: list, grafico: str = "nenhum") -> dict:
+        return self._entregar(criar(titulo, colunas, linhas, converter=True, grafico=grafico))
 
     def _entregar(self, arquivo: Path) -> dict:
         self.avisar(f"Salvei {arquivo.name} em {arquivo.parent.name}")
         return {"arquivo": str(arquivo), "aberto_no_excel": abrir_arquivo(arquivo)}
-
-    def _perguntar(self, texto: str) -> str:
-        return (
-            "s"
-            if self.autorizar(texto.replace("[s/N]", "").replace("[s/n, Enter pula]", "").strip(), [])
-            else ""
-        )
 
     def _lancar_planilha(self, perfil: str) -> dict:
         dados = carregar(perfil)
@@ -427,3 +643,27 @@ class Ferramentas:
             "parou": resumo.parou,
             "relatorio": str(relatorio),
         }
+
+
+def _forma(tela: Tela) -> tuple:
+    return tela.titulo, tela.assinatura, tuple(b.rotulo for b in tela.botoes)
+
+
+def _caber(itens: list[str], limite: int) -> list[str]:
+    """Sem repetição e dentro do limite. Quando não cabe, guarda o começo e, principalmente, o fim."""
+    unicos = list(dict.fromkeys(i for i in itens if i))
+    if sum(map(len, unicos)) <= limite:
+        return unicos
+    fim, usado = [], 0
+    for item in reversed(unicos):
+        if usado + len(item) > limite * 2 // 3:
+            break
+        fim.append(item)
+        usado += len(item)
+    comeco = []
+    for item in unicos[: len(unicos) - len(fim)]:
+        if usado + len(item) > limite:
+            break
+        comeco.append(item)
+        usado += len(item)
+    return [*comeco, "[…]", *reversed(fim)]

@@ -6,7 +6,7 @@ import contextlib
 import json
 import os
 import sys
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 from ..perfil import pasta_de_dados
@@ -25,6 +25,12 @@ class Config:
     voz: int = 0
     x: int | None = None  # vazio: canto de baixo, à direita
     y: int | None = None
+    apresentado: bool = False
+    ver_tela: bool = False  # mandar imagem da tela para a IA
+    devagar: bool = False  # espera um pouco antes de cada clique, para acompanhar
+    instrucoes: str = ""
+    notas: list = field(default_factory=list)
+    liberados: list = field(default_factory=list)  # programas com “sempre” no mouse e no teclado
 
     @classmethod
     def ler(cls) -> Config:
@@ -34,8 +40,13 @@ class Config:
         except (OSError, json.JSONDecodeError, TypeError):
             return cls()
 
+    def pessoal(self) -> str:
+        """O que vai junto no começo de cada conversa."""
+        partes = [self.instrucoes.strip(), *(f"- {n}" for n in self.notas)]
+        return "\n".join(p for p in partes if p)
+
     def salvar(self) -> None:
-        texto = json.dumps(asdict(self), indent=2)
+        texto = json.dumps(asdict(self), indent=2, ensure_ascii=False)
         (pasta_de_dados() / "assistente.json").write_text(texto, encoding="utf-8")
 
 
@@ -76,3 +87,35 @@ def ligar_ao_claude(arquivo: Path | None = None) -> Path:
     dados.setdefault("mcpServers", {})["peek"] = comando
     arquivo.write_text(json.dumps(dados, ensure_ascii=False, indent=2), encoding="utf-8")
     return arquivo
+
+
+def desligar_do_claude(arquivo: Path | None = None) -> bool:
+    """Tira só o Peek da configuração do Claude Desktop. Usado na desinstalação."""
+    base = Path(os.environ.get("APPDATA") or Path.home() / ".config") / "Claude"
+    arquivo = arquivo or base / "claude_desktop_config.json"
+    try:
+        dados = json.loads(arquivo.read_text(encoding="utf-8-sig"))
+        del dados["mcpServers"]["peek"]
+    except (OSError, json.JSONDecodeError, KeyError, TypeError):
+        return False
+    arquivo.write_text(json.dumps(dados, ensure_ascii=False, indent=2), encoding="utf-8")
+    return True
+
+
+def abrir_com_o_windows(ligar: bool | None = None) -> bool:
+    """Lê ou troca o início automático. Só existe no programa instalado."""
+    if sys.platform != "win32" or not getattr(sys, "frozen", False):
+        return False
+    import winreg
+
+    caminho = r"Software\Microsoft\Windows\CurrentVersion\Run"
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, caminho) as chave:
+        if ligar is True:
+            winreg.SetValueEx(chave, "Peek", 0, winreg.REG_SZ, f'"{sys.executable}"')
+        elif ligar is False:
+            with contextlib.suppress(FileNotFoundError):
+                winreg.DeleteValue(chave, "Peek")
+        try:
+            return bool(winreg.QueryValueEx(chave, "Peek")[0])
+        except FileNotFoundError:
+            return False

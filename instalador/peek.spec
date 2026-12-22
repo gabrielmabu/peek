@@ -18,6 +18,6 @@ ocultos += collect_submodules("keyring.backends") + collect_submodules("peek")
 a = Analysis(["iniciar.py"], pathex=["../src"], binaries=binarios, datas=dados, hiddenimports=ocultos)
 # Com janela preta: o aplicativo do Claude conversa com este pela entrada e saída padrão.
 pyz = PYZ(a.pure)
-conector = EXE(pyz, a.scripts, exclude_binaries=True, name="peek-terminal", console=True)
-exe = EXE(pyz, a.scripts, exclude_binaries=True, name="Peek", console=False, icon=os.environ.get("ICONE") or None)
+conector = EXE(pyz, a.scripts, exclude_binaries=True, name="peek-terminal", console=True, icon="peek.ico")
+exe = EXE(pyz, a.scripts, exclude_binaries=True, name="Peek", console=False, icon="peek.ico")
 COLLECT(exe, conector, a.binaries, a.datas, name="Peek")

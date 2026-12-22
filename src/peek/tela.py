@@ -6,6 +6,7 @@ texto, vazio", "Produto, lista, 3 opções". É só isso que a IA recebe.
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from dataclasses import dataclass, field, replace
 
@@ -70,6 +71,8 @@ class Botao:
     rotulo: str
     ref: str
     travado: bool = False
+    caixa: Caixa | None = None
+    papel: str = "button"
 
 
 @dataclass(frozen=True)
@@ -82,6 +85,14 @@ class Tela:
     textos: tuple[str, ...] = ()
     secretos: int = 0
     escondida: bool = False
+    foco: tuple[str, str] | None = None  # (papel, nome) do controle que recebe o teclado
+    foco_secreto: bool = False
+    rolaveis: tuple[str, ...] = ()  # áreas que rolam, da maior para a menor
+    celulas: tuple[str, ...] = ()  # conteúdo das tabelas, só para leitura
+    pagina: bool = False  # é um site: os campos são da página, não do navegador
+    endereco: str = ""
+    abas: tuple[Botao, ...] = ()
+    foco_na_barra: bool = False
 
     @property
     def assinatura(self) -> str:
@@ -95,6 +106,7 @@ class Tela:
     def botao(self, nome: str) -> Botao | None:
         """O botão com esse nome, só se houver exatamente um."""
         achados = [b for b in self.botoes if normalizar(b.rotulo) == normalizar(nome)]
+        achados = achados or [b for b in self.abas if normalizar(b.rotulo) == normalizar(nome)]
         return achados[0] if len(achados) == 1 else None
 
 
@@ -124,6 +136,67 @@ def _descendentes(no: dict):
         yield from _descendentes(filho)
 
 
+def _e_pagina(no: dict) -> bool:
+    if no.get("role") == "webarea":
+        return True
+    return no.get("role") == "document" and (no.get("native_id") or {}).get("value") == "RootWebArea"
+
+
+# Nome da barra de endereço no Chrome, Edge e Firefox, em português e inglês.
+BARRA = ("barra de endereco", "address and search bar", "address bar", "digite um endereco", "enter address")
+MEMORIA = re.compile(r" [-–] (Memory usage|Uso (da|de) mem[óo]ria) [-–] .*$")
+
+
+@dataclass
+class _Moldura:
+    """O que o navegador põe em volta da página."""
+
+    paginas: list[dict] = field(default_factory=list)
+    abas: list[Botao] = field(default_factory=list)
+    endereco: str = ""
+    foco: tuple[str, str] | None = None
+
+
+def _separar_pagina(arvore: dict) -> _Moldura:
+    m = _Moldura()
+
+    def visitar(no: dict) -> None:
+        papel, nome, estados = no.get("role", ""), no.get("name") or "", no.get("states") or []
+        if _e_pagina(no) or no.get("subrole") in ("alertdialog", "dialog") or papel == "dialog":
+            m.paginas.append(no)  # um aviso do navegador, como “Tem certeza?”, também interessa
+            return
+        if papel == "tab" and nome and no.get("ref_id"):
+            m.abas.append(Botao(MEMORIA.sub("", limpar_rotulo(nome)), no["ref_id"], False, _caixa(no), "tab"))
+            return
+        if papel in ("textfield", "combobox"):
+            if any(b in normalizar(nome) for b in BARRA):
+                m.endereco = no.get("value") or ""
+                if "focused" in estados:
+                    m.foco = (papel, nome)
+            return
+        for filho in no.get("children") or []:
+            visitar(filho)
+
+    visitar(arvore)
+    if not any(_e_pagina(p) for p in m.paginas):
+        return _Moldura()
+    return m
+
+
+TITULO = {"system", "minimize", "maximize", "restore", "close"}
+TITULO |= {"sistema", "minimizar", "maximizar", "restaurar", "fechar"}
+
+
+def _da_barra_de_titulo(no: dict, nome: str, topo: float) -> bool:
+    """Os botões da moldura da janela. Um “Fechar” no meio da tela continua valendo."""
+    caixa = _caixa(no)
+    return normalizar(nome) in TITULO and caixa is not None and caixa.base - topo < 48
+
+
+def _escolhida(no: dict) -> bool:
+    return no.get("role") in ITENS_DE_LISTA and "selected" in (no.get("states") or [])
+
+
 def limpar_rotulo(nome: str) -> str:
     """'&Cliente: *' vira 'Cliente'. O & é a tecla de atalho dos programas antigos."""
     return " ".join((nome or "").replace("&&", "\0").replace("&", "").replace("\0", "&").split()).strip(" :*")
@@ -139,14 +212,25 @@ def ler(dados: dict, rotulos: list[str] | None = None) -> Tela:
     textos: list[tuple[str, Caixa | None]] = []
     secretos = 0
     vistos = fora = 0
+    foco: tuple[str, str] | None = None
+    foco_secreto = False
+    rolaveis: list[tuple[float, str]] = []
+    celulas: list[str] = []
 
     def visitar(no: dict, grupo: str) -> None:
-        nonlocal secretos, vistos, fora
+        nonlocal secretos, vistos, fora, foco, foco_secreto
         papel = no.get("role", "")
         estados = set(no.get("states") or [])
         nome, valor = no.get("name") or "", no.get("value") or ""
         if "hidden" in estados:
             return
+        if "focused" in estados:
+            foco = (papel, limpar_rotulo(nome))
+            foco_secreto = "secure" in estados or any(contem(s, nome) for s in SECRETOS)
+        if papel == "scrollarea" and no.get("ref_id") and (area := _caixa(no)):
+            rolaveis.append((area.largura * area.altura, no["ref_id"]))
+        if papel == "cell" and (valor or nome):
+            celulas.append(valor or nome)
         tipo = TIPOS.get(papel)
         if tipo:
             vistos += 1
@@ -156,16 +240,15 @@ def ler(dados: dict, rotulos: list[str] | None = None) -> Tela:
             if tipo == "lista":
                 opcoes = tuple(
                     dict.fromkeys(
-                        d["name"]
-                        for d in _descendentes(no)
-                        if d.get("role") in ITENS_DE_LISTA and d.get("name")
+                        d["name"] for d in _descendentes(no) if d.get("role") in ITENS_DE_LISTA and d.get("name")
                     )
                 )
+                if not valor.strip(" \ufffc"):  # o navegador no Linux não diz o valor, só marca a opção
+                    marcadas = [d["name"] for d in _descendentes(no) if d.get("name") and _escolhida(d)]
+                    valor = marcadas[0] if len(marcadas) == 1 else ""
             elif papel == "incrementor":
                 # O campo numérico com setinhas costuma guardar a caixa de texto dentro dele.
-                dentro = next(
-                    (d for d in _descendentes(no) if d.get("role") == "textfield" and d.get("ref_id")), None
-                )
+                dentro = next((d for d in _descendentes(no) if d.get("role") == "textfield" and d.get("ref_id")), None)
                 if dentro:
                     ref, valor = dentro["ref_id"], dentro.get("value") or valor
             if "secure" in estados or any(contem(s, nome) for s in SECRETOS):
@@ -174,19 +257,24 @@ def ler(dados: dict, rotulos: list[str] | None = None) -> Tela:
             if ref:
                 # Sem nome próprio, a lista mostra o item escolhido no lugar do nome.
                 proprio = "" if tipo == "lista" and nome and nome == valor else nome
-                brutos.append(
-                    _Bruto(no, tipo, limpar_rotulo(proprio), valor, ref, opcoes, _caixa(no), grupo, estados)
-                )
+                brutos.append(_Bruto(no, tipo, limpar_rotulo(proprio), valor, ref, opcoes, _caixa(no), grupo, estados))
+            return
+        if papel == "button" and _da_barra_de_titulo(no, nome, topo):
             return
         if papel in ("button", "menubutton", "menuitem", "tab", "link") and no.get("ref_id") and nome:
-            botoes.append(Botao(limpar_rotulo(nome), no["ref_id"], "disabled" in estados))
+            botoes.append(Botao(limpar_rotulo(nome), no["ref_id"], "disabled" in estados, _caixa(no), papel))
         elif papel in ("statictext", "heading", "text", "label") and (nome or valor):
             textos.append((nome or valor, _caixa(no)))
         dentro_de = limpar_rotulo(nome) if papel == "group" and nome else grupo
         for filho in no.get("children") or []:
             visitar(filho, dentro_de)
 
-    visitar(dados.get("tree") or {}, "")
+    arvore = dados.get("tree") or {}
+    topo = (arvore.get("bounds") or {}).get("y", 0)
+    moldura = _separar_pagina(arvore)
+    for raiz in moldura.paginas or [arvore]:
+        visitar(raiz, "")
+    foco = moldura.foco or foco
 
     brutos = _ordem_de_leitura(brutos)
     vizinhos = _rotulos_vizinhos(brutos, textos)
@@ -220,8 +308,7 @@ def ler(dados: dict, rotulos: list[str] | None = None) -> Tela:
         if len(rotulos) != len(campos):
             raise TelaMudou(f"o mapa salvo tem {len(rotulos)} campos e a tela tem {len(campos)}")
         campos = [
-            replace(c, rotulo=nome, origem="mapa") if nome else c
-            for c, nome in zip(campos, rotulos, strict=True)
+            replace(c, rotulo=nome, origem="mapa") if nome else c for c, nome in zip(campos, rotulos, strict=True)
         ]
 
     janela = dados.get("window") or {}
@@ -233,7 +320,16 @@ def ler(dados: dict, rotulos: list[str] | None = None) -> Tela:
         botoes=tuple(botoes),
         textos=tuple(t for t, _ in textos),
         secretos=secretos,
-        escondida=vistos > 0 and fora == vistos,
+        # Num site, campo fora da vista é só questão de rolar.
+        escondida=vistos > 0 and fora == vistos and not moldura.paginas,
+        foco=foco,
+        foco_secreto=foco_secreto,
+        rolaveis=tuple(r for _, r in sorted(rolaveis, reverse=True)),
+        celulas=tuple(celulas),
+        pagina=bool(moldura.paginas),
+        endereco=moldura.endereco,
+        abas=tuple(moldura.abas),
+        foco_na_barra=bool(moldura.foco),
     )
 
 

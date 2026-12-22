@@ -12,7 +12,7 @@ import numpy as np
 
 from ..texto import normalizar
 from . import modelos
-from .atencao import PARAR
+from .atencao import PARAR, tirar_nome
 
 TAXA = 16000
 QUADRO = 160  # 10 ms
@@ -75,17 +75,21 @@ class Transcritor:
 
 
 class Ouvido:
-    """Recebe áudio em quadros de 10 ms e chama `parcial` durante a fala e `final` no fim dela."""
+    """Recebe áudio em quadros de 10 ms e chama `parcial` durante a fala e `final` no fim dela.
+
+    `final` recebe o texto e se o nome só foi percebido na segunda escuta.
+    """
 
     def __init__(
         self,
         transcritor,
         parcial: Callable[[str], None],
-        final: Callable[[str], None],
+        final: Callable[[str, bool], None],
         nivel: Callable[[float], None] = lambda _: None,
         falando: Callable[[], bool] = lambda: False,
         interromper: Callable[[], None] = lambda: None,
         eco: Eco | None = None,
+        mudo: Callable[[], None] = lambda: None,
     ):
         import sherpa_onnx
 
@@ -99,7 +103,8 @@ class Ouvido:
         self.vad = sherpa_onnx.VoiceActivityDetector(ajuste, buffer_size_in_seconds=60)
         self.transcritor, self.parcial, self.final = transcritor, parcial, final
         self.nivel, self.falando, self.interromper = nivel, falando, interromper
-        self.eco = eco
+        self.eco, self.mudo = eco, mudo
+        self.zeros = 0  # quadros seguidos de silêncio absoluto desde que ligou
         self.atraso_ms = 80
         self.fila: queue.Queue = queue.Queue(maxsize=3000)
         self.antes: deque = deque(maxlen=40)  # 0,4 s antes de a fala ser percebida
@@ -114,6 +119,7 @@ class Ouvido:
         if self.vivo:
             return
         self.vivo = True
+        self.zeros = 0
         self.fluxo = sd.InputStream(
             samplerate=TAXA, channels=1, dtype="float32", blocksize=QUADRO, callback=self._chegou
         )
@@ -141,9 +147,15 @@ class Ouvido:
     def _trabalhar(self) -> None:
         while self.vivo:
             try:
-                self.processar(self.fila.get(timeout=0.3))
+                quadro = self.fila.get(timeout=0.3)
             except queue.Empty:
                 continue
+            if self.zeros >= 0:
+                # Microfone de verdade sempre tem algum ruído. Zero puro é o Windows bloqueando.
+                self.zeros = -1 if quadro.any() else self.zeros + 1
+                if self.zeros == 500:
+                    self.mudo()
+            self.processar(quadro)
 
     def processar(self, quadro: np.ndarray) -> None:
         if self.eco and self.eco.ativo:
@@ -176,7 +188,14 @@ class Ouvido:
             self.antes.clear()
             texto = self.transcritor.transcrever(trecho)
             if texto:
-                self.final(texto)
+                self.final(texto, tirar_nome(texto) is None and self._ouviu_o_nome(trecho))
+
+    def _ouviu_o_nome(self, trecho: np.ndarray) -> bool:
+        """Segunda escuta, só do começo: numa frase longa, o nome às vezes some da transcrição."""
+        forte = np.abs(trecho) > max(0.01, float(np.abs(trecho).max()) * 0.08)
+        inicio = max(0, int(np.argmax(forte)) - TAXA // 5)
+        comeco = np.concatenate([trecho[inicio : inicio + int(TAXA * 0.8)], np.zeros(TAXA * 3 // 10, np.float32)])
+        return tirar_nome(self.transcritor.transcrever(comeco)) is not None
 
 
 class Voz:

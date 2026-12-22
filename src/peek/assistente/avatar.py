@@ -12,12 +12,11 @@ import math
 import sys
 import time
 
-from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QEasingCurve, QPoint, QPointF, QPropertyAnimation, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QCursor, QGuiApplication, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
-    QHBoxLayout,
     QLabel,
     QLineEdit,
     QPushButton,
@@ -67,9 +66,7 @@ def desenhar(p: QPainter, estado: str, t: float, nivel: float, olhar=(0.0, 0.0))
     piscando = t > 0 and (t % 3.7) < 0.13
     if estado == "pensando":
         olhar = (9, -11)
-    respiro = {"dormindo": math.sin(t * 1.3) * 0.025, "falando": nivel * 0.03}.get(
-        estado, math.sin(t * 2) * 0.012
-    )
+    respiro = {"dormindo": math.sin(t * 1.3) * 0.025, "falando": nivel * 0.03}.get(estado, math.sin(t * 2) * 0.012)
     inclina = {"pensando": 5, "ouvindo": math.sin(t * 1.5) * 3}.get(estado, 0)
 
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -115,9 +112,7 @@ def desenhar(p: QPainter, estado: str, t: float, nivel: float, olhar=(0.0, 0.0))
             p.setPen(traco)
             pensa = estado == "pensando"
             p.drawPath(
-                _arco((112, 161), (121, 159.5), (130, 158))
-                if pensa
-                else _arco((107, 156), (120, 169), (133, 156))
+                _arco((112, 161), (121, 159.5), (130, 158)) if pensa else _arco((107, 156), (120, 169), (133, 156))
             )
     p.restore()
 
@@ -136,6 +131,19 @@ def nao_roubar_foco(janela: QWidget) -> None:
     u.SetWindowLongPtrW(alca, -20, u.GetWindowLongPtrW(alca, -20) | 0x08000000 | 0x80 | 0x8)
 
 
+def atravessar(janela: QWidget, sim: bool) -> None:
+    """Liga ou desliga a passagem do mouse pela janela, para o Peek não clicar nele mesmo."""
+    if not janela.isVisible():
+        return
+    if sys.platform == "win32":
+        u, alca = ctypes.windll.user32, int(janela.winId())
+        estilo = u.GetWindowLongPtrW(alca, -20)
+        u.SetWindowLongPtrW(alca, -20, estilo | 0x20 if sim else estilo & ~0x20)  # WS_EX_TRANSPARENT
+    else:
+        janela.setWindowFlag(Qt.WindowType.WindowTransparentForInput, sim)
+        janela.show()
+
+
 def _flutuar(janela: QWidget, com_foco: bool = False) -> None:
     f = Qt.WindowType
     marcas = f.Tool | f.FramelessWindowHint | f.WindowStaysOnTopHint | f.NoDropShadowWindowHint
@@ -144,6 +152,20 @@ def _flutuar(janela: QWidget, com_foco: bool = False) -> None:
     janela.setWindowFlags(marcas)
     janela.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
     janela.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+
+
+class Retrato(QWidget):
+    """O mascote parado, para usar dentro de outra janela."""
+
+    def __init__(self, lado: int, estado: str = "ouvindo"):
+        super().__init__()
+        self.estado = estado
+        self.setFixedSize(lado, lado)
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.scale(self.width() / 240, self.height() / 240)
+        desenhar(p, self.estado, 0, 0.3)
 
 
 class Avatar(QWidget):
@@ -162,6 +184,13 @@ class Avatar(QWidget):
         self.inicio = time.monotonic()
         self.pego: QPoint | None = None
         self.arrastou = False
+        self.casa: QPoint | None = None
+        self.voo = QPropertyAnimation(self, b"pos", self)
+        self.voo.setEasingCurve(QEasingCurve.Type.InOutCubic)
+        self.voo.setDuration(520)
+        self.voo.valueChanged.connect(lambda _: self.mudou_de_lugar.emit())
+        self.volta = QTimer(self, singleShot=True)
+        self.volta.timeout.connect(self.voltar)
         self.relogio = QTimer(self)
         self.relogio.timeout.connect(self._animar)
         self.relogio.start(33)
@@ -173,6 +202,29 @@ class Avatar(QWidget):
     def mudar(self, estado: str) -> None:
         self.estado = estado
         self.relogio.setInterval(66 if estado in ("dormindo", "repouso") else 33)
+
+    def voar(self, alvo: QPointF, segundos: float) -> None:
+        """Pousa perto do ponto, sem cobrir, e volta para casa sozinho."""
+        tela = (QGuiApplication.screenAt(alvo.toPoint()) or QGuiApplication.primaryScreen()).availableGeometry()
+        if self.casa is None:
+            self.casa = self.pos()
+        x = alvo.x() - self.width() - 14
+        if x < tela.left():
+            x = alvo.x() + 24
+        y = max(tela.top(), min(alvo.y() + 4, tela.bottom() - self.height()))
+        self._ir(QPoint(round(x), round(y)))
+        self.volta.start(int(segundos * 1000))
+
+    def voltar(self) -> None:
+        if self.casa is not None and self.pego is None:
+            self._ir(self.casa)
+            self.casa = None
+
+    def _ir(self, destino: QPoint) -> None:
+        self.voo.stop()
+        self.voo.setStartValue(self.pos())
+        self.voo.setEndValue(destino)
+        self.voo.start()
 
     def ouvir_nivel(self, nivel: float) -> None:
         self.alvo = nivel
@@ -210,6 +262,9 @@ class Avatar(QWidget):
         if (destino - self.pos()).manhattanLength() > 6:
             self.arrastou = True
         if self.arrastou:
+            self.voo.stop()
+            self.volta.stop()
+            self.casa = None  # onde a pessoa largar é a nova casa
             self.move(destino)
             self.mudou_de_lugar.emit()
 
@@ -230,6 +285,8 @@ QPushButton {{ border: 0; border-radius: 16px; min-height: 32px; padding: 0 18px
 QPushButton#sim {{ background: {COR}; color: {ESCURO}; }}
 QPushButton:hover {{ background: #40366E; }}
 QPushButton#sim:hover {{ background: #DDFB7E; }}
+QPushButton#sempre {{ background: transparent; color: #C6C0E3; min-height: 26px; font-weight: 400; }}
+QPushButton#sempre:hover {{ color: white; }}
 QLineEdit {{ background: #2E2750; color: white; border: 0; border-radius: 12px; padding: 8px 12px;
   font-size: 14px; }}
 """
@@ -238,7 +295,7 @@ QLineEdit {{ background: #2E2750; color: white; border: 0; border-radius: 12px; 
 class Balao(QWidget):
     """Mostra o que ele ouviu, a resposta e o cartão de autorização."""
 
-    respondido = Signal(bool)
+    respondido = Signal(str)  # sim, nao ou sempre
 
     def __init__(self):
         super().__init__()
@@ -263,15 +320,17 @@ class Balao(QWidget):
         self.linhas.setColumnStretch(1, 1)
         self.dentro.addWidget(self.grade)
         self.botoes = QWidget()
-        fila = QHBoxLayout(self.botoes)
+        fila = QGridLayout(self.botoes)
         fila.setContentsMargins(0, 4, 0, 0)
         nao, sim = QPushButton("Não"), QPushButton("Sim, pode", objectName="sim")
-        nao.clicked.connect(lambda: self.respondido.emit(False))
-        sim.clicked.connect(lambda: self.respondido.emit(True))
-        for b in (nao, sim):
-            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-            fila.addWidget(b)
+        self.sempre = QPushButton(objectName="sempre")
+        for i, (botao, valor) in enumerate(((nao, "nao"), (sim, "sim"), (self.sempre, "sempre"))):
+            botao.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            botao.clicked.connect(lambda _=False, v=valor: self.respondido.emit(v))
+            fila.addWidget(botao, i // 2, i % 2, 1, 2 if i == 2 else 1)
         self.dentro.addWidget(self.botoes)
+        self.dica = QLabel(objectName="fraco", alignment=Qt.AlignmentFlag.AlignCenter)
+        self.dentro.addWidget(self.dica)
         self.perguntando = False
         self.some = QTimer(self, singleShot=True)
         self.some.timeout.connect(self.hide)
@@ -285,6 +344,7 @@ class Balao(QWidget):
         self.perguntando = mostrar
         self.grade.setVisible(mostrar)
         self.botoes.setVisible(mostrar)
+        self.dica.hide()
 
     def mostrar(self, ouvido: str | None = None, texto: str | None = None, segundos: float = 0) -> None:
         if self.perguntando:
@@ -300,8 +360,10 @@ class Balao(QWidget):
         if segundos:
             self.some.start(int(segundos * 1000))
 
-    def perguntar(self, titulo: str, detalhes: list[tuple[str, str]]) -> None:
+    def perguntar(self, titulo: str, detalhes: list[tuple[str, str]], sempre: str = "", dica: str = "") -> None:
         self.some.stop()
+        self.sempre.setText(f"Sempre no {sempre}")
+        self.sempre.setVisible(bool(sempre))
         while self.linhas.count():
             item = self.linhas.takeAt(0).widget()
             item.hide()
@@ -316,6 +378,8 @@ class Balao(QWidget):
         self.texto.show()
         self._cartao(True)
         self.grade.setVisible(bool(detalhes))
+        self.dica.setText(dica)
+        self.dica.setVisible(bool(dica))
         self._abrir()
 
     def fechar_pergunta(self) -> None:
@@ -323,6 +387,10 @@ class Balao(QWidget):
         self.hide()
 
     def _abrir(self) -> None:
+        # O Qt guarda a altura antiga até a próxima volta: sem isto, o texto de duas linhas aparecia cortado.
+        for layout in (self.dentro, self.layout()):
+            layout.invalidate()
+            layout.activate()
         altura = self.layout().totalHeightForWidth(self.width())
         self.setFixedHeight(max(44, altura if altura > 0 else self.sizeHint().height()))
         self.show()
@@ -337,8 +405,14 @@ class Balao(QWidget):
         tela = (QGuiApplication.screenAt(a.center()) or QGuiApplication.primaryScreen()).availableGeometry()
         x = max(tela.left() + 8, min(a.center().x() - self.width() // 2, tela.right() - self.width() - 8))
         y = a.top() - self.height() - 6
-        if y < tela.top() + 8:
-            y = min(a.bottom() + 6, tela.bottom() - self.height())
+        # Quando o mascote está apontando algo, o balão desce para não cobrir o que ele mostra.
+        if y < tela.top() + 8 or getattr(self.avatar, "casa", None) is not None:
+            y = a.bottom() + 6
+            if y + self.height() > tela.bottom():
+                # Nem embaixo cabe: vai para o lado, sem tapar o mascote.
+                y = max(tela.top() + 8, tela.bottom() - self.height() - 8)
+                esquerda = a.left() - self.width() - 10
+                x = esquerda if esquerda >= tela.left() + 8 else min(a.right() + 10, tela.right() - self.width() - 8)
         self.move(x, y)
 
 

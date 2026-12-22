@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<title>Peek Teste Web</title>
+<style>
+  body { font: 15px sans-serif; margin: 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+  label { display: block; margin: 8px 0 2px; } input, select { font: inherit; padding: 4px; }
+  td input { width: 110px; } #conversa p { background: #dcf8c6; padding: 6px 10px; border-radius: 8px; width: fit-content; }
+  #caixa { border: 1px solid #999; min-height: 26px; padding: 6px; } #celulas td { border: 1px solid #ccc; width: 80px; height: 22px; }
+</style>
+<section aria-label="Pedido">
+  <h2>Pedido</h2>
+  <label for="cliente">Cliente</label><input id="cliente">
+  <label for="quantidade">Quantidade</label><input id="quantidade" inputmode="numeric">
+  <label for="frete">Frete</label>
+  <select id="frete"><option>Escolha</option><option>Entrega</option><option>Retirada</option></select>
+  <label><input type="checkbox" id="urgente"> Urgente</label>
+  <label for="codigo">Senha do gerente</label><input id="codigo" type="password" value="segredo123">
+  <h3>Itens</h3>
+  <table id="itens"><tr><th>Produto<th>Qtd<th>Preço</table>
+  <p><button id="salvar">Salvar pedido</button> <button id="novo">Novo</button></p>
+  <p id="aviso" role="status"></p>
+</section>
+<section aria-label="Conversa">
+  <h2>Conversa com Ana</h2>
+  <div id="conversa"><p>Oi! Consegue entregar amanhã?</p></div>
+  <div id="caixa" role="textbox" aria-label="Digite uma mensagem" contenteditable="true"></div>
+  <button aria-label="Enviar" id="enviar">➤</button>
+  <h3>Planilha</h3>
+  <table id="celulas" tabindex="0" aria-label="Planilha"></table>
+</section>
+<script>
+  // Como fazem React e companhia: o valor que vale é o do estado, e ele só muda com o evento de digitação.
+  const estado = { itens: [], mensagens: [], celulas: [] };
+  for (const id of ["cliente", "quantidade"]) {
+    const c = document.getElementById(id);
+    estado[id] = "";
+    c.addEventListener("input", (e) => { estado[id] = e.target.value; });
+    c.addEventListener("blur", () => { c.value = estado[id]; });
+  }
+  frete.onchange = () => { estado.frete = frete.value; };
+  urgente.onchange = () => { estado.urgente = urgente.checked; };
+  const linha = () => {
+    const n = estado.itens.length, tr = itens.insertRow();
+    estado.itens.push(["", "", ""]);
+    for (let i = 0; i < 3; i++) {
+      const c = document.createElement("input");
+      c.setAttribute("aria-label", `${["Produto", "Qtd", "Preço"][i]} ${n + 1}`);
+      c.oninput = () => { estado.itens[n][i] = c.value; if (n === estado.itens.length - 1) linha(); };
+      tr.insertCell().append(c);
+    }
+  };
+  linha();
+  const manda = (tipo) => fetch("/salvar", { method: "POST", body: JSON.stringify({ tipo, ...estado }) });
+  salvar.onclick = async () => { await manda("pedido"); aviso.textContent = "Pedido salvo com sucesso"; };
+  const envia = async () => {
+    const t = caixa.innerText.trim();
+    if (!t) return;
+    estado.mensagens.push(t);
+    const p = document.createElement("p"); p.textContent = t; conversa.append(p); caixa.textContent = "";
+    await manda("mensagem");
+  };
+  enviar.onclick = envia;
+  caixa.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); envia(); } };
+  for (let l = 0; l < 4; l++) { const tr = celulas.insertRow(); for (let c = 0; c < 3; c++) tr.insertCell(); }
+  celulas.onpaste = (e) => {
+    e.preventDefault();
+    e.clipboardData.getData("text/plain").trim().split(/\r?\n/).forEach((l, i) =>
+      l.split("\t").forEach((v, j) => { celulas.rows[i].cells[j].textContent = v; }));
+    estado.celulas = [...celulas.rows].map((r) => [...r.cells].map((c) => c.textContent));
+    manda("colado");
+  };
+</script>
+</html>

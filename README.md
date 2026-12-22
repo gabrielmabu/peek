@@ -1,87 +1,138 @@
-# Peek
+<p align="center"><img src="docs/imagens/icone.png" width="120" alt=""></p>
+<h1 align="center">Peek</h1>
+<p align="center">Fale o que precisa. Ele usa o computador.<br>Assistente de voz aberto e em português para Windows.</p>
+<p align="center"><a href="https://github.com/gabrielmabu/peek/releases/latest"><b>Baixar para Windows</b></a> · <a href="https://gabrielmabu.github.io/peek/">Página do projeto</a></p>
 
-Um mascote que flutua na tela do Windows, ouve você e usa os programas no seu lugar: abre a tela, preenche os
-campos, confere e só salva depois do seu "sim". Powered by Claude.
+![O Peek ouve um pedido, preenche a tela de vendas, mostra o cartão de autorização e salva](docs/imagens/demo.gif)
 
-![O mascote em repouso, ouvindo, pensando, falando e dormindo](docs/imagens/estados.png)
+*Gravado num Windows de verdade. O pedido falado e as respostas da IA foram simulados; a leitura da tela, o
+preenchimento e os cliques são reais.*
 
-> **Versão inicial.** Testada com formulários de teste no Windows e no Linux. Com o seu ERP, comece por um
-> ambiente de teste.
+O Peek é um mascote que mora na sua tela. Você fala, e ele abre, lê, preenche, clica e escreve nos programas que já
+estão no computador. Antes de salvar, enviar, comprar ou apagar, ele mostra um cartão e espera o seu sim.
 
-## Instalar no Windows
+> **Versão experimental (0.3).** Comece por um ambiente de teste do seu sistema, com dados que possam ser corrigidos.
 
-1. Baixe `Peek-windows.zip` em **Releases**, ou em **Actions**, na última execução com ✓ (precisa estar
-   logado no GitHub). Extraia a pasta inteira.
-2. Abra `Peek.exe`. Ele ainda não é assinado, então o Windows pode avisar: **Mais informações > Executar assim mesmo**.
-3. Escolha como ele vai pensar, na tabela abaixo. Para o jeito padrão, cole sua chave da API do Claude, criada em [platform.claude.com](https://platform.claude.com). Ela fica no cofre do
-   Windows, e o uso é cobrado pela Anthropic, à parte da assinatura.
-4. Toque no mascote para ligar o microfone. Na primeira vez ele baixa cerca de 620 MB de modelos de voz.
+## O que dá para pedir
 
-| Jeito | Custo | Como ligar |
+| Onde | Exemplo |
+| --- | --- |
+| Sistema da empresa, instalado ou no navegador | "Peek, lança 50 galões pro Mercado São João, entrega amanhã" |
+| Grade de itens do pedido | "Digita esses três produtos na tabela" |
+| Excel aberto | "Soma a coluna C e faz um gráfico por mês" |
+| Relatório a partir de uma planilha | "Faz um relatório de vendas por vendedor, com gráfico" |
+| WhatsApp e Instagram | "Responde pra Ana que a entrega é às nove" |
+| E-mail e agenda | "Escreve um e-mail pro Paulo confirmando a visita de sexta" |
+| Qualquer tela | "O que é isto aqui?", "Onde eu clico pra emitir a nota?" |
+| Sem usar a IA | "Rola pra baixo", "Aumenta o som", "Abre o Chrome", "Que horas são?" |
+
+Ele também guarda preferências ("lembra que o Mercado Bom é o cliente 1050") e aceita correção no meio do trabalho.
+
+## Instalar
+
+1. Baixe o **Peek-instalador.exe** em [Releases](https://github.com/gabrielmabu/peek/releases/latest) e abra.
+   O programa ainda não é assinado, então o Windows avisa: **Mais informações > Executar assim mesmo**. Não pede senha
+   de administrador.
+2. Escolha a IA e cole a sua chave na janela que abre. Ela fica no cofre do Windows.
+3. Toque no mascote para ligar o microfone. Na primeira vez ele baixa a voz: cerca de 620 MB.
+4. Diga **"Peek"** e o pedido. Para escrever, aperte **Ctrl+Alt+P**.
+
+Precisa de Windows 10 ou 11 de 64 bits. Com a voz ligada, ele usa cerca de 1,3 GB de memória e 820 MB de disco.
+
+### Qual IA escolher
+
+| Opção | Custo | Observação |
 | --- | --- | --- |
-| API do Claude, com voz e mascote | por uso; Haiku 5.5 é o mais barato | menu **Chave do Claude** e **Modelo** |
-| Aplicativo do Claude, no seu plano | usa os limites do plano | menu **Usar no aplicativo do Claude**; o pedido é feito lá |
-| Gemini, com a sua chave | tem opção gratuita, mas o Google pode usar os dados | menu **Modelo > Gemini** |
-| Modelo no próprio computador (Ollama) | grátis, mas pede um computador bom | menu **Modelo > Outro** |
+| Claude, com chave da API | por uso | padrão; [platform.claude.com](https://platform.claude.com) |
+| Gemini, com chave da API | grátis com limite, ou por uso | no grátis, o Google pode usar e ler os dados |
+| Aplicativo do Claude | incluído no seu plano | o pedido é feito no aplicativo, e o Peek executa |
+| Modelo no próprio computador (Ollama) | grátis | precisa de um computador potente e de um modelo que use ferramentas |
 
-O Peek não usa o login do Claude por conta própria: a Anthropic não permite isso em programas de terceiros.
+O Peek não entra com o login do Claude por conta própria: a Anthropic não permite isso em programas de terceiros.
 
-Diga **"Peek, lança 50 galões pro Mercado Bom Preço, entrega amanhã"**. Também dá para escrever: botão direito >
-**Escrever um pedido**.
+## Quem manda é você
 
-![O cartão de autorização ao lado de um pedido preenchido](docs/imagens/cartao.png)
+- O cartão de autorização é decidido pelo código, não pela IA. Ela não tem como aprovar a si mesma, e nada escrito
+  numa tela ou num e-mail muda essa regra.
+- Em cada programa, ele pede licença para usar o mouse e o teclado. Responda "sempre" para não perguntar de novo.
+- O que ele leu numa janela não vai para um site sem você ver: um cartão mostra o texto, de onde sai e para onde vai.
+- Apagar, pagar e usar o terminal só aceitam clique. Para enviar por voz, diga "pode enviar": um "sim" solto, que
+  pode ser de outra conversa, não basta.
+- Se você clicar ou digitar no meio, ele para e olha a tela de novo.
+- Para interromper: diga "para", toque no mascote ou aperte **Esc** duas vezes.
+- Senhas, gerenciadores de senha e sites de banco ficam fora do alcance.
+
+### O que sai do computador
+
+| Fica aqui | Vai para a IA que você escolheu |
+| --- | --- |
+| O som do microfone, que vira texto no próprio computador e não é gravado | O texto do pedido |
+| O que for dito sem chamar o Peek pelo nome | O texto das janelas que ele ler para atender, e os títulos das abertas |
+| A chave, no cofre do Windows | Uma imagem da janela, só se você autorizar |
+
+Numa empresa, combine antes com a TI e avise quem trabalha perto do microfone.
 
 ## Como funciona
 
-- **Ouvir:** a fala vira texto no próprio computador. Ele só responde a quem o chama pelo nome.
-- **Ler:** os campos vêm da acessibilidade do Windows, como texto. Não há vídeo nem foto da tela.
-- **Decidir:** o Claude Sonnet 5.6 escolhe o que fazer com dez ferramentas.
-- **Fazer:** o código confere data, número, CPF e CNPJ, inclusive o alfanumérico, escreve e relê o campo.
-- **Autorizar:** botão que não seja de navegação abre um cartão com o que está na tela. O Claude não tem como
-  aprovar. Excluir, enviar, pagar e parecidos só aceitam clique, não voz.
-
-## O que sai do computador
-
-O texto dos pedidos e o conteúdo das janelas que ele lê vão para o modelo escolhido, por padrão a API da Anthropic. O áudio não sai nem é gravado.
-Campos de senha nunca são lidos. Numa empresa, combine antes com a TI e avise quem trabalha perto do microfone.
-
-## Pedir um relatório
-
-**"Peek, faz um relatório de vendas por cliente"**. Você escolhe a planilha, o código agrupa e calcula todas as linhas,
-e o arquivo novo do Excel fica em **Documentos > Peek**. A planilha original não é alterada.
-
-## Lançar uma planilha
-
-Com um perfil do programa, a IA nem é usada: o código lança linha por linha, a cerca de 3 segundos cada no teste em Windows.
+A maior parte do trabalho não usa imagem. O Peek lê os botões e campos pela acessibilidade do Windows, a mesma usada
+por leitores de tela, com o [agent-desktop](https://github.com/vercel-labs/agent-desktop). A IA escolhe o que fazer
+entre 30 ferramentas, e o código confere data, número, CPF e CNPJ, escreve e relê cada campo. Quando a tela é só
+desenho, ele pede uma imagem dela.
 
 ```
-peek diagnostico                              # confere a instalação e lista as janelas
-peek novo pedidos --janela "Pedido de Venda"  # cria o perfil com a tela aberta
-peek planilha pedidos pedidos.xlsx
+src/peek/                 leitura da tela, preenchimento, Excel, planilhas
+src/peek/assistente/      mascote, voz, conversa com a IA, permissões
+tests/e2e/                testes com programas de verdade, no Windows e no Linux
 ```
 
-Um diário lembra o que já foi salvo. Se a luz cair no meio, ele pergunta em vez de repetir o pedido.
+### Peek e Skydive
 
-Dois problemas comuns de ERP antigo:
+O [Skydive](https://openai.com), da OpenAI, acompanha a tela como vídeo ao vivo e conversa quase sem intervalo. O Peek
+não chega a isso. Em troca, o código é aberto, a voz é processada no seu computador, você escolhe a IA e dá para
+adaptar aos programas da sua empresa.
 
-- **Campos sem nome:** `peek mapear pedidos` numera os campos numa foto e você dá nome a eles uma vez.
+## Lançar uma planilha inteira
+
+Com um perfil do programa, a IA nem é usada. O código lança linha por linha, confere e guarda um diário, para não
+repetir pedido se a luz cair no meio. No terminal, com o `peek-terminal.exe` da pasta do programa:
+
+```
+peek-terminal diagnostico
+peek-terminal novo pedidos --janela "Pedido de Venda"
+peek-terminal planilha pedidos pedidos.xlsx
+```
+
+- **Campos sem nome:** `peek-terminal mapear pedidos` numera os campos numa foto, e você dá nome a eles uma vez.
 - **Só calcula ao sair do campo:** troque `modo = "direto"` por `modo = "teclado"` no perfil.
 
-## Rodar pelo código
+## O que já foi testado
+
+A cada mudança, o GitHub roda o Peek num Windows de verdade: formulário e grade de Windows Forms, Bloco de Notas,
+Chrome e Edge com uma página que imita ERP, conversa e planilha, janela de confirmação, tela em 150% e instalador.
+
+Ainda não foi testado com contas reais de WhatsApp, Instagram, Gmail e Outlook, com o Excel de verdade nem com ERPs do
+mercado. Se você testar, [conte como foi](https://github.com/gabrielmabu/peek/issues).
+
+## Limites de hoje
+
+- Programa que desenha a própria tela ou roda por acesso remoto só funciona por imagem, que é mais lento.
+- Se o sistema roda como administrador, o Peek precisa rodar também.
+- A voz às vezes troca uma palavra. Confira nomes e números no cartão.
+- Só há versão para Windows. No Linux, ele serve para desenvolver.
+
+## Desenvolver
 
 Precisa de Python 3.11 ou mais novo e de Node.js.
 
 ```
-npm install -g agent-desktop
-pip install -e ".[assistente]"
+npm install -g agent-desktop@1.4.1
+pip install -e ".[assistente,dev]"
 peek
+pytest
 ```
 
-## Limites de hoje
+Ideias e correções são bem-vindas. Leia [CONTRIBUTING.md](CONTRIBUTING.md). Falha de segurança vai por
+[SECURITY.md](SECURITY.md).
 
-- Relatórios saem como tabela, sem gráfico, e ele não edita um arquivo do Excel que já existe.
-- Não preenche grade de itens: a tabela dentro do pedido em que cada linha é um produto. Campos soltos funcionam.
-- Programa que desenha a própria tela, ou aberto por acesso remoto, pode não mostrar os campos.
-- Se o ERP roda como administrador, o Peek precisa rodar também.
-
-Código sob licença [MIT](LICENSE). Componentes em [LICENCAS.md](LICENCAS.md).
+Código sob licença [MIT](LICENSE). Componentes em [LICENCAS.md](LICENCAS.md). Projeto independente, sem vínculo com
+Anthropic, Google ou OpenAI.

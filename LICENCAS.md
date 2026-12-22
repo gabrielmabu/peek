@@ -8,8 +8,16 @@
 | [Supertonic 3](https://github.com/supertone-inc/supertonic) (Supertone) | falar | código MIT; confira a licença do modelo na página dele |
 | [Silero VAD](https://github.com/snakers4/silero-vad) | perceber quando há fala | MIT |
 | [LiveKit](https://github.com/livekit/python-sdks) (WebRTC) | cancelar o eco | Apache-2.0 |
-| [Qt for Python](https://doc.qt.io/qtforpython-6/) | janela flutuante | LGPL-3.0 |
+| [Qt for Python](https://doc.qt.io/qtforpython-6/) | janelas e mascote | LGPL-3.0 |
+| [Anthropic SDK](https://github.com/anthropics/anthropic-sdk-python) | falar com o Claude | MIT |
+| [openpyxl](https://openpyxl.readthedocs.io) | criar arquivos do Excel | MIT |
+| [pywin32](https://github.com/mhammond/pywin32) | usar o Excel aberto | PSF |
+| [Pillow](https://python-pillow.org) | reduzir a imagem da tela | MIT-CMU |
+| [Gabarito](https://github.com/naipefoundry/gabarito) (Naipe Foundry) | letra da página do projeto | OFL 1.1 |
 
 Os modelos de voz não vão no instalador. São baixados na primeira vez que o microfone é ligado.
 
-Peek, Powered by Claude. Projeto independente, sem vínculo com a Anthropic.
+As bibliotecas do Qt ficam em arquivos separados na pasta do programa e podem ser trocadas por outra versão, como pede a
+LGPL.
+
+Projeto independente, sem vínculo com Anthropic, Google, OpenAI ou os autores acima.

@@ -6,6 +6,9 @@ on:
   pull_request:
 permissions:
   contents: read
+env:
+  PYTHONUTF8: "1"
+  PYTHONUNBUFFERED: "1"
 jobs:
   testes:
     strategy:
@@ -17,30 +20,71 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with: { python-version: "3.13" }
-      - run: pip install -e ".[planilha,mapa,claude,dev]"
-      - run: ruff check src tests
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -yq libegl1 libportaudio2
+      - run: pip install -e ".[assistente,dev]"
+      - run: ruff check src tests docs
       - run: pytest
-  formulario-windows:
+
+  programas:
+    name: Programas de verdade, tela em ${{ matrix.escala }}%
+    strategy:
+      fail-fast: false
+      matrix:
+        escala: [100, 150]
     runs-on: windows-latest
-    env:
-      PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with: { python-version: "3.13" }
-      - run: pip install -e .
+      - run: pip install -e ".[assistente]"
       - run: npm install -g agent-desktop@1.4.1
-      - name: Lança uma planilha numa janela de verdade
+      - name: Planilha, Bloco de Notas, grade, mascote, Chrome e Edge
         shell: pwsh
         run: |
-          foreach ($modo in 'direto', 'teclado') {
-            $env:PEEK_PASTA = "$env:RUNNER_TEMP\$modo"; mkdir $env:PEEK_PASTA | Out-Null
+          # Sem a tela de boas-vindas do Edge, que tapa a página.
+          New-Item -Path HKLM:\SOFTWARE\Policies\Microsoft\Edge -Force |
+            New-ItemProperty -Name HideFirstRunExperience -Value 1 -PropertyType DWORD | Out-Null
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force; Start-Sleep 2
+          python tests/e2e/escala_windows.py ${{ matrix.escala }}; if ($LASTEXITCODE) { exit 1 }
+          Start-Sleep 2
+          $env:FOTOS = "$env:RUNNER_TEMP\fotos"; mkdir $env:FOTOS | Out-Null
+          $falhou = @()
+          function Testar($nome, $argumentos) {
+            Write-Output "::group::$nome"
+            $env:PEEK_PASTA = "$env:RUNNER_TEMP\$nome"; mkdir $env:PEEK_PASTA | Out-Null
             $env:SAIDA = "$env:PEEK_PASTA\saida.jsonl"
-            python tests/e2e/lote.py $modo
-            if ($LASTEXITCODE) { exit 1 }
+            python @argumentos | Out-Host
+            if ($LASTEXITCODE) { $script:falhou += $nome }
+            Write-Output "::endgroup::"
           }
+          Testar 'lote-direto' @('tests/e2e/lote.py', 'direto')
+          Testar 'lote-teclado' @('tests/e2e/lote.py', 'teclado')
+          Testar 'geral' @('tests/e2e/geral_windows.py')
+          Testar 'grade' @('tests/e2e/grade.py')
+          Testar 'mascote' @('tests/e2e/mascote_windows.py')
+          Testar 'chrome' @('tests/e2e/navegador.py', 'C:\Program Files\Google\Chrome\Application\chrome.exe')
+          Testar 'edge' @('tests/e2e/navegador.py', 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe')
+          if ($falhou) { Write-Error "Falhou: $falhou"; exit 1 }
+          Write-Output "Tudo certo"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "fotos-${{ matrix.escala }}", path: "${{ runner.temp }}/fotos", if-no-files-found: ignore }
+
+  voz:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.13" }
+      - run: pip install -e ".[assistente]"
+      - uses: actions/cache@v4
+        with: { path: voz, key: "voz-${{ hashFiles('src/peek/assistente/modelos.py') }}" }
+      - run: python tests/e2e/voz_windows.py
+        env: { PEEK_PASTA: "${{ github.workspace }}/voz" }
+
   instalador:
-    needs: testes
+    needs: [testes, programas, voz]
     runs-on: windows-latest
     permissions:
       contents: write
@@ -50,32 +94,43 @@ jobs:
         with: { python-version: "3.13" }
       - run: pip install -e ".[assistente]" pyinstaller
       - run: npm install agent-desktop@1.4.1 --prefix ferramenta
-      - name: Monta o programa
+      - name: Monta o programa e o instalador
         shell: pwsh
         run: |
           $env:AGENT_DESKTOP = "$PWD\ferramenta\node_modules\agent-desktop\bin"
-          pyinstaller instalador/peek.spec --noconfirm
-          dist\Peek\peek-terminal.exe diagnostico
-          if ($LASTEXITCODE) { exit 1 }
-          pip install -q mcp
-          $env:PEEK_CONECTOR = "$PWD\dist\Peek\peek-terminal.exe conector".Replace('\', '/')
-          $env:PEEK_RELATORIOS = "$env:RUNNER_TEMP\relatorios"
-          python tests/e2e/conector.py
-          if ($LASTEXITCODE) { exit 1 }
-          $app = Start-Process dist\Peek\Peek.exe -PassThru
-          Start-Sleep 10
-          if ($app.HasExited) { Write-Error "O Peek fechou sozinho"; exit 1 }
-          Stop-Process -Id $app.Id
+          pyinstaller instalador/peek.spec --noconfirm --log-level WARN; if ($LASTEXITCODE) { exit 1 }
           Copy-Item LICENSE, LICENCAS.md dist\Peek
-          Compress-Archive dist\Peek Peek-windows.zip
-          Get-FileHash Peek-windows.zip | Format-List
+          $env:VERSAO = python -c "import peek; print(peek.__version__)"
+          iscc /Q instalador\peek.iss; if ($LASTEXITCODE) { exit 1 }
+          Compress-Archive dist\Peek Peek-portatil.zip
+          Get-FileHash Peek-instalador.exe, Peek-portatil.zip | Format-List
+      - name: Instala, abre, conversa com o conector e desinstala
+        shell: pwsh
+        run: |
+          Start-Process .\Peek-instalador.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
+          $casa = "$env:LOCALAPPDATA\Programs\Peek"
+          $partes = & "$casa\peek-terminal.exe" diagnostico; if ($LASTEXITCODE) { exit 1 }
+          $partes | Out-Host
+          if ($partes -match 'FALTA') { Write-Error "Falta uma parte no programa montado"; exit 1 }
+          pip install -q mcp
+          $env:PEEK_CONECTOR = "$casa\peek-terminal.exe conector".Replace('\', '/')
+          $env:PEEK_RELATORIOS = "$env:RUNNER_TEMP\relatorios"
+          python tests/e2e/conector.py; if ($LASTEXITCODE) { exit 1 }
+          $app = Start-Process "$casa\Peek.exe" -PassThru
+          Start-Sleep 12
+          if ($app.HasExited) { Write-Error "O Peek fechou sozinho"; exit 1 }
+          Start-Process "$casa\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
+          Start-Sleep 4
+          if (Test-Path "$casa\Peek.exe") { Write-Error "A desinstalação deixou o programa"; exit 1 }
       - uses: actions/upload-artifact@v4
-        with: { name: Peek-windows, path: Peek-windows.zip }
+        with: { name: Peek-instalador, path: Peek-instalador.exe }
+      - uses: actions/upload-artifact@v4
+        with: { name: Peek-portatil, path: Peek-portatil.zip }
       - if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         run: |
           gh release view $env:GITHUB_REF_NAME
-          if ($LASTEXITCODE) { gh release create $env:GITHUB_REF_NAME Peek-windows.zip --generate-notes }
-          else { gh release upload $env:GITHUB_REF_NAME Peek-windows.zip --clobber }
+          if ($LASTEXITCODE) { gh release create $env:GITHUB_REF_NAME --generate-notes }
+          gh release upload $env:GITHUB_REF_NAME Peek-instalador.exe Peek-portatil.zip --clobber
           exit $LASTEXITCODE
         env: { GH_TOKEN: "${{ github.token }}" }

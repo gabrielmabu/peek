@@ -45,7 +45,13 @@ def achar_janela(mao: Mao, titulo: str) -> dict | None:
 
 
 def ler_janela(mao: Mao, janela_id: str, perfil: Perfil | None = None) -> Tela:
-    dados = mao.arvore(janela_id)
+    try:
+        dados = mao.arvore(janela_id)
+    except ErroMao as erro:
+        if erro.codigo != "TIMEOUT":
+            raise
+        time.sleep(1)  # programa que acabou de abrir ainda não responde. Ler de novo não muda nada
+        dados = mao.arvore(janela_id)
     if not dados.get("complete"):
         # Navegador demora a montar a árvore na primeira leitura.
         dados = mao.arvore(janela_id, prazo_ms=30000)
@@ -123,9 +129,7 @@ def _janelas_do_programa(mao: Mao, perfil: Perfil, pid: int | None) -> list[dict
     if pid is not None:
         donos.add(pid)
     if not donos & {j["pid"] for j in abertas} and executavel:
-        donos |= {
-            j["pid"] for j in abertas if normalizar(PureWindowsPath(j.get("app_name", "")).stem) == executavel
-        }
+        donos |= {j["pid"] for j in abertas if normalizar(PureWindowsPath(j.get("app_name", "")).stem) == executavel}
     return sorted((j for j in abertas if j["pid"] in donos), key=lambda j: not j.get("is_focused"))
 
 
@@ -247,7 +251,9 @@ def salvar(mao: Mao, tela: Tela, itens: list[Item], perfil: Perfil) -> tuple[str
     except ErroMao as erro:
         if erro.pode_repetir:
             raise NaoDeu(f"não consegui clicar em “{botao.rotulo}”: {_explicar(erro)}") from None
-        return "incerto", f"o clique pode ter ido ou não: {erro}"
+        if erro.codigo != "TIMEOUT":
+            return "incerto", f"o clique pode ter ido ou não: {erro}"
+        # O programa abriu um aviso e só responde quando ele fechar. A prova está na tela.
 
     limite = time.monotonic() + perfil.espera_salvar
     while True:
@@ -294,6 +300,4 @@ def _com(procurado: str, textos) -> str:
 def _esvaziou(mao: Mao, tela: Tela, itens: list[Item], perfil: Perfil) -> bool:
     agora = {c.id: c for c in ler_janela(mao, tela.janela, perfil).campos}
     digitados = [i for i in itens if i.valor and i.campo.tipo == "texto"]
-    return bool(digitados) and all(
-        i.campo.id in agora and not agora[i.campo.id].valor.strip() for i in digitados
-    )
+    return bool(digitados) and all(i.campo.id in agora and not agora[i.campo.id].valor.strip() for i in digitados)
