@@ -10,7 +10,8 @@ campos, confere e só salva depois do seu "sim". Powered by Claude.
 
 ## Instalar no Windows
 
-1. Baixe `Peek-windows.zip` em **Releases** e extraia a pasta inteira.
+1. Baixe `Peek-windows.zip` em **Releases**, ou em **Actions**, na última execução com ✓ (precisa estar
+   logado no GitHub). Extraia a pasta inteira.
 2. Abra `Peek.exe`. Ele ainda não é assinado, então o Windows pode avisar: **Mais informações > Executar assim mesmo**.
 3. Escolha como ele vai pensar, na tabela abaixo. Para o jeito padrão, cole sua chave da API do Claude, criada em [platform.claude.com](https://platform.claude.com). Ela fica no cofre do
    Windows, e o uso é cobrado pela Anthropic, à parte da assinatura.

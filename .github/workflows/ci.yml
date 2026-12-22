@@ -71,5 +71,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: Peek-windows, path: Peek-windows.zip }
       - if: startsWith(github.ref, 'refs/tags/v')
-        run: gh release create "$env:GITHUB_REF_NAME" Peek-windows.zip --generate-notes
+        shell: pwsh
+        run: |
+          gh release view $env:GITHUB_REF_NAME
+          if ($LASTEXITCODE) { gh release create $env:GITHUB_REF_NAME Peek-windows.zip --generate-notes }
+          else { gh release upload $env:GITHUB_REF_NAME Peek-windows.zip --clobber }
+          exit $LASTEXITCODE
         env: { GH_TOKEN: "${{ github.token }}" }
