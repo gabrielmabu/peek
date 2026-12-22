@@ -23,7 +23,7 @@ from piko.assistente.app import Assistente  # noqa: E402
 from piko.mao import Mao  # noqa: E402
 from piko.texto import normalizar  # noqa: E402
 
-faulthandler.dump_traceback_later(200, exit=True)  # se travar, mostra onde
+faulthandler.dump_traceback_later(230, exit=True)  # se travar, mostra onde
 SAIDA = Path(os.environ["SAIDA"])
 FOTOS = Path(os.environ.get("FOTOS", "."))
 programa = subprocess.Popen(
@@ -70,6 +70,12 @@ def foto(nome):
         0, app, lambda: app.primaryScreen().grabWindow(0).save(str(FOTOS / f"ensinar-{nome}.jpg"), "JPG", 80)
     )
     time.sleep(0.5)
+
+
+def na_janela(fazer):
+    """Na thread das janelas, como um clique no menu faria."""
+    QTimer.singleShot(0, app, fazer)
+    time.sleep(0.3)
 
 
 def esperar(teste, prazo=20):
@@ -213,11 +219,12 @@ def b_desenho(j, dpr):
     with teclado._pixels_reais():
         ctypes.windll.user32.ClientToScreen(ctypes.c_void_p(int(j["id"].removeprefix("w-"))), ctypes.byref(ponto))
     print("  área da janela:", ponto.x, ponto.y, j["bounds"], dpr, flush=True)
-    return ponto.x + 20 + 10 + 136 + 60, ponto.y + 60 + 40 + 18
+    vezes = j["bounds"]["width"] / 760  # o programa de teste não sabe da escala: o Windows estica o desenho
+    return ponto.x + (20 + 10 + 136 + 60) * vezes, ponto.y + (60 + 40 + 18) * vezes
 
 
 QTimer.singleShot(1500, lambda: threading.Thread(target=pessoa, daemon=True).start())
-QTimer.singleShot(150000, lambda: (print("DEMOROU"), app.exit(2)))
+QTimer.singleShot(190000, lambda: (print("DEMOROU"), app.exit(2)))
 codigo = app.exec()
 subprocess.run(["taskkill", "/F", "/T", "/PID", str(programa.pid)], check=False, capture_output=True)
 print("PROBLEMAS:", problemas)

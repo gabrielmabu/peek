@@ -18,6 +18,10 @@ from ..texto import normalizar, numeros
 from .aprendiz import Olheiro, controle_em
 
 ABRE = 10  # segundos para a janela do passo seguinte aparecer
+# Verbos que num menu costumam ser o nome de uma tela. Salvar, excluir, enviar, sim e ok nunca dispensam o cartão.
+NOME_DE_TELA = {
+    "baixar", "emitir", "estornar", "transferir", "faturar", "lancar", "pagar", "agendar", "reservar", "processar",
+}  # fmt: skip
 
 
 def esquemas(objeto, texto) -> list[dict]:
@@ -199,6 +203,7 @@ class Ensino:
             return None
         titulos = {p.janela: self._titulo_da_aula(p.janela, passos) for p in passos}
         passos = [replace(p, janela=titulos[p.janela]) for p in passos]
+        passos = _marcar_o_que_abre(passos)
         nome = generalizar(nome, (p.valor for p in passos if p.muda))
         programa = next((self._programa(j) for j in olheiro.janelas.values()), "")
         licao = Licao("como", (nome,), programa, passos[0].janela, tuple(passos))
@@ -341,7 +346,7 @@ class Ensino:
             self._clique(j, caixa.x + caixa.largura / 2, caixa.meio, vezes=2)
             self.vez.terminei()
             return self._depois(self._apelido(j["id"]), set(tela.textos), antes, tela)
-        return self._clicar(self._apelido(j["id"]), passo.alvo)
+        return self._clicar(self._apelido(j["id"]), passo.alvo, so_abre=passo.abre)
 
     # --- a correção no cartão ---
 
@@ -373,6 +378,23 @@ class Ensino:
                 self.trocados.add(chave)
                 return x.para
         return valor
+
+
+def _marcar_o_que_abre(passos: list[Passo]) -> list[Passo]:
+    """“Baixar título” num menu só abre a tela, e pedir cartão ali seria à toa. A prova: logo depois a pessoa preencheu
+    campos em outra janela, e nesta não tinha preenchido nada."""
+    from .mesa import GRAVAM
+
+    saida, escritas = [], set()
+    for i, p in enumerate(passos):
+        if p.acao == "escrever":
+            escritas.add(p.janela)
+        seguinte = passos[i + 1] if i + 1 < len(passos) else None
+        abre = p.acao == "clicar" and bool(p.alvo) and p.janela not in escritas and seguinte is not None
+        abre = abre and seguinte.acao == "escrever" and seguinte.janela != p.janela
+        abre = abre and (set(normalizar(p.alvo).split()) & GRAVAM) <= NOME_DE_TELA
+        saida.append(replace(p, abre=abre))
+    return saida
 
 
 def _e_numero(texto: str) -> bool:

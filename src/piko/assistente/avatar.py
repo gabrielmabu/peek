@@ -333,6 +333,7 @@ class Balao(QWidget):
         self.dica = QLabel(objectName="fraco", alignment=Qt.AlignmentFlag.AlignCenter)
         self.dentro.addWidget(self.dica)
         self.perguntando = False
+        self.folga = 0  # espaço para a caixa de resposta, entre ele e o mascote
         self.some = QTimer(self, singleShot=True)
         self.some.timeout.connect(self.hide)
         self._cartao(False)
@@ -385,7 +386,7 @@ class Balao(QWidget):
 
     def detalhar(self, detalhes: list[tuple[str, str]]) -> None:
         """Troca as linhas do cartão. Enquanto a pessoa ensina, elas vão chegando uma a uma."""
-        self.grade.hide()  # com ela à vista, o Qt só contaria as linhas novas na próxima volta, e o cartão sairia cortado
+        self.grade.hide()  # com ela à vista, o Qt só contaria as linhas novas depois, e o cartão sairia cortado
         while self.linhas.count():
             item = self.linhas.takeAt(0).widget()
             item.hide()
@@ -421,7 +422,7 @@ class Balao(QWidget):
         a = self.avatar.frameGeometry()
         tela = (QGuiApplication.screenAt(a.center()) or QGuiApplication.primaryScreen()).availableGeometry()
         x = max(tela.left() + 8, min(a.center().x() - self.width() // 2, tela.right() - self.width() - 8))
-        y = a.top() - self.height() - 6
+        y = a.top() - self.height() - 6 - self.folga
         # Quando o mascote está apontando algo, o balão desce para não cobrir o que ele mostra.
         if y < tela.top() + 8 or getattr(self.avatar, "casa", None) is not None:
             y = a.bottom() + 6
@@ -438,6 +439,7 @@ class Escrever(QWidget):
 
     enviado = Signal(str)
     digitou = Signal()
+    fechou = Signal()
 
     def __init__(self):
         super().__init__()
@@ -456,18 +458,19 @@ class Escrever(QWidget):
         self.linha.textEdited.connect(lambda _: self.digitou.emit())
         dentro.addWidget(self.linha)
 
-    def abrir(self, avatar: QWidget, ouvindo: bool = False) -> None:
-        self.linha.setPlaceholderText(
-            "Fale, ou escreva e aperte Enter" if ouvindo else "Escreva o pedido e aperte Enter"
-        )
+    def abrir(self, avatar: QWidget, ouvindo: bool = False, exemplo: str = "", focar: bool = True) -> None:
+        """Sem `focar`, só aparece: o cursor continua no programa da pessoa até ela clicar aqui."""
+        padrao = "Fale, ou escreva e aperte Enter" if ouvindo else "Escreva o pedido e aperte Enter"
+        self.linha.setPlaceholderText(exemplo or padrao)
         a = avatar.frameGeometry()
         tela = (QGuiApplication.screenAt(a.center()) or QGuiApplication.primaryScreen()).availableGeometry()
         x = max(tela.left() + 8, min(a.center().x() - 170, tela.right() - 348))
         self.move(x, max(tela.top() + 8, a.top() - 66))
-        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, False)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, not focar)
         self.show()
-        self.activateWindow()
-        self.linha.setFocus()
+        if focar:
+            self.activateWindow()
+            self.linha.setFocus()
 
     def _enviar(self) -> None:
         texto = self.linha.text().strip()
@@ -479,3 +482,7 @@ class Escrever(QWidget):
     def keyPressEvent(self, e):
         if e.key() == Qt.Key.Key_Escape:
             self.hide()
+
+    def hideEvent(self, e):
+        super().hideEvent(e)
+        self.fechou.emit()

@@ -216,17 +216,31 @@ if NO_WINDOWS:
         import pythoncom
 
         pythoncom.CoInitialize()
+        achado = _perguntar_nome(x, y, -4)
+        if not achado[1]:
+            # Programa antigo com a tela em 125% ou 150%: ele mede em pixels de mentira, e a pergunta tem de ir igual.
+            escala = _u.GetDpiForSystem() / 96
+            achado = _perguntar_nome(round(x / escala), round(y / escala), -1) if escala > 1 else achado
+        return achado
+
+    def _perguntar_nome(x: int, y: int, modo: int) -> tuple[str, str]:
+        import pythoncom
+
         objeto, filho = ctypes.c_void_p(), (ctypes.c_byte * 24)()
         ler = ctypes.oledll.oleacc.AccessibleObjectFromPoint
         ler.argtypes = [wintypes.POINT, ctypes.c_void_p, ctypes.c_void_p]
-        with _pixels_reais():
+        antes = _u.SetThreadDpiAwarenessContext(ctypes.c_void_p(modo))
+        try:
             ler(wintypes.POINT(x, y), ctypes.byref(objeto), ctypes.byref(filho))
-        if not objeto.value:
-            return "", ""
-        controle = pythoncom.ObjectFromAddress(objeto.value, pythoncom.IID_IDispatch)
-        qual = ctypes.c_long.from_buffer(filho, 8).value if ctypes.c_ushort.from_buffer(filho).value == 3 else 0
-        nome = controle.Invoke(-5003, 0, pythoncom.DISPATCH_PROPERTYGET, True, qual)  # accName
-        papel = controle.Invoke(-5006, 0, pythoncom.DISPATCH_PROPERTYGET, True, qual)  # accRole
+            if not objeto.value:
+                return "", ""
+            controle = pythoncom.ObjectFromAddress(objeto.value, pythoncom.IID_IDispatch)
+            qual = ctypes.c_long.from_buffer(filho, 8).value if ctypes.c_ushort.from_buffer(filho).value == 3 else 0
+            nome = controle.Invoke(-5003, 0, pythoncom.DISPATCH_PROPERTYGET, True, qual)  # accName
+            papel = controle.Invoke(-5006, 0, pythoncom.DISPATCH_PROPERTYGET, True, qual)  # accRole
+        finally:
+            if antes:
+                _u.SetThreadDpiAwarenessContext(antes)
         return str(nome or ""), PAPEIS.get(papel, "") if isinstance(papel, int) else ""
 
     class _Leitor:
@@ -369,6 +383,12 @@ else:
 
     def _tecla(nome: str) -> None:
         _x("key", {"tab": "Tab", "enter": "Return", "down": "Down", "shift+enter": "shift+Return"}[nome])
+
+
+def parada_ha() -> float:
+    """Segundos desde a última vez que a pessoa mexeu no mouse ou no teclado."""
+    ultima, agora = _parado_ha()
+    return max(0, agora - ultima) / 1000
 
 
 class Vez:

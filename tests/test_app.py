@@ -253,3 +253,145 @@ def test_lembrete_falado_vira_aviso_guardado(app):
         assert app._na_hora("avisos", "todos") == "Cancelei os avisos."
     finally:
         app.ferramentas.avisos.tirar()
+
+
+def test_tour_por_escrito(app, monkeypatch):
+    app.config.escuta = "local"
+    app.comecar_tour()
+    assert "função" in app.balao.texto.text() and app.escrever.isVisible() and app.balao.ouvido.text() == "1 de 4"
+    assert app.balao.folga > 0  # o balão sobe para dar lugar à caixa
+    for resposta in ("Coordenador comercial", "ERP e Excel", "lançar pedido", "ERP, todo dia", "não"):
+        app._enviou(resposta)
+    assert app.config.rotina["tarefas"] == [{"nome": "lançar pedido", "onde": "ERP, todo dia"}]  # já ficou guardado
+    app._enviou("não")
+    assert app.tour is None and not app.escrever.isVisible() and app.pedidos == []
+    assert "Coordenador comercial" in app.config.pessoal() and "lançar pedido" in app.balao.texto.text()
+    app.balao.respondido.emit("sim")
+    assert app.pedidos == ["vou te ensinar a lançar pedido"]
+
+
+def test_tour_para_no_meio_e_continua_depois(app):
+    app.comecar_tour()
+    app._enviou("Coordenador comercial")
+    app._enviou("depois")
+    assert app.tour is None and app.config.rotina["funcao"] == "Coordenador comercial"
+    app._enviou("abre o Excel")
+    assert app.pedidos == ["abre o Excel"]
+
+
+def test_depois_do_tour_a_ia_pergunta_o_que_falta(app, monkeypatch):
+    ligados = []
+    monkeypatch.setattr(app, "_observar", ligados.append)
+    app.comecar_tour()
+    for resposta in ("Vendas", "ERP", "lançar pedido", "ERP", "não", "não"):
+        app._enviou(resposta)
+    app.balao.respondido.emit("nao")
+    assert "observar" in app.balao.texto.text()
+    app.balao.respondido.emit("sim")
+    assert ligados == [True] and "o que falta" in app.pedidos[0] and "Lendo" in app.balao.ouvido.text()
+
+
+def test_pergunta_da_ia_abre_a_caixa_de_resposta(app):
+    app.pedir("lança água pro Bar do Porto")
+    app._respondeu("Quantos galões?")
+    assert app.escrever.isVisible() and "Responda aqui" in app.escrever.linha.placeholderText()
+    app._acabou()
+    app.escrever.linha.setText("cinquenta")
+    app.escrever._enviar()
+    assert app.pedidos[-1] == "cinquenta" and not app.escrever.isVisible() and app.balao.folga == 0
+    app._respondeu("Pronto, lancei.")
+    assert not app.escrever.isVisible()
+
+
+def test_sugestao_espera_a_pessoa_parar_e_nao_insiste(app, monkeypatch):
+    from piko.assistente import app as modulo
+    from piko.assistente.sugestoes import BomSenso, Sugestao
+
+    class Obs:
+        senso = BomSenso()
+
+    app.observador = Obs()
+    s = Sugestao("repetiu", "repetiu:x", "Vi você repetir 3 vezes.", passos=("Localizar", "Baixar", "Confirmar"))
+    monkeypatch.setattr(modulo, "parada_ha", lambda: 0.1)
+    app._sugerir(s, 0)
+    assert not app.balao.perguntando  # ela está no meio de algo
+    monkeypatch.setattr(modulo, "parada_ha", lambda: 5)
+    app._sugerir(s)
+    assert app.balao.perguntando
+    app.balao.respondido.emit("nao")
+    assert app.config.recusadas == {"repetiu:x": 1}
+    monkeypatch.setattr(modulo, "pedir_texto", lambda *_: "dar baixa")
+    app._sugerir(s)
+    app.pedir("que horas são")  # pediu outra coisa: a oferta sai, e não conta como recusa
+    assert not app.balao.perguntando and app.config.recusadas == {"repetiu:x": 1}
+    app._acabou()
+    app._sugerir(s)
+    app.balao.respondido.emit("sim")
+    assert app.pedidos == ["que horas são", "vou te ensinar a dar baixa"]
+
+
+class FerramentasFalsas:
+    def __init__(self):
+        self.ultimo_alvo, self.aulas = None, []
+
+    def novo_pedido(self, texto):
+        pass
+
+    def ensinar_como(self, nome):
+        self.aulas.append(("como", nome))
+
+    def ensinar_onde(self, nome):
+        self.aulas.append(("onde", nome))
+
+
+def test_errou_abre_a_aula_certa(app):
+    app.ferramentas = f = FerramentasFalsas()
+    assert app._aula("errou", "", "errou") == ""  # não houve pedido
+    app.ultimo_pedido = "lança 50 galões pro Bar do Porto"
+    app._aula("errou", "", "errou")
+    f.ultimo_alvo = ("clicar", "quitar")
+    app._aula("errou", "", "errou")
+    assert f.aulas == [("como", "lança 50 galões pro Bar do Porto"), ("onde", "quitar")]
+    app.resposta_anterior = "É o cliente São João Centro?"
+    assert app._aula("errou", "", "não é esse") == "" and len(f.aulas) == 2  # era resposta à pergunta dele
+    assert "Diga o nome" in app._aula("como", "", "vou te ensinar")
+
+
+def test_tarefa_ensinada_em_que_nada_muda_dispensa_a_ia(app):
+    from piko.executor import NaoDeu
+    from piko.licoes import Licao, Passo
+
+    feitas = []
+    app.ferramentas = f = FerramentasFalsas()
+    f.repetir = lambda licao, valores: feitas.append(licao.nome)
+    licao = Licao("como", ("fechar o caixa",), "erp", "Caixa", (Passo("clicar", "Fechar", "Caixa"),))
+    assert "como você me ensinou" in app._repetir("fecha o caixa", licao) and feitas == ["fechar o caixa"]
+
+    def falhar(licao, valores):
+        raise NaoDeu(
+            "parei no passo 1 de 1 (clicar em Fechar): a janela “Caixa” não está aberta. Resolva esse passo e x"
+        )
+
+    f.repetir = falhar
+    dito = app._repetir("fecha o caixa", licao)
+    assert "não está aberta" in dito and "Resolva" not in dito
+
+
+def test_pronto_por_voz_ou_toque_termina_a_aula(app):
+    import threading
+
+    for terminar in (lambda: app._final("Pronto."), app.tocar, app._atalho, lambda: app.balao.respondido.emit("sim")):
+        app.ensinando = True
+        app._decidiu = threading.Event()
+        app._abrir_aula("Faz pra eu ver", True)
+        app._final("nossa, que calor")  # conversa da sala
+        assert not app._decidiu.is_set()
+        terminar()
+        assert app._decidiu.is_set() and app._sim is True
+        app.ensinando = False
+    app.ensinando = True
+    app._decidiu = threading.Event()
+    app._abrir_aula("Faz pra eu ver", True)
+    app._final("deixa pra lá")
+    assert app._decidiu.is_set() and app._sim is False
+    app.ensinando = False

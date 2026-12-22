@@ -68,6 +68,7 @@ class Passo:
     valor: str = ""  # em escrever: o que foi posto no campo
     muda: bool = False  # o valor é outro a cada vez
     duplo: bool = False
+    abre: bool = False  # ao ensinar, este clique só abriu a tela onde a pessoa preencheu: não precisa de cartão
     lugar: Lugar | None = None
 
     def descrever(self) -> str:
@@ -183,6 +184,8 @@ def escrever(licao: Licao, com_exemplos: bool = True) -> str:
             linhas.append(f"muda = {'true' if p.muda else 'false'}  # true: o valor é outro a cada vez")
         if p.duplo:
             linhas.append("duplo = true")
+        if p.abre:
+            linhas.append("abre = true  # só abre a tela do passo seguinte: não pede autorização")
         if p.lugar:
             figura = f", figura = {_aspas(p.lugar.figura)}" if com_exemplos and p.lugar.figura else ""
             linhas.append(f"lugar = {{ canto = {_aspas(p.lugar.canto)}, x = {p.lugar.x}, y = {p.lugar.y}{figura} }}")
@@ -215,6 +218,7 @@ def _passo(dados: dict, onde: str) -> Passo:
         valor=_texto(dados, "valor", onde),
         muda=dados.get("muda") is True,
         duplo=dados.get("duplo") is True,
+        abre=dados.get("abre") is True,
         lugar=lugar,
     )
 

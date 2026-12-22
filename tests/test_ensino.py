@@ -320,3 +320,24 @@ def test_a_ia_recebe_as_licoes_do_pedido(sala):
 
 def test_lugar_de_canto():
     assert Lugar.de(790, 590, {"x": 0, "y": 0, "width": 800, "height": 600}).canto == "baixo-direita"
+
+
+def test_menu_que_so_abre_uma_tela_nao_pede_cartao():
+    from piko.assistente.ensino import _marcar_o_que_abre
+    from piko.licoes import Licao as L
+    from piko.licoes import Passo, escrever, interpretar
+
+    passos = [
+        Passo("clicar", "Baixar título", "Contas"),
+        Passo("escrever", "Número", "Baixar título", "1"),
+        Passo("clicar", "Confirmar", "Baixar título"),
+        Passo("clicar", "Excluir", "Contas"),
+        Passo("clicar", "Sim", "Tem certeza?"),
+        Passo("escrever", "Nome", "Contas", "x"),
+        Passo("clicar", "Salvar", "Contas"),
+        Passo("escrever", "Motivo", "Outra", "y"),
+    ]
+    marcados = _marcar_o_que_abre(passos)
+    assert [p.alvo for p in marcados if p.abre] == ["Baixar título"]  # Excluir e Salvar continuam com o cartão
+    licao = L("como", ("x",), "erp", "Contas", tuple(marcados))
+    assert interpretar(escrever(licao), "x") == licao

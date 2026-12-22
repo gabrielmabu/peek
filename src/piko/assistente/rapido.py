@@ -37,6 +37,7 @@ _REGRAS: list[tuple[str, str, str]] = [
     (r"que horas sao|que hora e|me diz as horas", "hora", ""),
     (r"que dia (e|e hoje|sera|sera hoje)|qual a data( de hoje)?|que data e hoje", "data", ""),
     (r"(dorme|durma|pode dormir|vai dormir|para de ouvir|pare de ouvir|desliga o microfone)", "dormir", ""),
+    (r"(vou|quero|deixa eu|posso)( te)? (contar|me apresentar|falar)( sobre| de| do| da)?( o| a)?( meu| minha)? (dia|rotina|trabalho|funcao).*|quero me apresentar|me entrevista", "contar", ""),
     (r"(limpa|apaga|tira)( os| o| esses| esse)? (desenhos?|rabiscos?|marcacoes|circulo)", "limpar", ""),
     (r"(faz|mostra|me mostra)( a| uma)? (demonstracao|apresentacao)|se apresenta|(o )?que voce (faz|sabe fazer)", "tour", ""),
 ]  # fmt: skip

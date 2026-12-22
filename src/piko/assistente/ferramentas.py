@@ -739,7 +739,7 @@ class Ferramentas(Mesa, Pastas, Ensino):
         palavras = {p for p in normalizar(valor).split() if len(p) > 2 and not p.isdigit()}
         return bool(palavras & set(normalizar(self.falado).split()) or numeros(valor) & numeros(self.falado))
 
-    def _clicar(self, janela: str, botao: str) -> dict:
+    def _clicar(self, janela: str, botao: str, so_abre: bool = False) -> dict:
         j = self._janela(self._real(janela))
         tela = self._ler(j["id"])
         alvo = tela.botao(botao)
@@ -752,7 +752,7 @@ class Ferramentas(Mesa, Pastas, Ensino):
             motivo = f"há {iguais} iguais. Use olhar e clicar_em" if iguais > 1 else "leia a tela de novo"
             motivo += ", ou use pedir_para_mostrar"
             raise NaoDeu(f"não há um único botão ativo chamado “{botao}”: {motivo}")
-        if self._grava(alvo.rotulo):
+        if self._grava(alvo.rotulo) and not so_abre:
             faltou, releu = self.pendentes.get(j["id"], (set(), True))
             nomes = ", ".join(sorted(n or "campo sem nome" for n in faltou))
             if not releu:

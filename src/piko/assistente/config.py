@@ -10,6 +10,7 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 from ..perfil import pasta_de_dados
+from .tour import Rotina
 
 SERVICO = "piko"
 
@@ -31,6 +32,10 @@ class Config:
     devagar: bool = False  # espera um pouco antes de cada clique, para acompanhar
     instrucoes: str = ""
     notas: list = field(default_factory=list)
+    rotina: dict = field(default_factory=dict)  # o que a pessoa contou no tour
+    observar: bool = False  # perceber tarefa repetida e oferecer ajuda. Só com a autorização dela
+    recusadas: dict = field(default_factory=dict)  # sugestão -> quantas vezes ela disse que não
+    convidado: bool = False  # já ofereceu o tour
     liberados: list = field(default_factory=list)  # programas com “sempre” no mouse e no teclado
 
     @classmethod
@@ -43,7 +48,7 @@ class Config:
 
     def pessoal(self) -> str:
         """O que vai junto no começo de cada conversa."""
-        partes = [self.instrucoes.strip(), *(f"- {n}" for n in self.notas)]
+        partes = [self.instrucoes.strip(), Rotina.de(self.rotina).texto(), *(f"- {n}" for n in self.notas)]
         return "\n".join(p for p in partes if p)
 
     def salvar(self) -> None:
