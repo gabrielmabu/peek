@@ -10,8 +10,10 @@ from pathlib import Path
 
 AQUI = Path(__file__).parent
 sys.path.insert(0, str(AQUI.parent.parent / "src"))
+from piqui import atalhos  # noqa: E402
 from piqui.assistente.atalho import escutar_atalho  # noqa: E402
 from piqui.assistente.ferramentas import Ferramentas  # noqa: E402
+from piqui.atalhos import escolher  # noqa: E402
 from piqui.mao import Mao  # noqa: E402
 
 cartoes, problemas = [], []
@@ -73,6 +75,23 @@ usar("organizar_janela", janela=j, acao="maximizar")
 conferir("maximizou", limites(j)["width"] >= tela_toda - 10)
 usar("apertar_teclas", janela=j, teclas="ctrl+a")
 usar("apertar_teclas", janela=j, teclas="delete")
+
+# O nome que a pessoa usa é o do atalho na área de trabalho.
+import win32com.client  # noqa: E402
+
+mesa = Path.home() / "Desktop"
+mesa.mkdir(exist_ok=True)
+atalho = win32com.client.Dispatch("WScript.Shell").CreateShortcut(str(mesa / "Sistema de Pedidos.lnk"))
+atalho.TargetPath = r"C:\Windows\System32\charmap.exe"
+atalho.Save()
+r = usar("abrir_programa", nome="o sistema de pedidos")
+conferir("abriu pelo atalho da área de trabalho", "Character Map" in r.get("titulo", ""))
+usar("abrir_programa", nome="sistema de pedidos")
+conferir("“sempre” valeu para abrir", cartoes.count("Abrir o programa “Sistema de Pedidos”?") == 1)
+subprocess.run(["taskkill", "/F", "/IM", "charmap.exe"], check=False, capture_output=True)
+da_loja = atalhos._da_loja()
+print("  programas que o Windows lista:", len(da_loja), list(da_loja)[:6])
+conferir("listou os programas da loja", bool(escolher("settings", da_loja) or escolher("configurações", da_loja)))
 
 r = usar("abrir_site", endereco="https://example.com")
 conferir("perguntou antes de abrir site desconhecido", "Abrir este site?" in cartoes)

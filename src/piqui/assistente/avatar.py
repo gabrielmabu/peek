@@ -362,7 +362,7 @@ class Balao(QWidget):
 
     def perguntar(self, titulo: str, detalhes: list[tuple[str, str]], sempre: str = "", dica: str = "") -> None:
         self.some.stop()
-        self.sempre.setText(f"Sempre no {sempre}")
+        self.sempre.setText("Sempre abrir" if sempre.startswith("abrir ") else f"Sempre no {sempre}")
         self.sempre.setVisible(bool(sempre))
         while self.linhas.count():
             item = self.linhas.takeAt(0).widget()
