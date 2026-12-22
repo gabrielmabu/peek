@@ -24,7 +24,7 @@ class MaoDeMesa:
 
     def __init__(self, titulo="Ana - WhatsApp - Google Chrome", programa="chrome.exe", foco="Digite uma mensagem"):
         self.titulo, self.programa, self.foco = titulo, programa, foco
-        self.feito, self.secreto = [], False
+        self.feito, self.secreto, self.papel = [], False, "textfield"
         self.botoes = ["Enviar", "Anexar"]
 
     def janelas(self):
@@ -43,7 +43,16 @@ class MaoDeMesa:
         estados = ["focused", "secure"] if self.secreto else ["focused"]
         na_barra = self.foco == BARRA
         pagina = [
-            campo("Digite uma mensagem" if na_barra else self.foco, 100, 500, "@s:m", "Oi, Ana", states=estados),
+            campo(
+                "Digite uma mensagem" if na_barra else self.foco,
+                100,
+                500,
+                "@s:m",
+                "Oi, Ana",
+                200,
+                self.papel,
+                states=[] if na_barra else estados,
+            ),
             texto("Consegue entregar amanhã?", 100, 300),
             *(no("button", b, 700, 500 + 40 * i, ref_id=f"@s:{b}") for i, b in enumerate(self.botoes)),
         ]
@@ -125,6 +134,46 @@ def test_sempre_vale_para_o_programa_e_nao_para_enviar(bancada):
     assert livres == ["chrome"] and len(cartoes) == 1
     assert f.usar("clicar", {"janela": "j1", "botao": "Enviar"})[1]
     assert f.usar("digitar", {"janela": "j1", "texto": "", "enter": True})[1] and len(cartoes) == 3
+
+
+def test_tecla_que_vale_por_clique_pede_cartao(bancada):
+    """Espaço e Enter num botão são um clique, e F2 no ERP pode ser gravar."""
+    m, f, cartoes = bancada(["sempre"])
+    f.usar("apertar_teclas", {"janela": "j1", "teclas": "ctrl+a"})
+    f.usar("apertar_teclas", {"janela": "j1", "teclas": "space"})
+    f.usar("apertar_teclas", {"janela": "j1", "teclas": "f5"})
+    assert len(cartoes) == 1 and len(feitos(m, "teclas")) == 3
+    m.papel = "button"
+    m.foco = "Enviar"
+    assert f.usar("apertar_teclas", {"janela": "j1", "teclas": "space"})[1]
+    assert cartoes[-1][0].startswith("Apertar space em")
+    antes = len(cartoes)
+    assert "botão" in f.usar("digitar", {"janela": "j1", "texto": "tudo certo", "enter": False})[0]
+    assert "tabela" in f.usar("colar_tabela", {"janela": "j1", "linhas": [["1", "2"]]})[0]
+    assert len(cartoes) == antes and not feitos(m, "digitar", "copiar_texto")
+    m.__dict__.update(titulo="ERP - Pedido", programa="erp.exe", papel="textfield", foco="Cliente")
+    assert f.usar("apertar_teclas", {"janela": "j1", "teclas": "f2"})[1] and "f2" in cartoes[-1][0]
+    m.__dict__.update(titulo="Documento1 - Word", programa="WINWORD.EXE", papel="button", foco="Salvar")
+    f.liberados.add("winword")
+    assert f.usar("digitar", {"janela": "j1", "texto": "", "enter": True})[1]
+    assert cartoes[-1][0] == "Apertar Enter para enviar?" and not feitos(m, "tecla")
+
+
+def test_tabela_nao_vai_para_o_terminal(bancada):
+    m, f, _ = bancada([True] * 5, titulo="Prompt", programa="cmd.exe", foco="")
+    for nome, extra in (("colar_tabela", {}), ("digitar_tabela", {"fim_da_linha": "enter"})):
+        assert f.usar(nome, {"janela": "j1", "linhas": [["del *.*"]], **extra})[1]
+    assert not feitos(m, "copiar_texto", "digitar", "tecla")
+
+
+def test_site_chamado_piqui_aparece_e_o_mascote_nao(bancada):
+    import os
+
+    m, f, _ = bancada(titulo="Piqui: fale o que precisa - Google Chrome")
+    assert len(json.loads(f.usar("listar_janelas", {})[0])["janelas"]) == 1
+    um = m.janelas()[0]
+    m.janelas = lambda: [{**um, "pid": os.getpid(), "title": "Piqui"}, {**um, "app_name": "Piqui.exe"}]
+    assert json.loads(f.usar("listar_janelas", {})[0])["janelas"] == []
 
 
 def test_enter_em_busca_nao_pergunta(bancada):

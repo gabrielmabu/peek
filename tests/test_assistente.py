@@ -196,6 +196,27 @@ def test_conversa_com_outro_modelo_usa_as_mesmas_regras():
         AgenteCompativel("http://exemplo.com/v1", "", f, None, None, None, "m")
 
 
+def test_gemini_segue_sem_o_ajuste_que_o_modelo_recusar(monkeypatch):
+    from piqui.assistente import compativel
+
+    corpos = []
+
+    def pedir(url, chave, corpo, prazo=0):
+        corpos.append(dict(corpo))
+        if "reasoning_effort" in corpo:
+            raise RuntimeError("o modelo recusou o pedido (reasoning_effort)")
+        return {"choices": [{"message": {"role": "assistant", "content": "Oi!"}}]}
+
+    monkeypatch.setattr(compativel, "pedir", pedir)
+    _, f, _ = preparar()
+    nada = lambda *_: None  # noqa: E731
+    a = compativel.AgenteCompativel(
+        "https://generativelanguage.googleapis.com/v1beta/openai", "k", f, nada, nada, nada, "gemini"
+    )
+    assert a.conversar("oi") == "Oi!" and a.conversar("oi de novo") == "Oi!"
+    assert ["reasoning_effort" in c for c in corpos] == [True, False, False]
+
+
 def test_ligar_ao_claude_preserva_o_que_ja_existe(tmp_path):
     from piqui.assistente.config import desligar_do_claude, ligar_ao_claude
 

@@ -122,6 +122,7 @@ class Agente:
     def recomecar(self) -> None:
         self.historico = []
         self.contexto = self.imagens = 0
+        self.ferramentas.lidos.clear()  # a IA esqueceu o que viu, então nada disso pode ir parar em outro lugar
 
     def _abertura(self, pedido: str) -> str:
         agora = dt.datetime.now()

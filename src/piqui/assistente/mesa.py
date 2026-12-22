@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import datetime as dt
+import os
 import re
 import time
 import webbrowser
@@ -45,6 +46,9 @@ TECLAS_COM_LICENCA = {
     "escape", "f2", "f3", "f5", "alt+f1", "shift+up", "shift+down", "shift+left", "shift+right", "alt+left",
     "alt+right", "alt+down", "space", "backspace", "insert", "ctrl+up", "ctrl+down", "ctrl+left", "ctrl+right",
 }  # fmt: skip
+# No sistema da empresa, F2, F3 e F5 podem ser gravar ou excluir. Só no navegador e no Excel o efeito é conhecido.
+TECLAS_F = {"f2", "f3", "f5"}
+BOTOES = {"button", "menubutton", "menuitem", "link", "tab"}
 VALIDADE = 180  # segundos sem uso até a licença da janela cair
 
 
@@ -259,6 +263,12 @@ class Mesa:
     def _programa(j: dict) -> str:
         return normalizar(PureWindowsPath(j.get("app_name", "")).stem)
 
+    def _nossa(self, j: dict) -> bool:
+        """Mascote, balão e outra cópia do Piqui não contam. Um site chamado Piqui conta."""
+        programa = self._programa(j)
+        pelo_python = programa.startswith("python") and j.get("title", "").startswith("Piqui")
+        return j.get("pid") == os.getpid() or programa.startswith("piqui") or pelo_python
+
     def _impedir(self, j: dict) -> None:
         programa, titulo = self._programa(j), normalizar(j.get("title", ""))
         if programa in COFRES or any(c in titulo.split() for c in COFRES):
@@ -379,7 +389,7 @@ class Mesa:
             if not j.get("minimized")
             and j["bounds"]["x"] <= x <= j["bounds"]["x"] + j["bounds"]["width"]
             and j["bounds"]["y"] <= y <= j["bounds"]["y"] + j["bounds"]["height"]
-            and not j.get("title", "").startswith("Piqui")
+            and not self._nossa(j)
         ]
         frente = [j for j in achadas if j.get("is_focused")] or achadas
         if len(frente) != 1:
@@ -426,6 +436,9 @@ class Mesa:
     def _arrastar(self, janela: str, x1: float, y1: float, x2: float, y2: float) -> dict:
         j, ax, ay = self._ponto(janela, x1, y1)
         _, bx, by = self._ponto(janela, x2, y2)
+        if self._programa(j) == "explorer":  # arrastar arquivo pode mover, apagar ou enviar
+            if not self.autorizar("Arrastar no Explorador de arquivos?", [("Janela", j.get("title", ""))]):
+                raise NaoDeu("a pessoa não autorizou arrastar arquivos")
         self._preparar(j)
         antes = {k["id"] for k in self.mao.janelas()}
         with self.quadro.caminho_livre():
@@ -489,6 +502,10 @@ class Mesa:
 
     # --- teclado ---
 
+    @staticmethod
+    def _num_botao(tela: Tela) -> bool:
+        return bool(tela.foco) and tela.foco[0] in BOTOES
+
     def _resumo(self, id_: str, tela: Tela | None = None) -> list[tuple[str, str]]:
         """O que está escrito na janela agora, para a pessoa conferir no cartão."""
         try:
@@ -515,6 +532,9 @@ class Mesa:
         if tela.foco_na_barra:
             # A barra de endereço é porta de saída: só abrir_site navega, porque confere o destino.
             raise NaoDeu("o cursor está na barra de endereço. Para abrir um site, use abrir_site")
+        if texto and self._num_botao(tela):
+            # Num botão ou menu, cada letra pode ser um atalho, e espaço é um clique.
+            raise NaoDeu("o cursor está num botão ou menu, não num campo. Clique no campo antes")
         self._conferir_destino(j, tela, texto)
         if programa in TERMINAIS:
             detalhes = [("Janela", j["title"]), ("Texto", texto)]
@@ -528,7 +548,8 @@ class Mesa:
         self.vez.terminei()
         if enter:
             busca = tela.foco and any(b in normalizar(tela.foco[1]) for b in BUSCA)
-            if programa not in ENTER_LIVRE and not busca:
+            # Com o cursor num botão, Enter é um clique. Aí pergunta até no Word.
+            if self._num_botao(tela) or (programa not in ENTER_LIVRE and not busca):
                 detalhes = [("Janela", j["title"]), *self._resumo(j["id"])]
                 if not self.autorizar("Apertar Enter para enviar?", detalhes):
                     raise NaoDeu("escrevi, mas a pessoa não autorizou o Enter")
@@ -543,9 +564,7 @@ class Mesa:
         self._conferir_tabela(linhas)
         j = self._preparar(self._janela(self._real(janela)))
         tela = self._ler(j["id"])
-        if tela.foco_secreto:
-            raise NaoDeu("o cursor está num campo de senha")
-        self._conferir_destino(j, tela, _em_texto(linhas))
+        self._conferir_lugar_da_tabela(j, tela, linhas)
         total = len(linhas)
         for n, linha in enumerate(linhas, 1):
             self.avisar(f"Linha {n} de {total}")
@@ -567,13 +586,18 @@ class Mesa:
         self._conferir_tabela(linhas)
         j = self._preparar(self._janela(self._real(janela)))
         tela = self._ler(j["id"])
-        self._conferir_destino(j, tela, _em_texto(linhas))
+        self._conferir_lugar_da_tabela(j, tela, linhas)
         limpo = [[" ".join(str(v).split()) for v in linha] for linha in linhas]
         self.mao.copiar_texto("\r\n".join("\t".join(linha) for linha in limpo))
         self.mao.trazer_para_frente(j["id"])
         self.mao.teclas("ctrl+v", j["id"], trazer=False)
         self.vez.terminei()
         return self._depois(janela, set(tela.textos), {k["id"] for k in self.mao.janelas()}, tela)
+
+    def _conferir_lugar_da_tabela(self, j: dict, tela: Tela, linhas: list) -> None:
+        if self._programa(j) in TERMINAIS or tela.foco_secreto or tela.foco_na_barra or self._num_botao(tela):
+            raise NaoDeu("o cursor não está numa tabela. Clique na primeira célula antes")
+        self._conferir_destino(j, tela, _em_texto(linhas))
 
     @staticmethod
     def _conferir_tabela(linhas: list) -> None:
@@ -649,7 +673,7 @@ class Mesa:
             mudou = [
                 j
                 for j in self.mao.janelas()
-                if j.get("title") and antes.get(j["id"]) != j["title"] and not j["title"].startswith("Piqui")
+                if j.get("title") and antes.get(j["id"]) != j["title"] and not self._nossa(j)
             ]
             if mudou:
                 j = next((k for k in mudou if k.get("is_focused")), mudou[0])
