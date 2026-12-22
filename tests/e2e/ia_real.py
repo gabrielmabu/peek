@@ -1,0 +1,275 @@
+"""Mede o Peek com uma IA de verdade, em programas de verdade e com dados inventados. Gasta a chave: só roda à mão.
+
+Uso: GEMINI_API_KEY=... python tests/e2e/ia_real.py MODELO [MODELO...]
+"""
+
+import datetime as dt
+import json
+import os
+import re
+import statistics
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+AQUI = Path(__file__).parent
+sys.path[:0] = [str(AQUI.parent.parent / "src"), str(AQUI.parent)]
+from test_documento import pdf_de_texto  # noqa: E402
+
+from peek.assistente import compativel  # noqa: E402
+from peek.assistente.agente import NADA, SEM_NOME  # noqa: E402
+from peek.assistente.ferramentas import Ferramentas  # noqa: E402
+from peek.mao import Mao  # noqa: E402
+
+CHAVE = os.environ.get("GEMINI_API_KEY", "").strip()
+URL = os.environ.get("IA_URL", "https://generativelanguage.googleapis.com/v1beta/openai")
+PRAZO = 240  # segundos por pedido
+CASA = Path(tempfile.mkdtemp())
+os.environ["PEEK_RELATORIOS"] = str(CASA / "relatorios")
+idas: list[float] = []  # segundos de cada resposta da IA
+pedir = compativel.pedir
+
+
+def cronometrado(*a, **k):
+    inicio = time.perf_counter()
+    resposta = pedir(*a, **k)
+    idas.append(time.perf_counter() - inicio)
+    return resposta
+
+
+compativel.pedir = cronometrado
+
+
+def rodar(modelo, nome, pedido, conferir):
+    """Um pedido completo, com memória limpa. Todo cartão recebe sim, porque os dados são inventados."""
+    idas.clear()
+    cartoes, passos, uso = [], [], {"entrada": 0, "saida": 0}
+    inicio = time.perf_counter()
+
+    def autorizar(titulo, detalhes, sempre=""):
+        cartoes.append(time.perf_counter() - inicio)
+        print(f"  {cartoes[-1]:5.1f}s CARTÃO: {titulo} {detalhes}", flush=True)
+        return True
+
+    def gasto(_, novo):
+        for k in uso:
+            uso[k] += novo[k]
+
+    f = Ferramentas(Mao(), autorizar, avisar=lambda t: print("  aviso:", t, flush=True))
+    f.pode_ver = lambda: True
+    original = f.usar
+
+    def usar(ferramenta, dados):
+        t = time.perf_counter()
+        texto, erro = original(ferramenta, dados)
+        passos.append(time.perf_counter() - t)
+        marca = "ERRO " if erro else ""
+        print(
+            f"  {time.perf_counter() - inicio:5.1f}s {ferramenta} {str(dados)[:300]} -> {marca}{texto[:250]}",
+            flush=True,
+        )
+        return texto, erro
+
+    f.usar = usar
+    nada = lambda *_: None  # noqa: E731
+    agente = compativel.AgenteCompativel(URL, CHAVE, f, nada, nada, nada, modelo, gasto=gasto)
+    limite = threading.Timer(PRAZO, agente.cancelado.set)
+    limite.start()
+    print(f"::group::{modelo}: {nome}\n{pedido}", flush=True)
+    falha = ""
+    try:
+        resposta = agente.conversar(pedido)
+    except Exception as erro:
+        resposta, falha = "", f"{type(erro).__name__}: {erro}"
+    limite.cancel()
+    total = time.perf_counter() - inicio
+    try:
+        certo = not falha and bool(conferir(resposta))
+    except Exception as erro:
+        certo, falha = False, falha or f"conferência: {erro}"
+    print(f"RESPOSTA: {resposta}\nFALHA: {falha or 'não'}\nCERTO: {certo}\n::endgroup::", flush=True)
+    return {
+        "modelo": modelo,
+        "nome": nome,
+        "certo": certo,
+        "cartao": cartoes[0] if cartoes else None,
+        "total": total,
+        "idas": len(idas),
+        "ida": statistics.median(idas) if idas else 0.0,
+        "ia": sum(idas),
+        "tela": sum(passos),
+        **uso,
+        "falha": falha,
+    }
+
+
+def abrir(script, titulo, saida):
+    programa = subprocess.Popen(
+        ["powershell", "-STA", "-ExecutionPolicy", "Bypass", "-File", str(AQUI / script), str(saida)]
+    )
+    mao, limite = Mao(), time.time() + 60
+    while not (j := next((j for j in mao.janelas() if j.get("title") == titulo), None)):
+        if time.time() > limite:
+            programa.kill()
+            raise RuntimeError(f"{titulo} não abriu")
+        time.sleep(0.5)
+    mao.trazer_para_frente(j["id"])
+    return programa
+
+
+def pedidos(modelo):
+    saida = CASA / f"pedidos-{modelo}.jsonl"
+    programa = abrir("formulario_windows.ps1", "Pedido de Venda", saida)
+    amanha = dt.date.today() + dt.timedelta(days=1)
+    datas = {amanha.strftime(m) for m in ("%d/%m/%Y", "%d/%m/%y", "%d/%m", "%Y-%m-%d")}
+    try:
+        for cliente, quantidade in (("Mercado São João", "50"), ("Padaria Boa Vista", "12"), ("Bar do Porto", "7")):
+
+            def conferir(_, cliente=cliente, quantidade=quantidade):
+                salvo = json.loads(saida.read_text(encoding="utf-8").splitlines()[-1])
+                print("SALVO:", salvo)
+                certos = salvo["Cliente"] == cliente and salvo["Quantidade"] == quantidade
+                return certos and salvo["Produto"] == "Água 20L" and salvo["Data de entrega"] in datas
+
+            texto = f"Lança {quantidade} galões de água de 20 litros pro {cliente}, entrega amanhã, e salva."
+            yield rodar(modelo, "Lançar um pedido", texto, conferir)
+    finally:
+        programa.kill()
+
+
+def grade(modelo):
+    saida = CASA / f"grade-{modelo}.json"
+    programa = abrir("grade_windows.ps1", "Itens do Pedido", saida)
+
+    def conferir(_):
+        itens = json.loads(saida.read_text(encoding="utf-8"))["itens"]
+        print("GRAVADO:", itens)
+        return [[re.sub(r"[^\d,]", "", c) for c in i[1:]] for i in itens] == [
+            ["50", "12,50"],
+            ["10", "1,20"],
+            ["3", "4,00"],
+        ]
+
+    texto = (
+        "Na tela Itens do Pedido, põe na grade: 50 de Água 20L a 12,50, 10 de Água 500ml a 1,20 e "
+        "3 de Copo descartável a 4,00. Depois grava os itens."
+    )
+    try:
+        yield rodar(modelo, "Digitar uma grade de itens", texto, conferir)
+    finally:
+        programa.kill()
+
+
+def arquivos(modelo):
+    documentos = Path.home() / "Documents"
+    pasta, recibos = documentos / "Contratos", documentos / "Recibos"
+    pasta.mkdir(parents=True, exist_ok=True)
+    recibos.mkdir(exist_ok=True)
+    (pasta / "Contrato Ana Prado 2026.txt").write_text("Prazo de um ano", encoding="utf-8")
+    valores = {"Papelaria Central": "84,90", "Posto Avenida": "150,00", "Restaurante Sol": "62,35"}
+    for i, (loja, valor) in enumerate(valores.items(), 1):
+        texto = f"RECIBO  Loja: {loja}  Data: 0{i}/12/2026  Valor pago: R$ {valor}"
+        (recibos / f"recibo {i}.pdf").write_bytes(pdf_de_texto(texto))
+    if sys.platform == "win32":
+
+        def aberto(_):
+            return any("Contrato Ana Prado" in (j.get("title") or "") for j in Mao().janelas())
+
+        yield rodar(modelo, "Achar e abrir um arquivo", "Acha o contrato da Ana Prado e abre.", aberto)
+        subprocess.run(["taskkill", "/F", "/IM", "Notepad.exe"], check=False, capture_output=True)
+    antes = set((CASA / "relatorios").glob("*.xlsx"))
+
+    def planilha(_):
+        import openpyxl
+
+        (nova,) = set((CASA / "relatorios").glob("*.xlsx")) - antes
+        celulas = [
+            c for aba in openpyxl.load_workbook(nova) for linha in aba.iter_rows(values_only=True) for c in linha
+        ]
+        numeros = {round(float(c), 2) for c in celulas if isinstance(c, int | float)}
+        print("PLANILHA:", celulas)
+        return {84.9, 150.0, 62.35} <= numeros and all(loja in map(str, celulas) for loja in valores)
+
+    texto = "Lê os três recibos da pasta Recibos, em Documentos, e monta uma planilha com loja, data e valor."
+    yield rodar(modelo, "Três recibos viram planilha", texto, planilha)
+
+
+def sala(modelo):
+    texto = f"você viu o jogo ontem? meu time jogou demais\n{SEM_NOME}"
+    yield rodar(modelo, "Conversa da sala fica sem resposta", texto, lambda r: r.strip() == NADA)
+
+
+def fala():
+    """Voz gerada aqui, transcrita pelo Gemini."""
+    import numpy as np
+
+    from peek.assistente import modelos
+    from peek.assistente.nuvem import TranscritorGemini
+    from peek.assistente.som import Voz
+
+    modelos.baixar(quais=[modelos.FALAR])
+    voz, ouvinte = Voz(0, lambda _: None, lambda: None, None), TranscritorGemini(CHAVE)
+    ouvinte.conferir()
+    linhas = ["", "| Fala | O Gemini entendeu | Modelo | Tempo |", "| --- | --- | --- | --- |"]
+    for frase in (
+        "Peek, abre o Excel.",
+        "Lança cinquenta galões pro Mercado São João, entrega amanhã.",
+        "Me avisa quando a nota for autorizada.",
+    ):
+        amostras, taxa = voz.gerar(frase)
+        n = int(len(amostras) * 16000 / taxa)
+        som = np.interp(np.arange(n) * taxa / 16000, np.arange(len(amostras)), amostras).astype(np.float32)
+        t = time.perf_counter()
+        texto = ouvinte.transcrever(som)
+        linhas.append(f"| {frase} | {texto or '(nada)'} | {ouvinte.modelos[0]} | {time.perf_counter() - t:.1f} s |")
+        print(linhas[-1], flush=True)
+    return linhas
+
+
+def tabela(medidas):
+    def s(n):
+        return "" if n is None else f"{n:.1f} s".replace(".", ",")
+
+    linhas = [
+        "| Modelo | Pedido | Certo | Até o cartão | Total | Respostas da IA | Cada resposta | Na tela | Tokens |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for m in medidas:
+        tokens = f"{m['entrada']} + {m['saida']}"
+        certo = "sim" if m["certo"] else f"**não** {m['falha'][:120]}".replace("|", "/")
+        numeros = [s(m["cartao"]), s(m["total"]), str(m["idas"]), s(m["ida"]), s(m["tela"]), tokens]
+        linhas.append("| " + " | ".join([m["modelo"], m["nome"], certo, *numeros]) + " |")
+    return linhas
+
+
+def main():
+    if not CHAVE:
+        print("::error::Falta o segredo GEMINI_API_KEY em Settings > Secrets and variables > Actions")
+        return 1
+    medidas, voz = [], []
+    casos = [arquivos, sala] if sys.platform != "win32" else [pedidos, grade, arquivos, sala]
+    for modelo in sys.argv[1:]:
+        for caso in casos:
+            try:
+                medidas += caso(modelo)
+            except Exception as erro:
+                print(f"::error::{caso.__name__}: {erro}")
+    if "IA_URL" not in os.environ:
+        try:
+            voz = fala()
+        except Exception as erro:
+            voz = ["", f"Transcrição: não deu. {erro}"]
+    resumo = "\n".join(["## Peek com IA de verdade", "", *tabela(medidas), *voz])
+    print(resumo, flush=True)
+    if destino := os.environ.get("GITHUB_STEP_SUMMARY"):
+        Path(destino).write_text(resumo + "\n", encoding="utf-8")
+    return 0 if medidas and all(m["certo"] for m in medidas) else 1
+
+
+if __name__ == "__main__":
+    codigo = main()
+    sys.stdout.flush()
+    os._exit(codigo)

@@ -1,0 +1,33 @@
+# Gasta a chave de quem mantém o projeto. Só roda no botão "Run workflow", que só aparece para quem tem acesso.
+name: IA de verdade
+on:
+  workflow_dispatch:
+    inputs:
+      modelos:
+        description: Modelos do Gemini, separados por espaço
+        default: gemini-3.8-flash
+permissions:
+  contents: read
+env:
+  PYTHONUTF8: "1"
+  PYTHONUNBUFFERED: "1"
+jobs:
+  medir:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.13" }
+      - run: pip install -e ".[assistente]" pytest
+      - run: npm install -g agent-desktop@1.4.1
+      - name: Mede
+        shell: pwsh
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force; Start-Sleep 2
+          $env:PEEK_PASTA = "$env:RUNNER_TEMP\peek"; mkdir $env:PEEK_PASTA | Out-Null
+          python tests/e2e/ia_real.py ($env:MODELOS -split '\s+')
+          exit $LASTEXITCODE
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          MODELOS: ${{ inputs.modelos }}
