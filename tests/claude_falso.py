@@ -6,7 +6,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 
 def servir(roteiro):
-    """`roteiro` recebe (número do turno, corpo do pedido) e devolve a lista de blocos."""
+    """`roteiro` recebe (número do turno, corpo do pedido) e devolve a lista de blocos, ou o texto de uma recusa."""
     pedidos = []
 
     class H(BaseHTTPRequestHandler):
@@ -17,6 +17,13 @@ def servir(roteiro):
             corpo = json.loads(self.rfile.read(int(self.headers["content-length"])))
             pedidos.append(corpo)
             blocos = roteiro(len(pedidos), corpo)
+            if isinstance(blocos, str):
+                erro = {"type": "error", "error": {"type": "invalid_request_error", "message": blocos}}
+                self.send_response(400)
+                self.send_header("content-type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps(erro).encode())
+                return
             motivo = "tool_use" if any(b["type"] == "tool_use" for b in blocos) else "end_turn"
             self.send_response(200)
             self.send_header("content-type", "text/event-stream")

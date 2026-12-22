@@ -94,6 +94,31 @@ def test_limite_do_dia_nao_fica_esperando():
     assert len(recebidos[1]["messages"]) == 2 and "lança o pedido" in recebidos[1]["messages"][1]["content"]
 
 
+def test_ajuste_recusado_nao_impede_a_conversa():
+    """O primeiro pedido de verdade não pode morrer por causa de um detalhe que a API mudou."""
+    import anthropic
+
+    recusas = [
+        "tools.3.custom: Schema is too complex for strict compilation",
+        "thinking: adaptive thinking is not supported on this model",
+        "output_config.effort: Extra inputs are not permitted",
+    ]
+
+    url, pedidos = servir(lambda n, corpo: recusas.pop(0) if recusas else [{"type": "text", "text": "Pronto."}])
+    _, f, _ = preparar()
+    cliente = anthropic.Anthropic(api_key="teste", base_url=url, max_retries=0)
+    a = Agente(cliente, f, nada, nada, nada, "claude-sonnet-5-6")
+    assert a.conversar("oi") == "Pronto." and len(pedidos) == 4
+    assert any(t.get("strict") for t in pedidos[0]["tools"]) and "thinking" in pedidos[0]
+    ultimo = pedidos[-1]
+    assert not any(t.get("strict") for t in ultimo["tools"]) and len(ultimo["tools"]) == len(pedidos[0]["tools"])
+    assert "thinking" not in ultimo and "output_config" not in ultimo and "cache_control" in ultimo
+    recusas.append("messages: roles must alternate")  # isso é defeito nosso: precisa aparecer
+    with pytest.raises(anthropic.BadRequestError):
+        a.conversar("de novo")
+    assert len(pedidos) == 5
+
+
 def test_conversa_que_recomeca_sabe_o_que_foi_dito(monkeypatch):
     import anthropic
 
