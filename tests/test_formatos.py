@@ -110,6 +110,9 @@ def test_iguais_aceita_formato_mas_nao_valor():
     assert iguais("22/12/2026", "22/12/26", "data")
     assert iguais("11222333000181", "11.222.333/0001-81", "cnpj")
     assert iguais("Mercado Bom Preço", "MERCADO BOM PREÇO", "texto")
+    assert iguais("3", "3 - Ana Lima", "texto") and iguais("3", "0003 ANA LIMA", "texto")  # o sistema achou o código
+    assert not iguais("3", "31 - Outro", "texto") and not iguais("3", "3.000,00", "numero")
+    assert not iguais("12", "12/01/2026", "texto") and not iguais("Ana", "Ana Lima", "texto")
     assert not iguais("50", "5", "numero")
     assert not iguais("Mercado Bom Preço", "Mercado Bom Pre", "texto")
     assert not iguais("", "sobra", "texto")

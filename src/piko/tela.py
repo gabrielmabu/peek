@@ -24,6 +24,7 @@ TIPOS = {
     "radiobutton": "opcao",
 }
 ITENS_DE_LISTA = {"menuitem", "option", "listitem", "treeitem"}
+SEM_NOME = " (sem nome)"  # o fim do nome que um campo ganha quando ninguém soube dizer qual é
 
 # Campo com um destes nomes nunca é lido, mostrado à IA ou preenchido,
 # mesmo que o programa não avise que ele é secreto.

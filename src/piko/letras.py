@@ -6,6 +6,7 @@ mudos. A foto da janela, lida aqui mesmo, devolve os nomes. Serve também para o
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import sys
 from collections.abc import Callable
@@ -136,17 +137,17 @@ class Letras:
         marca = (tela.titulo, tela.dentro, b["width"], b["height"], *lugares)
         antes = self.lidas.get(janela["id"])
         if de_novo or not antes or antes[0] != marca:
-            try:
+            linhas = None
+            with contextlib.suppress(ErroMao, OSError):
                 imagem, onde = fotografar(self.mao, janela)
-            except (ErroMao, OSError):
-                return []
-            linhas = self.ler(imagem)
-            if linhas is None:
-                return []  # sem guardar: da próxima vez pode dar
-            dx, dy = onde["x"] - b["x"], onde["y"] - b["y"]
-            trechos = [trecho for linha in linhas for trecho in juntar(linha)]
-            escritos = [(t, Caixa(c.x + dx, c.y + dy, c.largura, c.altura)) for t, c in trechos]
-            antes = self.lidas[janela["id"]] = (marca, escritos)
+                linhas = self.ler(imagem)
+            if linhas is not None:
+                dx, dy = onde["x"] - b["x"], onde["y"] - b["y"]
+                trechos = [trecho for linha in linhas for trecho in juntar(linha)]
+                escritos = [(t, Caixa(c.x + dx, c.y + dy, c.largura, c.altura)) for t, c in trechos]
+                antes = self.lidas[janela["id"]] = (marca, escritos)
+            elif de_novo or not antes or antes[0][:4] != marca[:4]:
+                return []  # sem guardar: da próxima vez pode dar. Na mesma tela, os nomes de antes continuam valendo
         return [(t, Caixa(c.x + b["x"], c.y + b["y"], c.largura, c.altura)) for t, c in antes[1]]
 
     def onde(self, janela: dict, tela: Tela, nome: str) -> Caixa | None:
