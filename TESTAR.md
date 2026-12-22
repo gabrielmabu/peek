@@ -52,9 +52,11 @@ sistemas de empresa, com o Excel instalado e com um microfone comum. É isso que
 | --- | --- |
 | Menu **Me ensinar > Contar o meu dia** | Quatro perguntas por escrito, no balão |
 | "Vou te ensinar a lançar um pedido". Fazer a tarefa inteira, sem pressa, e tocar em **Pronto** | Mostra os passos. Têm de ser os que você fez: cliente, número e itens com "muda a cada vez" |
+| Nos passos, ler o nome dos campos | São os da tela. Em programa antigo, ele lê o nome pela imagem: anote o que vier errado ou como "campo 3 (sem nome)" |
 | Um valor apareceu como "sempre" e devia mudar: **Perguntar todos os valores** | Guarda, e passa a perguntar o que você não disser |
 | Pedir a mesma tarefa com outros dados | Repete sozinho e para no cartão antes de salvar |
 | Pedir de novo sem dizer um dos dados | Pergunta o que falta, sem inventar |
+| Pedir com algo que não estava na aula, como "com desconto de 10" | Preenche isso também ou avisa. Nunca grava calado sem o que você pediu |
 | "Vou te mostrar onde fica…", com um botão que ele não achou | Você clica em cima, e nada é apertado. Depois, "clica em…" acerta |
 | Um valor veio errado no cartão: **Corrigir e me ensinar** | Você arruma na tela, e da próxima vez ele acerta |
 | Ele clicou no lugar errado: "errou" | Pede para você mostrar o certo |

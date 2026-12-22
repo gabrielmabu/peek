@@ -18,7 +18,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from .. import atalhos, avisos
+from .. import atalhos, avisos, letras
 from ..arquivos import ArquivoRecusado
 from ..cerebro import Item, SemIA, conferir_valor, ligar_colunas
 from ..diario import Diario
@@ -33,7 +33,7 @@ from ..planilha import Planilha, PlanilhaInvalida, gravar_relatorio, lancar, ler
 from ..relatorio import OPERACOES, abrir_arquivo, coluna, criar, resumir
 from ..teclado import NO_WINDOWS, PessoaNoComando, bloqueada, classes, digitar, opcoes_das_listas
 from ..tela import Botao, Caixa, Campo, Tela, TelaMudou
-from ..texto import normalizar, numeros
+from ..texto import contem, normalizar, numeros
 from . import ensino, mesa, pastas, receitas
 from .ensino import Ensino
 from .mesa import CONTAM_TUDO, TECLAS_COM_LICENCA, TECLAS_F, TERMINAIS, Coberto, Mesa
@@ -224,6 +224,7 @@ class Lancamento:
     apagados: set[str] = field(default_factory=set)  # a lição escreve neles, mas desta vez vão em branco
     avisada: bool = False  # a IA já foi mandada perguntar
     ensinado: bool = False  # foi por uma lição: o que a pessoa deixou vazio ao ensinar é assim mesmo
+    cobrada: bool = False  # a IA já soube que esqueceu algo que a pessoa falou
 
 
 class Ferramentas(Mesa, Pastas, Ensino):
@@ -247,6 +248,7 @@ class Ferramentas(Mesa, Pastas, Ensino):
         self.falado = ""  # o que a pessoa disse nesta conversa
         self.lancamentos: dict[str, Lancamento] = {}  # janela -> o que a IA escreveu nela neste pedido
         self.letras = Letras(mao)
+        letras.aquecer()
         self.donos: dict[str, int] = {}  # janela -> processo, para saber se a que abriu é do mesmo programa
         self.iniciar_mesa()
         self.iniciar_pastas()
@@ -675,6 +677,13 @@ class Ferramentas(Mesa, Pastas, Ensino):
             erros = self._na_mao(tela, [i for i in itens if not iguais(i.valor, i.campo.valor, i.tipo)])
             depois = self._ler(tela.janela)
             resultados = conferir(tela, depois, itens, erros)
+            faltam = [i for i, r in zip(itens, resultados, strict=True) if not r.ok and i.campo.id not in erros]
+            if faltam and not tela.pagina and not self.parou():
+                # O programa pode ter desfeito o primeiro campo ao fechar outra coisa. Uma pessoa escreveria de novo.
+                de_novo = [(i, self._mesmo_campo(depois, i.campo)) for i in faltam]
+                self._na_mao(depois, [replace(i, campo=c) for i, c in de_novo if c])
+                depois = self._ler(tela.janela)
+                resultados = conferir(tela, depois, itens, erros)
         else:
             depois, resultados = preencher(self.mao, tela, itens, perfil, lambda: self._ler(tela.janela))
         self.telas[janela] = depois
@@ -690,15 +699,22 @@ class Ferramentas(Mesa, Pastas, Ensino):
         faltou -= {r.rotulo for r in resultados if r.ok}
         if faltou := faltou | {r.rotulo for r in resultados if not r.ok}:
             self.pendentes[tela.janela] = (faltou, False)
+        eram, escritos = {c.rotulo: c.valor for c in tela.campos}, {i.campo.rotulo for i in itens}
+        sozinhos = {c.rotulo: c.valor[:200] for c in depois.campos if c.rotulo and c.rotulo not in escritos and c.valor}
+        sozinhos = {n: v for n, v in sozinhos.items() if n in eram and eram[n] != v}
         return {
             "campos": [{"nome": r.rotulo, "conferido": r.ok, "ficou": r.lido, "motivo": r.motivo} for r in resultados],
             "salvo": False,
+            **({"o_programa_preencheu": sozinhos} if sozinhos else {}),
             **({"troquei": trocas} if trocas else {}),
         }
 
     @staticmethod
     def _so_digitando(tela: Tela, itens: list[Item]) -> bool:
-        """O programa foi feito em Delphi? Nele, o que é escrito direto aparece no campo e some na hora de gravar."""
+        """Programa antigo: só busca o cliente, calcula e guarda o valor quando alguém digita e sai do campo. Em Delphi,
+        o que é escrito direto aparece no campo e some na hora de gravar."""
+        if any(i.campo.origem in ("imagem", "") for i in itens if i.campo.tipo == "texto"):
+            return True
         pontos = [(i.campo.caixa.x + i.campo.caixa.largura / 2, i.campo.caixa.meio) for i in itens if i.campo.caixa]
         do_delphi = [(e, t, d, b) for e, t, d, b, classe in classes(tela.janela) if DELPHI.match(classe)]
         return any(e <= x <= d and t <= y <= b for x, y in pontos for e, t, d, b in do_delphi)
@@ -819,6 +835,14 @@ class Ferramentas(Mesa, Pastas, Ensino):
         faz_falta = [n for n in estranhos if IMPORTANTE.search(normalizar(n)) and n not in faltou]
         em_branco = [n for n in estranhos if n in faz_falta or AVISAR.search(normalizar(n))]
         em_branco += [n for n in vazios if n in feito.apagados and n not in em_branco]
+        esquecidos = [] if meio else self._esquecidos(tela, feito)
+        if esquecidos and not feito.cobrada:
+            feito.cobrada = True
+            raise NaoDeu(
+                f"não {fiz}: a pessoa falou de {', '.join(esquecidos)}, e isso ficou sem preencher. Preencha antes, ou "
+                "pergunte se ela quis dizer outra coisa. Não grave sem isso calado"
+            )
+        em_branco = [n for n in em_branco if n not in esquecidos]
         palpites = [f"{n} {v}" for n, v in feito.palpites.items() if agora.get(n)]
         sobras = []
         if not CORRIGIR.search(normalizar(self.pedido)):  # para corrigir um cadastro, o resto fica como estava
@@ -837,8 +861,25 @@ class Ferramentas(Mesa, Pastas, Ensino):
                 f"não {fiz}: {'; '.join(motivos)}. Se ela não disse, ou se a opção que ela pediu não existe, pergunte "
                 "a ela. Só repita se tiver certeza de que é para ficar assim"
             )
-        ressalvas = (("Você não disse", palpites), ("Em branco", em_branco), ("Já estava na tela", sobras))
+        ressalvas = (
+            ("Você falou, e ficou de fora", esquecidos),
+            ("Você não disse", palpites),
+            ("Em branco", em_branco),
+            ("Já estava na tela", sobras),
+        )
         return [(titulo, ", ".join(itens)) for titulo, itens in ressalvas if itens]
+
+    def _esquecidos(self, tela: Tela, feito: Lancamento) -> list[str]:
+        """O que a pessoa pediu pelo nome e a tela tem, mas ninguém preencheu: “baixa o título 7755, com juros”.
+
+        Nome que faz parte do título não conta: em “lança um pedido”, o campo Pedido é o número que o programa dá."""
+        titulo = f"{tela.titulo} {tela.dentro}"
+        return [
+            c.rotulo
+            for c in tela.campos
+            if c.valor.strip() in ("", "não") and not c.travado and c.rotulo not in feito.escritos
+            if len(normalizar(c.rotulo)) > 3 and contem(c.rotulo, self.pedido) and not contem(c.rotulo, titulo)
+        ]
 
     def _falou_de(self, valor: str) -> bool:
         """A pessoa citou isso, com alguma palavra ou número igual?"""

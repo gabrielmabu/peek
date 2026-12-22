@@ -127,6 +127,7 @@ class Antigo:
 
     def __init__(self):
         self.valores, self.salvos, self.pergunta, self.cliques = ["", "", ""], [], False, []
+        self.foco, self.teimoso = 0, False
 
     def janelas(self):
         medidas = {"x": 0, "y": 0, "width": 800, "height": 600}
@@ -142,11 +143,19 @@ class Antigo:
         dentro = no("window", "Pedido de venda", children=campos)
         return {**arvore(no("group", children=[dentro])), "window": self.janelas()[-1]}
 
-    def escrever(self, ref, valor):
-        self.valores[int(ref[3:])] = valor
+    def focar(self, ref):
+        self.foco = int(ref[3:])
+
+    def teclou(self, valor, pid):
+        if self.teimoso:  # o primeiro campo volta ao que era, porque o programa estava fechando outra coisa
+            self.teimoso = False
+        else:
+            self.valores[self.foco] = valor
 
     def teclas(self, combinacao, id_, trazer=True):
         self.pergunta = self.pergunta or combinacao == "f10"
+        if combinacao == "tab" and self.foco == 0 and self.valores[0] == "20":
+            self.valores[1] = "Padaria Sol"  # só ao sair do campo ele busca o cliente
 
     def clicar(self, ref):
         if ref == "@s:Sim":
@@ -168,6 +177,7 @@ def antigo(tmp_path, monkeypatch):
     monkeypatch.setattr("piko.assistente.mesa.ponto_livre", lambda *_: True)
     monkeypatch.setattr("piko.assistente.ferramentas.time.sleep", lambda s: None)
     erp, cartoes = Antigo(), []
+    monkeypatch.setattr("piko.assistente.ferramentas.digitar", erp.teclou)
     f = Ferramentas(erp, lambda titulo, linhas, sempre="": cartoes.append((titulo, linhas)) or True)
     f.vez.esperar = lambda *_: None
     nomes = ("Código", 26), ("Cliente", 60), ("Quantidade", 94)
@@ -185,15 +195,17 @@ def test_lanca_num_programa_que_desenha_os_nomes(antigo):
     lida = json.loads(f.usar("ler_tela", {"janela": "j1"})[0])["conteudo_da_tela"]
     assert [c["nome"] for c in lida["campos"]] == ["Código", "Cliente", "Quantidade"]
     assert lida["tela_aberta"] == "Pedido de venda" and lida["lido_da_imagem"] == ["Gerar remessa"]
-    campos = [{"campo": "c1", "valor": "20"}, {"campo": "c2", "valor": "Sol"}, {"campo": "c3", "valor": "50"}]
+    erp.teimoso = True  # uma pessoa escreveria de novo, e ele também
+    campos = [{"campo": "c1", "valor": "20"}, {"campo": "c3", "valor": "50"}]
     saida, erro = f.usar("preencher", {"janela": "j1", "campos": campos})
-    assert not erro and '"nome": "Quantidade", "conferido": true' in saida
+    assert not erro and '"nome": "Código", "conferido": true, "ficou": "20"' in saida
+    assert json.loads(saida)["o_programa_preencheu"] == {"Cliente": "Padaria Sol"}
     saida, erro = f.usar("apertar_teclas", {"janela": "j1", "teclas": "f10"})
     assert ("Quantidade", "50") in cartoes[-1][1]
     nova = json.loads(saida)["janela_nova"]  # a pergunta do programa já vem lida
     assert nova["conteudo_da_tela"]["textos"] == ["Confirma a gravação?"] and nova["janela"] == "j2"
     saida, erro = f.usar("clicar", {"janela": "j2", "botao": "Sim"})
-    assert not erro and erp.salvos == [["20", "Sol", "50"]], saida
+    assert not erro and erp.salvos == [["20", "Padaria Sol", "50"]], saida
     assert cartoes[-1] == ("Clicar em “Sim” em Pedido?", [("Está escrito", "Confirma a gravação?")])
 
 

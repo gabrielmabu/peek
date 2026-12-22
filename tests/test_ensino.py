@@ -770,6 +770,31 @@ def test_tecla_que_grava_confere_como_o_botao(sala):
     assert ("Você não disse", "Quantidade 350") in linhas and ensina == "corrigir"
 
 
+def test_o_que_a_pessoa_falou_nao_fica_de_fora_calado(sala):
+    """Aconteceu com a IA de verdade: “com juros”, e ela seguiu a lição e gravou sem juros, sem dizer nada."""
+    erp, f, cartoes, ensinar, _ = sala
+    ensinar("dar baixa no boleto 4512", baixa)
+    erp.valores["Com juros"], antes = "", len(erp.salvos)
+    limpar = erp.limpar
+    erp.limpar = lambda: (limpar(), erp.valores.update({"Com juros": ""}))
+    f.novo_pedido("Dá baixa no boleto 9981, com juros")
+    f.tarefas_ensinadas("Dá baixa no boleto 9981, com juros")
+    dados = {"licao": "l1", "valores": [{"campo": "Número", "valor": "9981"}], "do_passo": 1}
+    saida, erro = f.usar("seguir_licao", dados)
+    assert erro and "a pessoa falou de Com juros" in saida and len(erp.salvos) == antes
+    f.usar("listar_janelas", {})
+    f.usar("ler_tela", {"janela": "j1"})
+    f.usar("preencher", {"janela": "j1", "campos": [{"campo": "c5", "valor": "sim"}]})
+    saida, erro = f.usar("apertar_teclas", {"janela": "j1", "teclas": "f10"})
+    assert not erro and erp.salvos[-1]["Com juros"] == "sim", saida
+    f.novo_pedido("Dá baixa no boleto 9981, com juros")  # se ela insistir, quem decide é a pessoa, avisada
+    f.tarefas_ensinadas("Dá baixa no boleto 9981, com juros")
+    f.usar("seguir_licao", dados)
+    cartoes.clear()
+    assert not f.usar("apertar_teclas", {"janela": "j1", "teclas": "f10"})[1]
+    assert ("Você falou, e ficou de fora", "Com juros") in cartoes[-1][1]
+
+
 def test_menu_que_some_com_o_clique_nao_se_perde(sala):
     """Aconteceu no Windows de verdade: a janelinha do menu fechou antes de dar para ler."""
     erp, f, cartoes, ensinar, _ = sala

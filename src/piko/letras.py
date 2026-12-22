@@ -23,6 +23,7 @@ Palavras = list[tuple[str, Caixa]]
 
 # O leitor não trabalha na thread em que o Excel é usado. Uma só, para as leituras não se atropelarem.
 _fila = ThreadPoolExecutor(1, thread_name_prefix="letras")
+_estado = {"pronto": False, "falta": sys.platform != "win32"}  # falta: este computador não tem o leitor
 
 
 def _pelo_windows(imagem) -> list[Palavras] | None:
@@ -37,6 +38,7 @@ def _pelo_windows(imagem) -> list[Palavras] | None:
     )
     leitor = OcrEngine.try_create_from_language(Language(linguas[0])) if linguas else None
     if not leitor:
+        _estado["falta"] = True
         return None
     vezes = min(VEZES, OcrEngine.max_image_dimension / max(imagem.size))
     medida = (round(imagem.width * vezes), round(imagem.height * vezes))
@@ -52,14 +54,24 @@ def _pelo_windows(imagem) -> list[Palavras] | None:
 
 
 def reconhecer(imagem) -> list[Palavras] | None:
-    """As linhas da imagem, palavra por palavra, em pixels dela. None se este computador não tem o leitor."""
-    if sys.platform != "win32":
+    """As linhas da imagem, palavra por palavra, em pixels dela. None se não deu para ler."""
+    if _estado["falta"]:
         return None
     try:
         return _fila.submit(_pelo_windows, imagem).result(PRAZO)
     except Exception as erro:  # sem o leitor, o Piko segue pela posição dos campos e pela imagem
+        _estado["falta"] = _estado["falta"] or isinstance(erro, ImportError)
         logging.getLogger("piko").warning("não li o texto da imagem: %s: %s", type(erro).__name__, erro)
         return None
+
+
+def aquecer() -> None:
+    """Na primeira vez, o Windows leva uns segundos para carregar o leitor: melhor antes de a pessoa pedir algo."""
+    if not _estado["falta"] and not _estado["pronto"]:
+        from PIL import Image
+
+        _estado["pronto"] = True
+        _fila.submit(_pelo_windows, Image.new("L", (200, 60), 255))
 
 
 def juntar(palavras: Palavras) -> list[Escrito]:
@@ -99,7 +111,7 @@ class Letras:
     def da_janela(self, janela: dict, tela: Tela, de_novo: bool = False) -> list[Escrito]:
         from .visao import da_janela as fotografar
 
-        if not (b := janela.get("bounds")):
+        if not (b := janela.get("bounds")) or self.ler is reconhecer and _estado["falta"]:
             return []
         lugares = ((c.tipo, c.caixa.x - b["x"], c.caixa.y - b["y"], c.caixa.largura) for c in tela.campos if c.caixa)
         marca = (tela.titulo, tela.dentro, b["width"], b["height"], *lugares)
@@ -109,8 +121,12 @@ class Letras:
                 imagem, onde = fotografar(self.mao, janela)
             except (ErroMao, OSError):
                 return []
+            linhas = self.ler(imagem)
+            if linhas is None:
+                return []  # sem guardar: da próxima vez pode dar
             dx, dy = onde["x"] - b["x"], onde["y"] - b["y"]
-            escritos = [(t, Caixa(c.x + dx, c.y + dy, c.largura, c.altura)) for t, c in ler_imagem(imagem, self.ler)]
+            trechos = [trecho for linha in linhas for trecho in juntar(linha)]
+            escritos = [(t, Caixa(c.x + dx, c.y + dy, c.largura, c.altura)) for t, c in trechos]
             antes = self.lidas[janela["id"]] = (marca, escritos)
         return [(t, Caixa(c.x + b["x"], c.y + b["y"], c.largura, c.altura)) for t, c in antes[1]]
 

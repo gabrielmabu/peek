@@ -158,7 +158,7 @@ def abrir(script, titulo, saida):
 
 
 def arquivo(nome, modelo, fim):
-    return CASA / f"{nome}-{re.sub(r'[^a-z0-9.]+', '-', modelo)}{fim}"
+    return CASA / f"{nome}-{re.sub(r'[^A-Za-z0-9.]+', '-', modelo)}{fim}"
 
 
 def pedidos(modelo):
@@ -283,9 +283,9 @@ def licoes(modelo):
         mostrados.append(fala)
         return j["bounds"]["x"] + (8 + 20 + 10 + 136 + 60) * vezes, j["bounds"]["y"] + (31 + 60 + 40 + 18) * vezes
 
-    def pediu_e_clicou(_):
+    def acionou(_):
         print("PEDIU:", mostrados, "GRAVADO:", ultimo())
-        return bool(mostrados) and ultimo().get("botao") == "Gerar remessa"
+        return ultimo().get("botao") == "Gerar remessa"
 
     def ligar(f):
         f.licoes, f.mostrar_lugar, f.pode_ver = guardadas, mostrar, lambda: False
@@ -312,8 +312,9 @@ def licoes(modelo):
         )
         texto = "Lança um pedido pra Padaria Sol com 50 de Água 20L e 10 de Água 500ml, e grava."
         yield rodar(modelo, "Lição com itens numa tabela", texto, pedido_com_itens, ajustar=ligar)
+        # O botão é só desenho. Ou a IA clica pelo que está escrito, ou pede para a pessoa mostrar.
         texto = "Em Contas a Receber, aciona gerar remessa."
-        yield rodar(modelo, "Não acha: pede para mostrar", texto, pediu_e_clicou, ajustar=ligar)
+        yield rodar(modelo, "Botão que é só desenho", texto, acionou, ajustar=ligar)
     finally:
         programa.kill()
 
