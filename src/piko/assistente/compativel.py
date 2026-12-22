@@ -5,6 +5,7 @@ from __future__ import annotations
 import http.client
 import io
 import json
+import logging
 import re
 import ssl
 import threading
@@ -17,10 +18,14 @@ from urllib.parse import urlsplit
 
 from ..texto import normalizar
 from .agente import INSTRUCAO, Agente, separar_frases
+from .economia import enxugar
 from .ferramentas import ESQUEMAS
 
 ESPERA_MAXIMA = 45  # segundos
 MAX_RESPOSTA = 8000  # tokens. Uma resposta que não acaba nunca custa caro
+# Tokens, com uns 7 mil de instruções. Um pedido novo não carrega as telas do anterior: leva só o que foi dito, e lê a
+# tela de agora. Vale no Gemini, que cobra a conversa inteira em cada passo.
+MAX_CONTEXTO = 14_000
 
 # Com o Gemini, quem escolhe o modelo é o Piko. Medido em tests/e2e/ia_real.py: o primeiro responde na metade do tempo
 # do segundo e acerta igual o que é mexer na tela. Os outros da fila entram quando um não existe na conta ou está cheio.
@@ -287,6 +292,10 @@ class AgenteCompativel(Agente):
         self.guardado = Guardado(guarda, chave, self.funcoes, self.gasto) if gemini else None
         # O Gemini pensa bastante por padrão. Aqui a pessoa está esperando na frente da tela.
         self.extras = {"reasoning_effort": "low"} if gemini else {}
+        # No Ollama não se paga, e conversa igual à de antes é respondida mais depressa.
+        self.economiza = self.enxuga = gemini
+        if gemini:
+            self.max_contexto = MAX_CONTEXTO
         self.trabalhando = False  # já usou alguma ferramenta neste pedido
         self.automatico = gemini and modelo == AUTOMATICO
         self.sem_acesso: set[str] = set()  # modelos que esta conta não tem
@@ -295,7 +304,7 @@ class AgenteCompativel(Agente):
             self._escolher("")
 
     def conversar(self, pedido: str) -> str:
-        self.trabalhando = False
+        self.trabalhando, self.enxuga = False, self.economiza
         if self.automatico:
             self._escolher(pedido)
         return super().conversar(pedido)
@@ -341,8 +350,9 @@ class AgenteCompativel(Agente):
         """None quando a pessoa cancelou durante a espera."""
         for tentativa in range(7):
             copia = self.guardado.nome(self.modelo) if self.guardado else ""
-            inteiro = {**corpo, "messages": [corpo["messages"][0], *self.historico]}
-            curto = {"messages": self.historico, "extra_body": {"google": {"cached_content": copia}}}
+            conversa = enxugar(self.historico) if self.enxuga else self.historico
+            inteiro = {**corpo, "messages": [corpo["messages"][0], *conversa]}
+            curto = {"messages": conversa, "extra_body": {"google": {"cached_content": copia}}}
             try:
                 return pedir(
                     self.url,
@@ -360,6 +370,10 @@ class AgenteCompativel(Agente):
                 if self.cancelado.wait(erro.espera):
                     return None
             except RuntimeError as erro:
+                if isinstance(erro, Recusado) and erro.codigo == 400 and conversa != self.historico:
+                    logging.getLogger("piko").warning("%s não aceitou a conversa encurtada", self.modelo)
+                    self.enxuga = False  # neste pedido, vai inteira
+                    continue
                 if copia and isinstance(erro, Recusado):  # a cópia venceu ou não serviu: manda tudo de novo
                     self.guardado.esquecer(self.modelo)
                     self.guardado.recusados.add(self.modelo)
@@ -412,6 +426,7 @@ class AgenteCompativel(Agente):
     def _usar_ferramentas(self, mensagem) -> None:
         falhou, imagens = False, []
         self.trabalhando = True
+        self.ferramentas.nova_volta()
         for chamada in mensagem.chamadas:
             nome = chamada["function"]["name"]
             try:

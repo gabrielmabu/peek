@@ -285,8 +285,8 @@ QPushButton {{ border: 0; border-radius: 16px; min-height: 32px; padding: 0 18px
 QPushButton#sim {{ background: {COR}; color: {ESCURO}; }}
 QPushButton:hover {{ background: #40366E; }}
 QPushButton#sim:hover {{ background: #DDFB7E; }}
-QPushButton#sempre {{ background: transparent; color: #C6C0E3; min-height: 26px; font-weight: 400; }}
-QPushButton#sempre:hover {{ color: white; }}
+QPushButton#sempre {{ background: transparent; border: 1px solid #6A5FA8; min-height: 30px; }}
+QPushButton#sempre:hover {{ background: #40366E; }}
 QLineEdit {{ background: #2E2750; color: white; border: 0; border-radius: 12px; padding: 8px 12px;
   font-size: 14px; }}
 """
@@ -374,8 +374,8 @@ class Balao(QWidget):
         self.nao.setText(botoes[0])
         self.sim.setText(botoes[1])
         proprios = {
-            "abrir": "Sempre abrir", "ler": "Sempre nesta pasta", "corrigir": "Corrigir e me ensinar",
-            "perguntar": "Perguntar todos os valores",
+            "abrir": "Sempre abrir", "site": "Sempre abrir este site", "ler": "Sempre nesta pasta",
+            "corrigir": "Corrigir e me ensinar", "perguntar": "Perguntar todos os valores",
         }  # fmt: skip
         self.sempre.setText(proprios.get(sempre.split(" ")[0]) or f"Sempre no {sempre}")
         self.sempre.setVisible(bool(sempre))

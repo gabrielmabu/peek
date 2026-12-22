@@ -56,3 +56,11 @@ def test_devolve_o_que_a_pessoa_escreveu(app, segredo, botao, devolve):
 
     QTimer.singleShot(50, responder)
     assert janelas.pedir_texto("Cole sua chave.", segredo=segredo) == devolve
+
+
+def test_da_para_apagar_o_que_foi_contado(app):
+    janela = janelas.Ajustes("", ["nota"], ["Função: Vendas", "Tarefa que repete: só essas por enquanto"])
+    janela.contado.setCurrentRow(1)
+    janela._apagar()
+    assert janela.esquecidas == ["Tarefa que repete: só essas por enquanto"] and janela.contado.count() == 1
+    assert janela.resultado() == ("", ["nota"])

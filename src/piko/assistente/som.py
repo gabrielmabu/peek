@@ -21,6 +21,15 @@ QUADRO = 160  # 10 ms
 ESPERA = 4  # segundos de microfone aberto à espera da internet, para quem fez uma pausa no meio da frase
 
 
+def nome_do_microfone() -> str:
+    """Como ele aparece no Windows. Vazio se não der para saber."""
+    with contextlib.suppress(Exception):
+        import sounddevice as sd
+
+        return str(sd.query_devices(kind="input")["name"])
+    return ""
+
+
 class Eco:
     """Tira do microfone a voz do próprio Piko (WebRTC). Sem a biblioteca, avisa que não dá."""
 

@@ -205,11 +205,19 @@ class Escuta(_Escolha):
 class Ajustes(Janela):
     """Tudo o que ele sabe da pessoa, num lugar só: dá para ler, corrigir e apagar."""
 
-    def __init__(self, instrucoes: str, notas: list[str], rotina: str = "", licoes: list | None = None, projeto=None):
+    def __init__(
+        self,
+        instrucoes: str,
+        notas: list[str],
+        rotina: list[str] | None = None,
+        licoes: list | None = None,
+        projeto=None,
+    ):
         super().__init__("Piko: o que eu sei de você")
         self.setMinimumWidth(620)
         self.licoes = list(licoes or [])
         self.apagadas: list = []
+        self.esquecidas: list[str] = []  # linhas do que ela contou
         fora = QVBoxLayout(self)
         fora.setContentsMargins(24, 20, 24, 20)
         fora.setSpacing(8)
@@ -218,11 +226,12 @@ class Ajustes(Janela):
         self.texto = QPlainTextEdit(instrucoes)
         self.texto.setPlaceholderText("Exemplo: meu e-mail é o Gmail. Assine as mensagens como Ana, do Comercial.")
         fora.addWidget(self.texto, 2)
+        self.contado = QListWidget()
+        self.contado.setWordWrap(True)
+        self.contado.addItems(rotina or [])
         if rotina:
             fora.addWidget(_linha("O que você me contou", "grande"))
-            contado = QPlainTextEdit(rotina, readOnly=True)
-            contado.setMinimumHeight(80)
-            fora.addWidget(contado, 2)
+            fora.addWidget(self.contado, 2)
         fora.addWidget(_linha("O que eu anotei", "grande"))
         self.lista = QListWidget()
         self.lista.addItems(notas)
@@ -232,7 +241,7 @@ class Ajustes(Janela):
         self.ensinadas.setWordWrap(True)
         self.ensinadas.addItems([x.descrever() for x in self.licoes])
         fora.addWidget(self.ensinadas, 3)
-        for caixa in (self.texto, self.lista, self.ensinadas):
+        for caixa in (self.texto, self.contado, self.lista, self.ensinadas):
             caixa.setMinimumHeight(80)
         fila = self.fila("Guardar")
         apagar = QPushButton("Apagar o que escolhi")
@@ -252,6 +261,8 @@ class Ajustes(Janela):
         QDialog.showEvent(self, evento)  # as listas rolam: não precisa crescer até caber tudo
 
     def _apagar(self) -> None:
+        for item in self.contado.selectedItems():
+            self.esquecidas.append(self.contado.takeItem(self.contado.row(item)).text())
         for item in self.lista.selectedItems():
             self.lista.takeItem(self.lista.row(item))
         for item in self.ensinadas.selectedItems():

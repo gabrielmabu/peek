@@ -197,7 +197,7 @@ class Ensino:
         tela, antes = self._ler(j["id"]), {k["id"] for k in self.mao.janelas()}
         self._clique(j, x, y, vezes=2 if passo.duplo else 1)
         self.vez.terminei()
-        return self._depois(self._apelido(j["id"]), set(tela.textos), antes, tela)
+        return self._depois(self._apelido(j["id"]), set(tela.textos), antes, tela, clicou=True)
 
     # --- “faz pra eu ver” ---
 

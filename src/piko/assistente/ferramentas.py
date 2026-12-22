@@ -32,11 +32,11 @@ from ..perfil import Perfil, PerfilInvalido, carregar, confiado, confiar, pasta_
 from ..planilha import Planilha, PlanilhaInvalida, gravar_relatorio, lancar, ler_planilha
 from ..relatorio import OPERACOES, abrir_arquivo, coluna, criar, resumir
 from ..teclado import GRADE, NO_WINDOWS, PessoaNoComando, bloqueada, classes, digitar, opcoes_das_listas
-from ..tela import SEM_NOME, Botao, Caixa, Campo, Tela, TelaMudou
+from ..tela import SEM_NOME, Botao, Caixa, Campo, Tela, TelaMudou, limpar_rotulo
 from ..texto import contem, normalizar, numeros
-from . import ensino, mesa, pastas, receitas
+from . import ensino, mesa, pastas, receitas, relato
 from .ensino import Ensino
-from .mesa import CONTAM_TUDO, TECLAS_COM_LICENCA, TECLAS_F, TERMINAIS, Coberto, Mesa
+from .mesa import CONTAM_TUDO, NADA_MUDOU, NAVEGADORES, TECLAS_COM_LICENCA, TECLAS_F, TERMINAIS, Coberto, Mesa
 from .pastas import Pastas
 
 # Só navegação. O resto pede licença para a janela, e o que grava ou envia pede sempre.
@@ -53,6 +53,8 @@ PROGRAMAS = {
 }  # fmt: skip
 COMANDOS = {"cmd", "powershell", "prompt", "terminal", "regedit", "registro", "registry"}
 MAX_TEXTO = 9000
+MAX_OPCOES = 24  # de uma lista. Com o cadastro inteiro de clientes, a lista custaria mais do que a tela
+PACIENCIA = 2.5  # segundos à espera de a tela responder a um clique e parar de mudar
 
 
 def _objeto(**propriedades) -> dict:
@@ -259,6 +261,7 @@ class Ferramentas(Mesa, Pastas, Ensino):
         self.lancamentos: dict[str, Lancamento] = {}  # janela -> o que a IA escreveu nela neste pedido
         self.letras = Letras(mao)
         letras.aquecer()
+        self.contar: Callable[[str, str, str, bool], None] = lambda nome, onde, saida, erro: None
         self.agiu: set[str] = set()  # o que deu certo neste pedido, para a IA não dizer que fez o que não fez
         self.donos: dict[str, int] = {}  # janela -> processo, para saber se a que abriu é do mesmo programa
         self.iniciar_mesa()
@@ -340,6 +343,12 @@ class Ferramentas(Mesa, Pastas, Ensino):
 
     def usar(self, nome: str, dados: dict) -> tuple[str, bool]:
         """Devolve (resposta em JSON, deu erro?). Uma imagem, se houver, fica em `self.imagem`."""
+        onde = relato.descrever(dados, self.telas.get(str(dados.get("janela", ""))))
+        saida, erro = self._usar(nome, dados)
+        self.contar(nome, onde, saida, erro)
+        return saida, erro
+
+    def _usar(self, nome: str, dados: dict) -> tuple[str, bool]:
         self.imagem = ""
         try:
             if nome not in NOMES:
@@ -476,13 +485,16 @@ class Ferramentas(Mesa, Pastas, Ensino):
         for c in tela.campos[:150]:
             ficha = {"id": c.id, "nome": c.rotulo or SEM_NOME.strip(), "tipo": c.tipo, "valor": c.valor[:200]}
             if c.opcoes:
-                ficha["opcoes"] = list(c.opcoes[:60])
+                ficha["opcoes"] = list(c.opcoes if len(c.opcoes) <= MAX_OPCOES else c.opcoes[: MAX_OPCOES // 2])
+                if len(c.opcoes) > MAX_OPCOES:  # quem confere o valor é o código, com a lista toda
+                    ficha["mais_opcoes"] = f"há {len(c.opcoes)}. Escreva a que a pessoa disse"
             if c.travado:
                 ficha["travado"] = True
             campos.append(ficha)
         serve = lambda t: not filtro or filtro in normalizar(t)  # noqa: E731
         botoes = [b.rotulo[:80] for b in tela.botoes if not b.travado and serve(b.rotulo)]
-        textos = [" ".join(t.split())[:300] for t in tela.textos if serve(t)]
+        nomes = {c.rotulo for c in tela.campos}  # o nome do campo costuma estar escrito ao lado dele: já foi
+        textos = [" ".join(t.split())[:300] for t in tela.textos if serve(t) and limpar_rotulo(t) not in nomes]
         saida = {
             "janela": self._apelido(tela.janela),
             "conteudo_da_tela": {
@@ -596,13 +608,16 @@ class Ferramentas(Mesa, Pastas, Ensino):
             return self._no_navegador(receitas.SITES[limpo])
         programa = PROGRAMAS.get(limpo)
         if not programa:
-            achados = atalhos.achar(nome)
+            achados, dito = atalhos.achar(nome), ""
+            if not achados and (achados := atalhos.parecidos(nome)):  # “Cloud”, para quem disse Claude
+                dito = nome
             if len(achados) > 1:
-                raise NaoDeu(f"há mais de um programa com esse nome: {', '.join(list(achados)[:8])}. Pergunte qual")
+                qual = "programa com nome parecido" if dito else "um programa com esse nome"
+                raise NaoDeu(f"há mais de {qual}: {', '.join(list(achados)[:8])}. Pergunte qual")
             titulo, caminho = next(iter(achados.items()), (nome, ""))
-            self._deixar_abrir(titulo, caminho)
+            perguntou = self._deixar_abrir(titulo, caminho, dito)
             if caminho:
-                return self._pelo_atalho(titulo, caminho)
+                return self._pelo_atalho(titulo, caminho, com_licenca=perguntou)
             programa = nome
         try:
             janela = self.mao.abrir(programa, [], 30).get("window")
@@ -615,20 +630,27 @@ class Ferramentas(Mesa, Pastas, Ensino):
             return {"aberto": True, "aviso": "a janela ainda não apareceu. Use esperar"}
         return {"aberto": True, "janela": self._apelido(janela["id"]), "titulo": janela.get("title", "")}
 
-    def _deixar_abrir(self, titulo: str, caminho: str) -> None:
+    def _deixar_abrir(self, titulo: str, caminho: str, dito: str = "") -> bool:
+        """Verdadeiro se a pessoa disse sim agora, num cartão que também fala do mouse e do teclado. `dito`: o que ela
+        falou, quando o nome só é parecido. Aí pergunta sempre."""
         chave = f"abrir {normalizar(titulo)}"
-        if chave in self.liberados:
-            return
+        if chave in self.liberados and not dito:
+            return False
         # Sem “sempre” para o que não foi achado e para o que executa comando.
         sempre = "" if not caminho or set(chave.split()) & COMANDOS else chave
-        decisao = self.autorizar(f"Abrir o programa “{titulo}”?", [("Atalho", caminho)] if caminho else [], sempre)
+        detalhes = [("Você disse", dito)] if dito else []
+        detalhes += [("Atalho", caminho)] if caminho else []
+        detalhes += [("Vale também", "para o mouse e o teclado nele, até o fim deste pedido")] if sempre else []
+        decisao = self.autorizar(f"Abrir o programa “{titulo}”?", detalhes, sempre)
         if not decisao:
             raise NaoDeu("a pessoa não autorizou abrir esse programa")
         if decisao == "sempre" and sempre:
             self.liberados.add(sempre)
             self.liberar(sempre)
+        return bool(sempre)
 
-    def _pelo_atalho(self, titulo: str, caminho: str) -> dict:
+    def _pelo_atalho(self, titulo: str, caminho: str, com_licenca: bool = False) -> dict:
+        """`com_licenca`: o cartão de abrir já valeu para o mouse e o teclado. Só na janela que abriu agora."""
         if endereco := atalhos.endereco_do_site(caminho):
             return self._no_navegador(endereco)
         antes = {j["id"] for j in self.mao.janelas()}
@@ -640,10 +662,14 @@ class Ferramentas(Mesa, Pastas, Ensino):
         limite = time.monotonic() + 20
         while time.monotonic() < limite and not self.parou():
             time.sleep(0.5)
-            for j in self.mao.janelas():
-                if j["id"] not in antes and j.get("title") and not self._nossa(j):
-                    self.vez.terminei()
-                    return {"aberto": True, "janela": self._apelido(j["id"]), "titulo": j["title"]}
+            novas = [j for j in self.mao.janelas() if j["id"] not in antes and j.get("title") and not self._nossa(j)]
+            if novas:
+                self.vez.terminei()
+                j = novas[0]
+                # Duas de uma vez: uma pode ser de outro programa. E terminal e navegador perguntam por conta própria.
+                if com_licenca and len(novas) == 1 and self._programa(j) not in TERMINAIS | NAVEGADORES:
+                    self.licencas[j["id"]] = time.monotonic()
+                return {"aberto": True, "janela": self._apelido(j["id"]), "titulo": j["title"]}
         return {"aberto": True, "aviso": "não apareceu janela nova. Veja em listar_janelas se já estava aberto"}
 
     @staticmethod
@@ -969,7 +995,7 @@ class Ferramentas(Mesa, Pastas, Ensino):
         self.vez.terminei()
         if self._grava(alvo.rotulo):
             self.pendentes.pop(j["id"], None)
-        return {**self._depois(janela, set(tela.textos), ids, tela), **aviso}
+        return {**self._depois(janela, set(tela.textos), ids, tela, clicou=True), **aviso}
 
     def _clicar_no_escrito(self, j: dict, tela: Tela, onde: Caixa, nome: str, pede: bool) -> dict:
         """Botão que é só desenho: o texto foi lido da imagem, e o clique vai pelo mouse."""
@@ -982,7 +1008,7 @@ class Ferramentas(Mesa, Pastas, Ensino):
         antes = {k["id"] for k in self.mao.janelas()}
         self._clique(j, x, y)
         self.vez.terminei()
-        return self._depois(self._apelido(j["id"]), set(tela.textos), antes, tela)
+        return self._depois(self._apelido(j["id"]), set(tela.textos), antes, tela, clicou=True)
 
     @staticmethod
     def _centro(j: dict, alvo: Botao) -> tuple[float, float] | None:
@@ -1013,7 +1039,7 @@ class Ferramentas(Mesa, Pastas, Ensino):
         ids = {k["id"] for k in self.mao.janelas()}
         self.mao.teclas(teclas, j["id"])
         self.vez.terminei()
-        return self._depois(janela, set(tela.textos), ids, tela)
+        return self._depois(janela, set(tela.textos), ids, tela, clicou=teclas == "enter")
 
     def _basta_a_licenca(self, j: dict, tela: Tela, teclas: str) -> bool:
         """Teclas de efeito conhecido. O que pode gravar, enviar ou executar pede cartão próprio."""
@@ -1026,16 +1052,31 @@ class Ferramentas(Mesa, Pastas, Ensino):
             return bool(tela.foco) and not self._num_botao(tela)
         return True
 
-    def _depois(self, janela: str, antes: set[str], ids: set[str], tela_antes: Tela | None = None) -> dict:
-        """O que mudou na tela, para a IA não precisar pedir outra leitura."""
+    def _depois(
+        self, janela: str, antes: set[str], ids: set[str], tela_antes: Tela | None = None, clicou: bool = False
+    ) -> dict:
+        """O que mudou na tela, para a IA não precisar pedir outra leitura.
+
+        `clicou`: espera a tela responder e parar de mudar. Um site leva um instante, e quem lê cedo demais vê a tela
+        de antes: a IA escolheria o próximo clique pelo que já não está lá."""
         time.sleep(0.4)
         abertas = self.mao.janelas()
         novas = self._novas(abertas, ids)
         lida = self._ler_a_nova(janela, novas)
         if self._real(janela) not in {j["id"] for j in abertas}:
             return {"feito": True, "janela_fechou": True, "janelas_novas": novas, **lida}
+        limite, ultima = time.monotonic() + PACIENCIA, tela_antes
         try:
             tela = self._ler(self._real(janela), de_novo=bool(tela_antes and tela_antes.desenhados))
+            for _ in range(5):
+                if not clicou or not tela_antes or novas or not _falta_mudar(tela_antes, ultima, tela):
+                    break
+                if time.monotonic() > limite or bloqueada(self._real(janela)):
+                    break
+                time.sleep(0.4)
+                novas = self._novas(self.mao.janelas(), ids)
+                lida, ultima = self._ler_a_nova(janela, novas), tela
+                tela = self._ler(self._real(janela), de_novo=bool(tela_antes.desenhados))
         except (NaoDeu, ErroMao):  # a ação já valeu. Dizer que deu erro faria a IA repetir
             if self._real(janela) not in {j["id"] for j in self.mao.janelas()}:
                 return {"feito": True, "janela_fechou": True, "janelas_novas": novas, **lida}
@@ -1059,6 +1100,8 @@ class Ferramentas(Mesa, Pastas, Ensino):
             ]
         else:
             saida["tela"] = self._descrever(tela)
+        if clicou and tela_antes and not novas and _conteudo(tela) == _conteudo(tela_antes):
+            saida["aviso"] = NADA_MUDOU
         return saida
 
     def _novas(self, abertas: list[dict], ids: set[str]) -> list[dict]:
@@ -1071,7 +1114,10 @@ class Ferramentas(Mesa, Pastas, Ensino):
             return {}
         try:
             j, dela = self._janela(self._real(novas[0]["id"])), self.telas.get(janela)
-            if j.get("pid") != self.donos.get(self._real(janela)) or dela and dela.pagina:
+            if j.get("pid") != self.donos.get(self._real(janela)):
+                return {}
+            # De um site, só o que o navegador abre, como “Salvar como”. Outra página pode ser de outro dono.
+            if dela and dela.pagina and self._ler(j["id"]).pagina:
                 return {}
             lida = self._ler_tela(novas[0]["id"])
         except (NaoDeu, ErroMao):
@@ -1198,6 +1244,19 @@ def _numerar(tela: Tela) -> Tela:
 
 def _forma(tela: Tela) -> tuple:
     return tela.titulo, tela.assinatura, tuple(b.rotulo for b in tela.botoes)
+
+
+def _conteudo(tela: Tela) -> tuple:
+    """Tudo o que a IA veria nela."""
+    valores = tuple((c.rotulo, c.valor) for c in tela.campos)
+    return _forma(tela), valores, tela.textos, tela.celulas, tela.desenhados, tela.foco, tela.dentro
+
+
+def _falta_mudar(antes: Tela, ultima: Tela, agora: Tela) -> bool:
+    """Ainda está como antes do clique, ou é uma página nova que continua chegando?"""
+    if _conteudo(agora) == _conteudo(antes):
+        return True
+    return agora.pagina and _forma(agora) != _forma(antes) and _conteudo(agora) != _conteudo(ultima)
 
 
 def _caber(itens: list[str], limite: int) -> list[str]:

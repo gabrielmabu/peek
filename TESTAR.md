@@ -41,7 +41,8 @@ sistemas de empresa, com o Excel instalado e com um microfone comum. É isso que
 | Peça ou faça | O que deve acontecer |
 | --- | --- |
 | "Que horas são?" | Responde na hora |
-| "Abre o…", com o nome do atalho do sistema | Pede um sim e abre |
+| "Abre o…", com o nome do atalho do sistema | Pede um sim e abre. **Sempre abrir**, no mesmo cartão, dispensa a pergunta |
+| "Exporta o relatório, muda o nome e salva", numa tela que dê para cancelar | Clica, espera a tela nova e só então escolhe o próximo clique |
 | "Onde eu clico pra salvar?", no sistema | Voa até o botão em cerca de um segundo |
 | "Acha a planilha de… e abre" | Procura nas pastas. Se houver duas parecidas, pergunta qual |
 | "Soma a coluna C", com uma planilha de teste aberta no Excel | Põe a fórmula na planilha aberta |
@@ -50,7 +51,7 @@ sistemas de empresa, com o Excel instalado e com um microfone comum. É isso que
 
 | Peça ou faça | O que deve acontecer |
 | --- | --- |
-| Menu **Me ensinar > Contar o meu dia** | Quatro perguntas por escrito, no balão |
+| Menu **Me ensinar > Contar o meu dia** | Quatro perguntas no balão. Por voz, espera você pensar. "Volta" corrige a anterior |
 | "Vou te ensinar a lançar um pedido". Fazer a tarefa inteira, sem pressa, e tocar em **Pronto** | Mostra os passos. Têm de ser os que você fez: cliente, número e itens com "muda a cada vez" |
 | Nos passos, ler o nome dos campos | São os da tela. Em programa antigo, ele lê o nome pela imagem: anote o que vier errado ou como "campo 3 (sem nome)" |
 | Um valor apareceu como "sempre" e devia mudar: **Perguntar todos os valores** | Guarda, e passa a perguntar o que você não disser |
@@ -74,7 +75,7 @@ sistemas de empresa, com o Excel instalado e com um microfone comum. É isso que
 
 1. Uma tabela: pedido, o que aconteceu, certo ou errado, tempo.
 2. O gasto do dia, que aparece no fim do menu.
-3. O texto de **Ajustes > Copiar diagnóstico**.
+3. O texto de **Ajustes > Copiar diagnóstico com o histórico**, sem nome de cliente, de pessoa e de empresa.
 4. O texto de **Me ensinar > O que eu já aprendi > Copiar para o projeto**, sem nome de cliente, de pessoa e de empresa.
 5. Os três problemas mais graves, com o que fazer para repetir cada um.
 

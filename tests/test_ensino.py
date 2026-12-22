@@ -669,7 +669,7 @@ def test_a_ia_recebe_as_licoes_do_pedido(sala):
     _, f, _, ensinar, _ = sala
     ensinar("dar baixa no boleto 4512", baixa)
     a = Agente(None, f, lambda _: None)
-    assert "<licoes>" in a._abertura("Dá baixa no boleto 9981") and '"licao": "l1"' in a._abertura(
+    assert "<licoes>" in a._abertura("Dá baixa no boleto 9981") and '"licao":"l1"' in a._abertura(
         "Baixa o boleto 1, dá"
     )
     assert "<licoes>" not in a._abertura("Que horas são?")

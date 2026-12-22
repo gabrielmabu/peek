@@ -10,6 +10,7 @@ import time
 from collections.abc import Callable
 
 from ..texto import normalizar
+from .economia import compacto
 from .ferramentas import ESQUEMAS, SO_PREPARAM, Ferramentas
 
 # Um modelo rápido às vezes promete e para, ou termina tudo e ainda fala no futuro. A pessoa não teria como saber.
@@ -42,6 +43,7 @@ NAO_FEZ = (
     "que fez sem ter feito."
 )
 NADA_FEITO = "Ainda não fiz isso: nada mudou na tela. Quer que eu tente de novo?"
+NO_LIMITE = "Parei, para não passar do limite de gasto de hoje. Dá para mudar o limite em Ajustes."
 
 INSTRUCAO = """Você é o Piko, um assistente que vive na tela do computador e usa os programas pela pessoa.
 Fala português do Brasil, com simpatia e sem enrolar. Sua resposta é lida em voz alta: uma ou duas frases
@@ -51,6 +53,8 @@ Como trabalhar
 - As janelas abertas vêm em <situacao>. Para mexer num programa, leia a tela e só então preencha ou clique.
 - Chame várias ferramentas de uma vez quando uma não depender do resultado da outra. A pessoa está vendo.
 - Se a leitura da janela da frente já veio em <leitura>, não leia de novo: vá direto ao que foi pedido.
+- Cada clique já devolve a tela nova, ou avisa que nada mudou: não leia nem olhe de novo sem motivo. Não mande junto um
+  segundo clique que dependa de o primeiro ter aberto alguma coisa.
 - Pediu para lançar e salvar? Mande preencher (ou digitar_tabela) e o clicar de salvar juntos, nessa ordem. O clique
   só acontece se tudo ficou certo, e a pessoa ainda confirma no cartão.
 - Prefira ler_tela, preencher e clicar pelo nome: são rápidos e exatos. Use olhar, clicar_em e digitar quando a
@@ -115,6 +119,7 @@ class Agente:
         esforco: str = "low",
         contexto: Callable[[], str] = lambda: "",
         gasto: Callable[[str, dict], None] = lambda modelo, uso: None,
+        pode_gastar: Callable[[], bool] = lambda: True,
     ):
         self.cliente, self.ferramentas = cliente, ferramentas
         self.frase, self.texto, self.passo = frase, texto, passo
@@ -128,11 +133,12 @@ class Agente:
             "cache_control": {"type": "ephemeral"},
         }
         self.esquemas = ESQUEMAS
-        self.contexto_pessoal, self.gasto = contexto, gasto
+        self.contexto_pessoal, self.gasto, self.pode_gastar = contexto, gasto, pode_gastar
         self.historico: list[dict] = []
         self.falas: list[tuple[str, str]] = []  # os últimos pedidos e respostas, só o texto
         self.ultima = 0.0
         self.contexto = 0
+        self.max_contexto = MAX_CONTEXTO
         self.imagens = 0
         self.cancelado = threading.Event()
         self._agora: list[str] = []
@@ -161,7 +167,9 @@ class Agente:
         parado = time.monotonic() - self.ultima
         if parado > ESQUECER_DEPOIS:
             self.falas = []
-        if parado > RECOMECAR_DEPOIS or self.contexto > MAX_CONTEXTO or self.imagens > MAX_IMAGENS // 2:
+        # Se ele tinha perguntado alguma coisa, a resposta só faz sentido junto do que já foi lido.
+        limite = MAX_CONTEXTO if self.falas and pergunta(self.falas[-1][1]) else self.max_contexto
+        if parado > RECOMECAR_DEPOIS or self.contexto > limite or self.imagens > MAX_IMAGENS // 2:
             self.recomecar()
         self.historico.append({"role": "user", "content": self._abertura(pedido)})
         resposta = "(não terminei: deu erro no meio)"
@@ -179,6 +187,8 @@ class Agente:
     def _trabalhar(self) -> str:
         cobrado = False
         for _ in range(MAX_PASSOS):
+            if not self.pode_gastar():
+                return self._dizer(NO_LIMITE)
             mensagem, resposta = self._turno()
             if mensagem is None:
                 return resposta
@@ -224,6 +234,7 @@ class Agente:
         self.historico = []
         self.contexto = self.imagens = 0
         self.ferramentas.esquecer_numeros()
+        self.ferramentas.fotos.clear()
         self.ferramentas.lidos.clear()  # a IA esqueceu o que viu, então nada disso pode ir parar em outro lugar
 
     def _abertura(self, pedido: str) -> str:
@@ -238,14 +249,13 @@ class Agente:
             self.ferramentas.ouvir("\n".join(p for p, _ in self.falas), da_pessoa=True)
             partes.append(f"<conversa_anterior>\n{linhas}\n</conversa_anterior>")
         try:
-            situacao = json.dumps(self.ferramentas.situacao(), ensure_ascii=False)
-            partes.append(f"<situacao>{situacao}</situacao>")
+            partes.append(f"<situacao>{compacto(self.ferramentas.situacao())}</situacao>")
         except Exception:  # sem a lista de janelas, a conversa continua
             pass
         if SEM_NOME not in pedido and (licoes := self.ferramentas.tarefas_ensinadas(pedido)):
-            partes.append(f"<licoes>{json.dumps(licoes, ensure_ascii=False)}</licoes>")
+            partes.append(f"<licoes>{compacto(licoes)}</licoes>")
         if SEM_NOME not in pedido and (leitura := self.ferramentas.adiantar(pedido)):
-            partes.append(f"<leitura>{leitura}</leitura>")
+            partes.append(f"<leitura>{compacto(json.loads(leitura))}</leitura>")
         return "\n\n".join(partes)
 
     def _novo_recado(self, texto: str) -> None:
@@ -325,12 +335,13 @@ class Agente:
             return "não executei: uma ação anterior deste lote falhou", True, ""
         self.passo(nome)
         saida, erro = self.ferramentas.usar(nome, dados)
-        imagem = "" if erro else self.ferramentas.imagem
+        imagem = self.ferramentas.imagem  # um clique recusado porque a tela mudou também traz a imagem nova
         self.imagens += bool(imagem)
-        return saida, erro, imagem
+        return compacto(json.loads(saida)), erro, imagem
 
     def _usar_ferramentas(self, mensagem) -> None:
         resultados, falhou = [], False
+        self.ferramentas.nova_volta()
         for bloco in mensagem.content:
             if bloco.type != "tool_use":
                 continue
@@ -340,7 +351,8 @@ class Agente:
             if imagem:
                 fonte = {"type": "base64", "media_type": "image/jpeg", "data": imagem}
                 conteudo.append({"type": "image", "source": fonte})
-            resultados.append({"type": "tool_result", "tool_use_id": bloco.id, "content": conteudo, "is_error": erro})
+            falha = erro and not imagem  # a API só aceita texto num resultado marcado como erro
+            resultados.append({"type": "tool_result", "tool_use_id": bloco.id, "content": conteudo, "is_error": falha})
         if recado := self._recados():
             resultados.append({"type": "text", "text": f"<agora>{recado}</agora>"})
         self.historico.append({"role": "user", "content": resultados})

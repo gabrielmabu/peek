@@ -48,7 +48,7 @@ enviar e apagar continuam com o cartão. Uma lição que serve para mais gente p
 [entrar no código](src/piko/licoes_prontas/LEIA-ME.md).
 
 No menu **Me ensinar**, "Contar o meu dia" faz quatro perguntas sobre a sua função, os seus programas e as tarefas que
-você repete. E, se você ligar **Observar e oferecer ajuda**, ele percebe quando uma sequência de cliques se repete e se
+você repete. Diga "volta" para corrigir a resposta anterior. E, se você ligar **Observar e oferecer ajuda**, ele percebe quando uma sequência de cliques se repete e se
 oferece para aprender.
 
 O que muda a cada vez ele não decora, e o cartão mostra o que entendeu. Se ele achar que um valor é sempre igual e não
@@ -98,7 +98,9 @@ Com o Gemini, o Piko escolhe o modelo pela tarefa:
 Se um deles estiver cheio, demorar ou não existir na sua conta, ele tenta outro.
 
 Lançar um pedido custou cerca de US$ 0,0025 na medição de dezembro de 2026, com dados inventados. O Google avisa que os
-preços do Flash dobram em janeiro de 2027. O gasto do seu dia aparece no fim do menu.
+preços do Flash dobram em janeiro de 2027. O gasto do seu dia aparece no fim do menu. Quando ele chega a US$ 1, o Piko
+pergunta antes de continuar, e você escolhe outro valor em Ajustes. É uma estimativa: para um limite que não falha,
+defina também um teto na página de cobrança da sua chave.
 
 O Piko não entra com o login do Claude por conta própria: a Anthropic não permite isso em programas de terceiros. Para
 usar o seu plano, feche o aplicativo do Claude por completo, escolha essa opção no Piko e abra o Claude de novo.
@@ -108,7 +110,8 @@ usar o seu plano, feche o aplicativo do Claude por completo, escolha essa opçã
 - O cartão de autorização é decidido pelo código, não pela IA. Ela não tem como aprovar a si mesma, e nada escrito
   numa tela ou num e-mail muda essa regra. Vale para botão, para tecla que grava, como F10, e para o clique que fecha
   uma tarefa ensinada, mesmo num desenho sem nome.
-- Em cada programa, ele pede licença para usar o mouse e o teclado. Responda "sempre" para não perguntar de novo.
+- Em cada programa, ele pede licença para usar o mouse e o teclado. Responda "sempre" para não perguntar de novo. O sim
+  para abrir um programa já vale como licença na janela que abriu, só naquele pedido.
 - O que ele leu numa janela não vai para um site sem você ver: um cartão mostra o texto, de onde sai e para onde vai.
 - Arquivos: ele mostra o plano antes de mover ou renomear, nunca apaga nem grava por cima, e "desfaz a arrumação"
   devolve tudo ao lugar. Para ler o conteúdo de um arquivo, pede licença para a pasta.
@@ -130,6 +133,7 @@ usar o seu plano, feche o aplicativo do Claude por completo, escolha essa opçã
 | Os cliques que ele observa para oferecer ajuda, só na memória | O nome das tarefas ensinadas parecidas com o pedido e os valores que nelas são sempre iguais |
 | As lições, com a aparência dos botões sem nome | Com o Gemini, as instruções do Piko e a lista de ferramentas ficam guardadas no Google por até 30 minutos, para cada resposta custar menos. Nada da tela nem do pedido entra nessa cópia |
 | As teclas que você usa enquanto ensina: ele sabe que você escreveu, não o quê, e depois lê o campo | |
+| O histórico dos pedidos, por uma semana: o que você pediu, os botões e campos que ele usou e o que respondeu, sem o que foi digitado. Dá para desligar em Ajustes | |
 
 Numa empresa, combine antes com a TI e avise quem trabalha perto do microfone.
 

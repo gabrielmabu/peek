@@ -11,12 +11,15 @@ import io
 import os
 import tempfile
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from .mao import Mao
 
 LADO_MAIOR = 1366
+EM_VOLTA = (48, 24)  # quanto olhar para cada lado do ponto, em pixels da imagem: cabe um botão com o nome
+TOM = 32  # diferença de tom que conta. Um botão que clareia quando o mouse passa muda menos do que isso
+PONTOS = 60  # pixels diferentes que já são mudança. O cursor de texto piscando tem uns 40
 
 
 @dataclass(frozen=True)
@@ -29,6 +32,7 @@ class Foto:
     escala: float  # pixels da imagem por pixel da tela
     jpeg: str  # base64
     moldura: tuple[float, ...] = ()  # a janela na hora da foto: x, y, largura e altura
+    imagem: object = field(default=None, compare=False, repr=False)  # a mesma do jpeg, para comparar com a seguinte
 
     def na_tela(self, x: float, y: float) -> tuple[float, float]:
         return self.x + x / self.escala, self.y + y / self.escala
@@ -92,4 +96,22 @@ def fotografar(mao: Mao, janela: dict | None) -> Foto:
         imagem.width / origem["width"],
         base64.b64encode(saida.getvalue()).decode(),
         tuple(janela["bounds"][k] for k in ("x", "y", "width", "height")) if janela else (),
+        imagem,
     )
+
+
+def mudou(antes: Foto | None, agora: Foto, ponto: tuple[float, float] | None = None) -> bool:
+    """A tela ficou diferente de uma foto para a outra? Com `ponto`, em pixels da imagem, só o que há em volta dele."""
+    from PIL import ImageChops
+
+    if antes is None or antes.imagem is None or agora.imagem is None:
+        return False  # sem as duas imagens não dá para saber
+    if antes.imagem.size != agora.imagem.size:
+        return True
+    largura, altura = agora.imagem.size
+    area = (0, 0, largura, altura)
+    if ponto:
+        x, y, (lado, cima) = round(ponto[0]), round(ponto[1]), EM_VOLTA
+        area = (max(0, x - lado), max(0, y - cima), min(largura, x + lado), min(altura, y + cima))
+    a, b = (foto.imagem.crop(area).convert("L") for foto in (antes, agora))
+    return sum(ImageChops.difference(a, b).histogram()[TOM:]) > PONTOS

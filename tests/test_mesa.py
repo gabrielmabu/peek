@@ -6,6 +6,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from arvores import arvore, campo, no, texto
+from PIL import Image, ImageDraw
 
 from piko.assistente import mesa, receitas
 from piko.assistente.agente import Agente
@@ -514,3 +515,195 @@ def test_gemini_aponta_de_zero_a_mil():
     f.de_zero_a_mil = True
     fx, fy = f._fator(foto)
     assert (round(916 * fx), round(350 * fy)) == (500, 123)
+
+
+# --- o clique vale para a imagem em que a IA escolheu o ponto ---
+
+
+class MaoQueMuda(MaoDeMesa):
+    """Cada clique abre outra tela, como o menu de um botão Exportar. `demora`: quantas fotos até ela aparecer."""
+
+    def __init__(self, demora=0, **resto):
+        super().__init__(**resto)
+        self.tela, self.falta, self.demora = 0, 0, demora
+
+    def clicar_no_ponto(self, x, y, *_):
+        self.feito.append(("clicar_no_ponto", x, y))
+        self.falta, self.proxima = self.demora, self.tela + 1
+        if not self.demora:
+            self.tela = self.proxima
+
+    def foto_de_agora(self):
+        if self.falta:
+            self.falta -= 1
+            if not self.falta:
+                self.tela = self.proxima
+        imagem = Image.new("RGB", (400, 300), "white")
+        ImageDraw.Draw(imagem).rectangle((40 + 60 * self.tela, 40, 90 + 60 * self.tela, 70), fill="navy")
+        return Foto("w-1", 100, 50, 800, 600, 0.5, f"tela {self.tela}", (100, 50, 800, 600), imagem)
+
+
+@pytest.fixture
+def que_muda(bancada, monkeypatch):
+    def montar(demora=0):
+        _, f, cartoes = bancada(["sempre"] * 9)
+        f.mao = MaoQueMuda(demora)
+        monkeypatch.setattr(mesa, "fotografar", lambda mao, j: mao.foto_de_agora())
+        return f.mao, f, cartoes
+
+    return montar
+
+
+def test_dois_cliques_no_mesmo_lote_nao_usam_a_imagem_velha(que_muda):
+    """Aconteceu ao exportar um relatório: o segundo clique ia para onde o botão estava antes do primeiro."""
+    m, f, _ = que_muda()
+    ponto = {"janela": "j1", "descricao": "botão Exportar", "tipo": "simples"}
+    f.nova_volta()
+    f.usar("olhar", {"janela": "j1"})
+    f.nova_volta()  # a IA viu a imagem e mandou dois cliques de uma vez
+    assert not f.usar("clicar_em", {**ponto, "x": 65, "y": 55})[1] and f.imagem == "tela 1"
+    saida, erro = f.usar("clicar_em", {**ponto, "x": 125, "y": 55})
+    assert erro and "mudou" in saida and len(feitos(m, "clicar_no_ponto")) == 1
+    assert not f.imagem  # a imagem nova já foi na resposta do primeiro clique: outra igual seria gasto à toa
+    f.nova_volta()
+    assert not f.usar("clicar_em", {**ponto, "x": 125, "y": 55})[1] and len(feitos(m, "clicar_no_ponto")) == 2
+
+
+def test_a_tela_que_mudou_sozinha_segura_o_clique_e_ja_vai_junto(que_muda):
+    """A página acabou de abrir enquanto a IA pensava, ou um clique pelo nome mudou a tela no meio."""
+    m, f, _ = que_muda()
+    ponto = {"janela": "j1", "descricao": "botão Exportar", "tipo": "simples"}
+    f.usar("olhar", {"janela": "j1"})
+    f.nova_volta()
+    m.tela = 1
+    assert f.usar("clicar_em", {**ponto, "x": 65, "y": 55})[1] and not feitos(m, "clicar_no_ponto")
+    assert f.imagem == "tela 1"
+    assert not f.usar("arrastar", {"janela": "j1", "x1": 300, "y1": 200, "x2": 350, "y2": 250})[1]  # ali nada mudou
+
+
+def test_sem_ver_a_imagem_nao_escolhe_ponto(que_muda):
+    m, f, _ = que_muda()
+    f.nova_volta()  # a IA pediu a imagem e já mandou o clique junto, no palpite
+    f.usar("olhar", {"janela": "j1"})
+    assert f.usar("clicar_em", {"janela": "j1", "x": 65, "y": 55, "descricao": "x", "tipo": "simples"})[1]
+    assert not feitos(m, "clicar_no_ponto")
+
+
+def test_depois_do_clique_espera_a_tela_responder(que_muda):
+    """Um site leva um instante. A imagem tirada cedo demais mostrava a tela de antes."""
+    m, f, _ = que_muda(demora=4)
+    f.usar("olhar", {"janela": "j1"})
+    ponto = {"janela": "j1", "x": 65, "y": 55, "descricao": "botão Exportar", "tipo": "simples"}
+    saida = json.loads(f.usar("clicar_em", ponto)[0])
+    assert m.tela == 1 and f.imagem == "tela 1" and "aviso" not in saida
+
+
+def test_clique_que_nao_muda_nada_e_avisado(que_muda):
+    m, f, _ = que_muda()
+    m.clicar_no_ponto = lambda *a: m.feito.append(("clicar_no_ponto", *a))
+    f.usar("olhar", {"janela": "j1"})
+    ponto = {"janela": "j1", "x": 300, "y": 200, "descricao": "nada", "tipo": "simples"}
+    assert "nada mudou" in json.loads(f.usar("clicar_em", ponto)[0])["aviso"]
+
+
+def test_janela_que_o_site_abriu_ja_vai_lida(bancada):
+    """“Salvar como” aberto pelo navegador: a IA recebia a imagem da janela de trás e errava o clique."""
+    m, f, _ = bancada(["sempre"] * 5)
+    pagina, abertas = m.arvore, m.janelas()
+    salvar = {**abertas[0], "id": "w-2", "title": "Salvar como"}
+    dialogo = arvore(
+        campo("Nome:", 100, 300, "@s:nome", "relatorio.xlsx", 200),
+        no("button", "Salvar", 500, 400, ref_id="@s:salvar"),
+        titulo="Salvar como",
+    )
+    dialogo["window"]["id"] = "w-2"
+    m.janelas = lambda: abertas + ([salvar] if feitos(m, "clicar") else [])
+    m.arvore = lambda janela, prazo_ms=0: dialogo if janela == "w-2" else pagina(janela)
+    f.usar("ler_tela", {"janela": "j1", "procurar": ""})
+    nova = json.loads(f.usar("clicar", {"janela": "j1", "botao": "Anexar"})[0])["janela_nova"]
+    assert nova["janela"] == "j2" and nova["conteudo_da_tela"]["campos"][0]["valor"] == "relatorio.xlsx"
+
+
+class Pagina(MaoDeMesa):
+    """Um site: o clique só aparece depois de `demora` leituras, e a tela nova chega aos pedaços."""
+
+    demora = 2
+
+    def arvore(self, janela, prazo_ms=0):
+        lidas = self.feito.count(("leu",)) if feitos(self, "clicar") else -1
+        if feitos(self, "clicar"):
+            self.feito.append(("leu",))
+        itens = [texto("Relatórios", 100, 300), no("button", "Exportar", 700, 500, ref_id="@s:exportar")]
+        if lidas >= self.demora:
+            itens = [texto("Formato", 100, 300), no("button", "Excel", 700, 500, ref_id="@s:excel")]
+        if lidas > self.demora:
+            itens.append(no("button", "PDF", 700, 540, ref_id="@s:pdf"))
+        raiz = {"value": "RootWebArea"}
+        return arvore(no("document", self.titulo, 100, 60, children=itens, native_id=raiz), titulo=self.titulo)
+
+
+def test_clique_pelo_nome_espera_o_site_responder(bancada):
+    _, f, _ = bancada(["sempre"] * 5)
+    f.mao = Pagina("Sistema - Google Chrome")
+    f.usar("ler_tela", {"janela": "j1", "procurar": ""})
+    saida = json.loads(f.usar("clicar", {"janela": "j1", "botao": "Exportar"})[0])
+    assert saida["tela"]["conteudo_da_tela"]["botoes"] == ["Excel", "PDF"] and "aviso" not in saida
+
+
+def test_clique_pelo_nome_que_nao_muda_nada_e_avisado(bancada):
+    _, f, _ = bancada(["sempre"] * 5)
+    f.mao = Pagina("Sistema - Google Chrome")
+    f.mao.demora = 999
+    f.usar("ler_tela", {"janela": "j1", "procurar": ""})
+    assert "nada mudou" in json.loads(f.usar("clicar", {"janela": "j1", "botao": "Exportar"})[0])["aviso"]
+
+
+def test_janela_que_a_autorizada_abriu_por_cima_nao_pergunta_de_novo(bancada, monkeypatch):
+    m, f, cartoes = bancada([True] * 9)
+    uma, travada = m.janelas()[0], ["w-1"]
+    dialogo = {**uma, "id": "w-2", "title": "Salvar como", "is_focused": False}
+    m.janelas = lambda: [uma, dialogo]
+    monkeypatch.setattr(mesa, "bloqueada", lambda j: j in travada)
+    f._licenca(uma)
+    f._licenca(dialogo)
+    assert len(cartoes) == 1 and "abrir por cima" in cartoes[0][1]["Vale para"]
+
+
+@pytest.mark.parametrize("caso", ["solta ao lado", "outro programa", "terminal", "outro pedido"])
+def test_licenca_nao_passa_para_outra_janela(bancada, monkeypatch, caso):
+    m, f, cartoes = bancada([True] * 9, programa="cmd.exe" if caso == "terminal" else "erp.exe")
+    uma = m.janelas()[0]
+    outra = {**uma, "id": "w-2", "title": "Outra", "pid": 99 if caso == "outro programa" else uma["pid"]}
+    m.janelas = lambda: [uma, outra]
+    monkeypatch.setattr(mesa, "bloqueada", lambda j: j == "w-1" and caso != "solta ao lado")
+    f._licenca(uma)
+    if caso == "outro pedido":
+        f.novo_pedido("outro")
+    f._licenca(outra)
+    assert [c[0] for c in cartoes] == ["Usar o mouse e o teclado nesta janela?"] * 2
+
+
+def test_na_janela_aberta_por_cima_salvar_ainda_pede_o_cartao(bancada, monkeypatch):
+    m, f, cartoes = bancada([True, False], titulo="Salvar como")
+    m.botoes = ["Salvar", "Cancelar"]
+    dona = {**m.janelas()[0], "id": "w-0", "title": "Sistema"}
+    dialogo = m.janelas()[0]
+    m.janelas = lambda: [dialogo, dona]
+    monkeypatch.setattr(mesa, "bloqueada", lambda j: j == "w-0")
+    f._licenca(dona)
+    assert f.usar("clicar", {"janela": "j1", "botao": "Salvar"})[1]
+    assert cartoes[-1][0].startswith("Clicar em “Salvar”") and not feitos(m, "clicar")
+
+
+def test_sempre_num_site_vale_so_para_o_endereco_curto_dele(bancada):
+    m, f, cartoes = bancada(["sempre", False, False])
+    f._no_navegador = lambda e: m.feito.append(("abrir", e)) or {"aberto": True}
+    livres = []
+    f.liberar = livres.append
+    assert not f.usar("abrir_site", {"endereco": "https://notas.exemplo.com.br/login"})[1]
+    f.novo_pedido("outro")
+    assert not f.usar("abrir_site", {"endereco": "notas.exemplo.com.br"})[1] and len(cartoes) == 1
+    assert livres == ["site notas.exemplo.com.br"]
+    # Endereço comprido pode levar dado embora: pergunta até no site liberado. E outro site é outro site.
+    assert f.usar("abrir_site", {"endereco": "https://notas.exemplo.com.br/?d=" + "x" * 90})[1]
+    assert f.usar("abrir_site", {"endereco": "https://notas.exemplo.com.br.mau.com"})[1] and len(cartoes) == 3

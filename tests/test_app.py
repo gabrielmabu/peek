@@ -7,6 +7,8 @@ import pytest
 
 class OuvidoFalso:
     local = False
+    eco = None
+    transcritor = type("T", (), {"modelos": ["de mentira"]})
 
     def __init__(self):
         self.vivo = self.em_fala = self.largou = False
@@ -413,3 +415,93 @@ def test_pronto_por_voz_ou_toque_termina_a_aula(app):
     app._final("deixa pra lá")
     assert app._decidiu.is_set() and app._sim is False
     app.ensinando = False
+
+
+def test_no_limite_do_dia_pergunta_antes_de_gastar_mais(app):
+    cartoes, gasto, resposta = [], [0.5], [False]
+    app.gastos.de_hoje = lambda: gasto[0]
+    app.autorizar = lambda titulo, detalhes, sempre="": cartoes.append(dict(detalhes)) or resposta[0]
+    app._limitar(1.0)
+    assert app._pode_gastar() and not cartoes
+    gasto[0] = 1.2
+    assert not app._pode_gastar() and not app._pode_gastar() and len(cartoes) == 2  # disse não: nada mais é gasto
+    resposta[0] = True
+    assert app._pode_gastar() and cartoes[-1]["Se continuar"] == "pergunto de novo em US$ 2,20"
+    gasto[0] = 2.1
+    assert app._pode_gastar() and len(cartoes) == 3
+    gasto[0] = 2.3
+    assert app._pode_gastar() and len(cartoes) == 4
+    app._limitar(0)
+    gasto[0] = 99
+    assert app._pode_gastar() and len(cartoes) == 4
+
+
+def test_okay_solto_nao_vai_para_a_ia(app):
+    class IA:
+        modelo, vistos = "m", []
+
+        def conversar(self, pedido):
+            self.vistos.append(pedido)
+            return "Pronto."
+
+    app.ferramentas = FerramentasFalsas()
+    app.ferramentas.licoes = type("L", (), {"igual": lambda self, pedido: None})()
+    app.agente = IA()
+    assert app._atender("Okay.", True) == ("", "conversa") and app._atender("Valeu, Piko!", True)[0] == "De nada!"
+    app.resposta_anterior = "Achei a Ana Prado. É essa?"
+    assert app._atender("isso", True) == ("Pronto.", "m") and IA.vistos == ["isso"]  # aqui, é a resposta
+
+
+def test_abre_pelo_atalho_sem_a_ia(app, monkeypatch):
+    from piko import atalhos
+
+    app.ferramentas = FerramentasFalsas()
+    app.ferramentas.licoes = type("L", (), {"igual": lambda self, pedido: None})()
+    app.agente = type("IA", (), {"modelo": "m", "conversar": lambda self, pedido: "pela IA"})()
+    monkeypatch.setattr(app, "_na_hora", lambda acao, valor: f"{acao} {valor}")
+    achados = {"Sistema de Pedidos": "p.lnk"}
+    monkeypatch.setattr(atalhos, "achar", lambda nome, exato=False, loja=True: achados if exato and not loja else {})
+    assert app._atender("Abre o sistema de pedidos", True) == ("abrir sistema de pedidos", "sem IA")
+    achados["Sistema de pedidos"] = "outro.lnk"  # dois iguais: quem pergunta qual é a IA
+    assert app._atender("Abre o sistema de pedidos", True)[1] == "m"
+    assert app._atender("Abre o sistema de pedidos e lança 50 galões", True)[1] == "m"
+
+
+def test_tour_por_voz_espera_quem_parou_para_pensar(app):
+    app.comecar_tour()
+    app._parcial("Coordenador")
+    assert "função" in app.balao.texto.text() and app.balao.ouvido.text() == "Coordenador"  # a pergunta não some
+    app._final("Coordenador comercial,", True)
+    assert app.tour.etapa == "funcao" and app.juntar.isActive()
+    app._parcial("e também")
+    app._final("e também cuido das compras.", False)
+    app.ouvido.em_fala = True
+    app._fechar_resposta_do_tour()  # ainda está falando
+    assert app.tour.etapa == "funcao" and app.juntar.isActive()
+    app.ouvido.em_fala = False
+    app._fechar_resposta_do_tour()
+    assert app.tour.etapa == "programas" and not app.juntar.isActive()
+    assert app.config.rotina["funcao"] == "Coordenador comercial, e também cuido das compras"
+    app._final("volta", False)
+    app._fechar_resposta_do_tour()
+    assert app.tour.etapa == "funcao" and app.config.rotina["funcao"] == "" and "Apaguei" in app.balao.texto.text()
+    app._final("Comprador", False)
+    app._enviou("Vendas")  # escreveu: vale o que está escrito
+    assert app.config.rotina["funcao"] == "Vendas" and not app.juntar.isActive() and not app.do_tour
+
+
+def test_copiar_diagnostico_com_e_sem_o_historico(app, monkeypatch):
+    from piko.assistente import app as modulo
+
+    copiado = []
+    prancheta = type("P", (), {"setText": lambda self, texto: copiado.append(texto)})()
+    monkeypatch.setattr(modulo.QGuiApplication, "clipboard", lambda: prancheta)
+    app.relato.comecar("exporta o relatório da Ana")
+    app.relato.terminar("Pronto, exportei.", "gemini", 3, 0.01)
+    app.copiar_diagnostico()
+    app.copiar_diagnostico(com_historico=True)
+    assert "exporta" not in copiado[0] and "exporta o relatório da Ana" in copiado[1]
+    app._trocar_historico()
+    assert not app.config.historico and app.relato.texto() == ""
+    ajustes = next(a.menu() for a in app._menu().actions() if a.text() == "Ajustes")
+    assert "Copiar diagnóstico com o histórico" not in [a.text() for a in ajustes.actions()]

@@ -1,5 +1,25 @@
 # Novidades
 
+## 0.3.1
+
+- **Não clica mais no lugar de antes.** Depois de cada clique, ele espera a tela responder e olha de novo. Se ela mudou
+  desde a imagem em que a IA escolheu o ponto, não clica: mostra a tela nova e escolhe outra vez.
+- **Avisa quando nada mudou** depois de um clique, em vez de seguir como se tivesse dado certo.
+- **"Salvar como" e outras janelas que o programa abre por cima** são lidas na hora, também quando quem abre é um site.
+- **Gasta menos com o Gemini.** A tela lida vai inteira uma vez. Das antigas, vai só o que já não está na nova. Um pedido
+  novo leva o que foi dito, não as telas do anterior.
+- **Limite de gasto por dia:** em US$ 1, ele pergunta antes de continuar. O valor muda em Ajustes.
+- "Okay", "tá bom" e "obrigado" não vão mais para a IA. "Abre o…", com o nome exato de um atalho, também não.
+- **Histórico dos pedidos:** o que você pediu, onde ele mexeu e o que respondeu. Fica no computador por uma semana, sem
+  o que foi digitado, e vai junto do diagnóstico só se você escolher.
+- **Menos cartões:** o sim para abrir um programa já vale para o mouse e o teclado nele, naquele pedido. A janela que ele
+  abre por cima não pergunta de novo. Site ganhou "sempre". Salvar, enviar e apagar continuam com cartão próprio.
+- **Nome parecido:** "Cloud Desktop" vira a pergunta "Abrir o programa Claude?".
+- **"Contar o meu dia" por voz** espera quem parou para pensar, entende "só essas por enquanto" e volta com "volta". O
+  que foi contado pode ser apagado em **O que eu sei de você**.
+- A chave guardada vale na hora, sem fechar e abrir. O diagnóstico conta quando ela não foi guardada.
+- Quando o microfone está mudo, o aviso diz qual é ele e onde olhar.
+
 ## 0.3.0
 
 - **Usa mouse, teclado e imagem** quando a tela não mostra os controles: clicar num ponto, arrastar, rolar, digitar.

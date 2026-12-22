@@ -22,7 +22,7 @@ from ..perfil import PERIGOSOS
 from ..teclado import NO_WINDOWS, Vez, bloqueada, digitar, mouse_em, ponto_livre, tecla
 from ..tela import Tela
 from ..texto import contem, normalizar
-from ..visao import Foto, fotografar
+from ..visao import Foto, fotografar, mudou
 from . import receitas
 
 GRAVAM = set(PERIGOSOS) | {
@@ -54,6 +54,7 @@ TECLAS_COM_LICENCA = {
 TECLAS_F = {"f2", "f3", "f5"}
 BOTOES = {"button", "menubutton", "menuitem", "link", "tab"}
 VALIDADE = 180  # segundos sem uso até a licença da janela cair
+RESPONDE, ASSENTA = 4, 10  # fotos à espera de a tela responder a um clique, e de ela parar de mudar
 
 
 def _numero(descricao: str) -> dict:
@@ -78,7 +79,8 @@ def esquemas(objeto, texto) -> list[dict]:
         ),
         f(
             "clicar_em",
-            "Clica num ponto da última imagem de olhar. Prefira clicar pelo nome quando houver nome.",
+            "Clica num ponto da última imagem de olhar. Um clique por vez: a imagem nova vem na resposta. Prefira clicar "
+            "pelo nome quando houver nome.",
             janela=janela,
             x=_numero("x na imagem"),
             y=_numero("y na imagem"),
@@ -196,6 +198,9 @@ BUSCADORES = ("google.com", "google.com.br", "youtube.com")
 PEDIU_PARA_LEMBRAR = re.compile(r"\b(lembr|anot|guard|memoriz|grav|aprend|errou|errad|da proxima|sempre|o certo)")
 
 
+NADA_MUDOU = "nada mudou na tela depois disso. O lugar pode estar errado: confira antes de repetir ou de seguir"
+
+
 class Coberto(NaoDeu):
     pass
 
@@ -239,6 +244,7 @@ class Mesa:
         self.liberados: set[str] = set()  # programas em que a pessoa escolheu “sempre”
         self.liberar = lambda programa: None
         self.fotos: dict[str, Foto] = {}
+        self.vistas: dict[str, Foto] | None = None  # as que a IA já viu. None: quem chama vê cada resposta na hora
         self.de_zero_a_mil = False  # o Gemini aponta sempre de 0 a 1000, seja qual for o tamanho da imagem
         self.sem_tab: set[str] = set()  # grades em que o Tab não passa para a linha de baixo
         self.imagem = ""  # JPEG em base64 para anexar à próxima resposta
@@ -253,6 +259,10 @@ class Mesa:
         self.levados.clear()
         self.imagem = ""
         self.vez.terminei()  # o que ela fez antes de pedir não é interrupção
+
+    def nova_volta(self) -> None:
+        """Vem mais um lote de ações. Os pontos dele foram escolhidos nas imagens de antes, não nas que saírem agora."""
+        self.vistas = dict(self.fotos)
 
     def situacao(self) -> dict:
         """As janelas abertas vão junto do pedido, para a IA não gastar uma volta perguntando."""
@@ -291,8 +301,10 @@ class Mesa:
 
     def _licenca(self, j: dict) -> None:
         agora, programa = time.monotonic(), self._programa(j)
-        if programa not in self.liberados and agora - self.licencas.get(j["id"], -VALIDADE) > VALIDADE:
-            detalhes = [("Janela", j.get("title", "")), ("Vale até", "o fim deste pedido")]
+        tem = programa in self.liberados or self._com_licenca(j["id"]) or self._aberta_por_uma_com_licenca(j)
+        if not tem:
+            vale = "esta janela e as que ela abrir por cima, até o fim deste pedido"
+            detalhes = [("Janela", j.get("title", "")), ("Vale para", vale)]
             sempre = "" if programa in TERMINAIS else programa
             decisao = self.autorizar("Usar o mouse e o teclado nesta janela?", detalhes, sempre)
             if not decisao:
@@ -301,6 +313,17 @@ class Mesa:
                 self.liberados.add(sempre)
                 self.liberar(sempre)
         self.licencas[j["id"]] = agora
+
+    def _com_licenca(self, id_: str) -> bool:
+        return time.monotonic() - self.licencas.get(id_, -VALIDADE) <= VALIDADE
+
+    def _aberta_por_uma_com_licenca(self, j: dict) -> bool:
+        """O “Salvar como” que a janela autorizada abriu, e que a trava até fechar. Outra janela do mesmo programa, solta
+        ao lado dela, pergunta: no navegador, seria outro site."""
+        if self._programa(j) in TERMINAIS or not any(map(self._com_licenca, self.licencas)):
+            return False
+        donas = [k["id"] for k in self.mao.janelas() if k["id"] != j["id"] and k.get("pid") == j.get("pid")]
+        return any(self._com_licenca(d) and bloqueada(d) for d in donas) and not bloqueada(j["id"])
 
     # --- dados não mudam de lugar escondidos ---
 
@@ -365,19 +388,24 @@ class Mesa:
 
     # --- olhar e apontar ---
 
-    def _olhar(self, janela: str) -> dict:
-        if not self.pode_ver():
-            raise NaoDeu("a pessoa não deixou olhar a tela")
+    def _fotografar(self, janela: str) -> Foto:
         if janela == "tela":
             for j in self.mao.janelas():
                 if not j.get("minimized"):
                     self._impedir(j)
-            foto = fotografar(self.mao, None)
-        else:
-            j = self._janela(self._real(janela))
-            if j.get("minimized"):
-                raise NaoDeu("a janela está minimizada")
-            foto = fotografar(self.mao, j)
+            return fotografar(self.mao, None)
+        j = self._janela(self._real(janela))
+        if j.get("minimized"):
+            raise NaoDeu("a janela está minimizada")
+        return fotografar(self.mao, j)
+
+    def _olhar(self, janela: str) -> dict:
+        if not self.pode_ver():
+            raise NaoDeu("a pessoa não deixou olhar a tela")
+        return self._mostrar(janela, self._fotografar(janela))
+
+    def _mostrar(self, janela: str, foto: Foto) -> dict:
+        """Entrega a foto à IA."""
         self.fotos[janela] = foto
         self.imagem = foto.jpeg
         self.vez.terminei()  # a IA está vendo a tela de agora
@@ -398,10 +426,34 @@ class Mesa:
             return 1, 1
         return foto.largura * foto.escala / 1000, foto.altura * foto.escala / 1000
 
+    def _vista(self, janela: str) -> Foto:
+        """A imagem em que a IA escolheu o ponto."""
+        foto = (self.fotos if self.vistas is None else self.vistas).get(janela)
+        if foto:
+            return foto
+        if janela in self.fotos:
+            raise NaoDeu("a tela mudou. Veja a imagem nova antes de escolher o ponto")
+        raise NaoDeu("use olhar antes, para as coordenadas valerem")
+
+    def _conferir_vista(self, janela: str, *pontos: tuple[float, float]) -> Foto:
+        """O que a IA viu nesses pontos ainda está lá? Devolve a foto de agora.
+
+        A tela muda entre a imagem e o clique: por outra ação do mesmo lote, ou porque a página só acabou de abrir
+        depois. Clicar assim mesmo é acertar o que tomou o lugar do botão."""
+        vista, agora = self._vista(janela), self._fotografar(janela)
+        fx, fy = self._fator(vista)
+        if any(mudou(vista, agora, (x * fx, y * fy)) for x, y in pontos):
+            ja_foi = self.fotos.get(janela)
+            if ja_foi is vista or mudou(ja_foi, agora):  # senão, a imagem nova já vai na resposta da ação anterior
+                self._mostrar(janela, agora)
+            raise NaoDeu(
+                "não cliquei: a tela mudou depois da imagem em que você escolheu esse ponto. Veja a imagem nova e "
+                "escolha de novo"
+            )
+        return agora
+
     def _ponto(self, janela: str, x: float, y: float) -> tuple[dict, float, float]:
-        foto = self.fotos.get(janela)
-        if not foto:
-            raise NaoDeu("use olhar antes, para as coordenadas valerem")
+        foto = self._vista(janela)
         fx, fy = self._fator(foto)
         x, y = x * fx, y * fy
         if not foto.contem(x, y):
@@ -451,17 +503,19 @@ class Mesa:
         nome, _ = self._embaixo(j, px, py)
         nome = nome or self._desenhado_em(j, px, py)  # quem decide se precisa do cartão é o que está escrito ali
         self._preparar(j)
+        foto = self._conferir_vista(janela, (x, y))
         self.quadro.pulso(px, py)
         if self._grava(nome) or self._grava(descricao):
             rotulo = nome or descricao
             self._pedir_para_gravar(j, f"Clicar em “{rotulo}” em {j['title']}?", f"cliquei em {rotulo}")
             self.mao.trazer_para_frente(j["id"])
+            foto = self._conferir_vista(janela, (x, y))  # com o cartão aberto, passou tempo
         if self.devagar:
             time.sleep(0.6)
         antes = {k["id"] for k in self.mao.janelas()}
         self._clique(j, px, py, "right" if tipo == "direito" else "left", 2 if tipo == "duplo" else 1)
         self.vez.terminei()
-        return self._reolhar(janela, antes)
+        return self._reolhar(janela, antes, foto)
 
     def _clique(self, j: dict, x: float, y: float, botao: str = "left", vezes: int = 1) -> None:
         with self.quadro.caminho_livre():
@@ -480,26 +534,40 @@ class Mesa:
             if not self.autorizar("Arrastar no Explorador de arquivos?", [("Janela", j.get("title", ""))]):
                 raise NaoDeu("a pessoa não autorizou arrastar arquivos")
         self._preparar(j)
+        foto = self._conferir_vista(janela, (x1, y1), (x2, y2))
         antes = {k["id"] for k in self.mao.janelas()}
         with self.quadro.caminho_livre():
             self._conferir_ponto(j, ax, ay)
             self._conferir_ponto(j, bx, by)
             self.mao.arrastar((ax, ay), (bx, by))
         self.vez.terminei()
-        return self._reolhar(janela, antes)
+        return self._reolhar(janela, antes, foto)
 
-    def _reolhar(self, janela: str, antes: set[str]) -> dict:
-        """Depois de agir por imagem, já devolve a imagem nova."""
-        time.sleep(0.45)
-        novas = [
-            {"id": self._apelido(j["id"]), "titulo": j.get("title", "")}
-            for j in self.mao.janelas()
-            if j["id"] not in antes and j.get("title")
-        ]
+    def _reolhar(self, janela: str, antes: set[str], foto: Foto | None = None) -> dict:
+        """Depois de agir por imagem, espera a tela responder e parar de mudar, e já devolve a imagem nova.
+
+        `foto`: como a tela estava. Uma imagem tirada cedo demais mostra a tela de antes, e a IA clica no que já não
+        está lá."""
+        ultima, respondeu, novas = foto, False, []
         try:
-            return {"feito": True, "janelas_novas": novas, **self._olhar(janela)}
+            for vez in range(ASSENTA):
+                time.sleep(0.3)
+                if novas := self._novas(self.mao.janelas(), antes):
+                    break
+                agora = self._fotografar(janela)
+                parou, ultima = ultima is not None and not mudou(ultima, agora), agora
+                respondeu = respondeu or mudou(foto, agora)
+                if parou and (respondeu or foto is None or vez + 1 >= RESPONDE):
+                    break
+            if lida := self._ler_a_nova(janela, novas):  # “Salvar como”, “Confirma?”: o que interessa agora está nela
+                self.fotos.pop(janela, None)
+                return {"feito": True, "janelas_novas": novas, **lida}
+            saida = {"feito": True, "janelas_novas": novas, **self._olhar(janela)}
         except (NaoDeu, ErroMao) as erro:
             return {"feito": True, "janelas_novas": novas, "aviso": str(erro)}
+        if foto and foto.imagem and not novas and not mudou(foto, self.fotos[janela]):
+            saida["aviso"] = NADA_MUDOU
+        return saida
 
     def _apontar(self, janela: str, alvo: str, x: float, y: float, texto: str) -> dict:
         if alvo.strip():
@@ -522,6 +590,7 @@ class Mesa:
                 px, py, raio = c.x + c.largura / 2, c.meio, max(c.altura, min(c.largura, 160)) / 2 + 10
         else:
             _, px, py = self._ponto(janela, x, y)
+            self._conferir_vista(janela, (x, y))
             raio = 30
         formas = [{"tipo": "circulo", "pontos": [px, py, raio], "cor": "verde", "texto": ""}]
         if texto:
@@ -534,14 +603,12 @@ class Mesa:
             self.quadro.limpar()
             return {"limpo": True}
         tamanhos = {"circulo": 3, "caixa": 4, "seta": 4, "linha": 4, "texto": 2}
-        foto = self.fotos.get(janela)
+        foto = self._vista(janela)
         prontas = []
         for f in formas[:30]:
             p = [float(v) for v in f["pontos"]]
             if len(p) != tamanhos.get(f["tipo"]):
                 raise NaoDeu(f"{f['tipo']} precisa de {tamanhos.get(f['tipo'])} números em pontos")
-            if not foto:
-                raise NaoDeu("use olhar antes, para as coordenadas valerem")
             fx, fy = self._fator(foto)
             p = [v * (fy if i % 2 else fx) for i, v in enumerate(p)]
             canto = foto.na_tela(p[0], p[1])
@@ -701,12 +768,15 @@ class Mesa:
                 self.mao.rolar(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2, -passos if baixo else passos)
             self.vez.terminei()
         if janela in self.fotos:
+            if self.vistas:
+                self.vistas.pop(janela, None)  # o que estava num ponto agora está em outro, às vezes igualzinho
             return self._reolhar(janela, {k["id"] for k in self.mao.janelas()})
         return self._depois(janela, set(tela.textos), {k["id"] for k in self.mao.janelas()}, tela)
 
     def _organizar_janela(self, janela: str, acao: str) -> dict:
         j = self._janela(self._real(janela))
-        self.fotos.pop(janela, None)
+        for fotos in (self.fotos, self.vistas or {}):
+            fotos.pop(janela, None)
         if acao == "frente":
             self.mao.trazer_para_frente(j["id"])
         elif acao == "fechar":
@@ -735,9 +805,14 @@ class Mesa:
         busca = host in BUSCADORES and partes.path in ("/search", "/results") and len(partes.query) < 300
         # Endereço comprido pode levar dado embora, até num site conhecido: um formulário do Google aceita
         # resposta pelo próprio endereço. Só passa sem perguntar o que é curto ou é uma busca.
-        if not busca and not (curto and (conhecido or citado)):
-            if not self.autorizar("Abrir este site?", [("Endereço", partes.geturl())]):
+        sempre = f"site {host}" if curto else ""  # o comprido pergunta toda vez, mesmo num site liberado
+        if not busca and not (curto and (conhecido or citado or sempre in self.liberados)):
+            decisao = self.autorizar("Abrir este site?", [("Endereço", partes.geturl())], sempre)
+            if not decisao:
                 raise NaoDeu("a pessoa não autorizou abrir o site")
+            if decisao == "sempre" and sempre:
+                self.liberados.add(sempre)
+                self.liberar(sempre)
         return self._no_navegador(partes.geturl())
 
     def _no_navegador(self, endereco: str) -> dict:

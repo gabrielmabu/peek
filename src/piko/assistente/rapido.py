@@ -129,6 +129,23 @@ def _com_acento(original: str, limpo: str) -> str:
     return fim if normalizar(fim) == limpo else limpo
 
 
+# “Okay”, “tá bom”, “hum”: conversa, não pedido. Mandar para a IA custaria uma resposta inteira.
+_CONCORDA = re.compile(
+    r"(?:(?:ok|okay|oquei|ta|esta|ta bom|esta bom|ta certo|ta otimo|certo|certinho|beleza|blz|show|show de bola|legal|"
+    r"otimo|perfeito|excelente|entendi|joia|massa|boa|muito bom|muito bem|maravilha|isso|isso ai|isso mesmo|aham|uhum|"
+    r"hum|hm|ah|eh|e|ai|entao|piko|valeu|obrigad[oa]|brigad[oa]|muito|gratidao|tchau|ate mais|ate logo) ?)+"
+)
+_AGRADECE = re.compile(r"\b(?:valeu|obrigad[oa]|brigad[oa]|gratidao)\b")
+
+
+def so_concorda(texto: str) -> str | None:
+    """Uma fala que não pede nada. Devolve o que responder, vazio quando não precisa, ou None se for um pedido."""
+    limpo = normalizar(texto)
+    if not _CONCORDA.fullmatch(limpo):
+        return None
+    return "De nada!" if _AGRADECE.search(limpo) else ""
+
+
 def interpretar(texto: str) -> tuple[str, str] | None:
     limpo = normalizar(texto)
     while (menor := _ENFEITE.sub("", limpo).strip()) != limpo:
@@ -143,6 +160,15 @@ def interpretar(texto: str) -> tuple[str, str] | None:
     if (m := _ABRIR.fullmatch(limpo)) and (m[3] in PROGRAMAS or m[3] in SITES):
         return "abrir", m[3]
     return None
+
+
+def programa_pedido(texto: str) -> str:
+    """“Abre o sistema de pedidos” -> “sistema de pedidos”. Se houver um atalho com esse nome, nem precisa da IA."""
+    limpo = normalizar(texto)
+    while (menor := _ENFEITE.sub("", limpo).strip()) != limpo:
+        limpo = menor
+    m = _ABRIR.fullmatch(limpo)
+    return m[3] if m and len(m[3].split()) <= 5 and not _NAO_E_BOTAO.search(m[3]) else ""
 
 
 def _lembrar(texto: str, numero: str, unidade: str | None, e_meia: str | None, recado: str | None):

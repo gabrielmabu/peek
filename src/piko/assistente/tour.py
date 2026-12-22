@@ -7,6 +7,7 @@ como o resto do que o Piko sabe dela.
 from __future__ import annotations
 
 import re
+from copy import deepcopy
 from dataclasses import dataclass, field
 
 from ..texto import normalizar
@@ -15,6 +16,21 @@ MAX_TAREFAS = 10
 _NADA = re.compile(
     r"(?:nao(?: tem| tenho| sei| lembro)?(?: mais| nenhuma?| nada)*|nenhuma?|nada(?: mais)?|so isso|e so isso|so essas?"
     r"|pular?|por enquanto (?:nao|so isso|e so isso)|acabou|chega|proxima?)"
+)
+# “Só essas que eu lembro agora, depois eu vou atualizando”: acabou, e não é o nome de uma tarefa.
+_FECHA = re.compile(
+    r"\b(?:so (?:essas?|esses?|isso)(?= mesm| ai\b| agora| ne\b| por enquanto| mas\b| e\b| depois"
+    r"| que (?:eu )?(?:me )?(?:lembr|tenho|faco|sei)|$)"
+    r"|depois (?:eu )?(?:(?:vou|te|lhe|ja) )+(?:atualiz|complet|acrescent|adicion|cont|fal|pass|lembr)\w*"
+    r"|depois (?:eu )?(?:atualizo|completo|acrescento|adiciono|conto|falo|lembro|vejo)\b"
+    r"|nao (?:me )?lembro (?:de )?(?:mais|outra|nenhuma|agora)|por enquanto(?: (?:e|so|isso|essas?|nao))*$)"
+)
+_SOLTAS = set("a o e mas acho que eu eh ah hum bom entao por enquanto ai olha nao tem tenho mais ja sao".split())
+VOLTA = re.compile(
+    r"(?:volta|voltar|volte)(?: (?:uma|um|pra|para|a|na|ao|o|pergunta|passo|resposta|anterior|ultima|tras|atras))*"
+    r"|(?:apaga|apague|apagar|desfaz|corrige|corrigir)"
+    r"(?: (?:isso|essa|esse|a|o|ultima|ultimo|anterior|resposta|tarefa))*"
+    r"|nao (?:era|foi|e) (?:isso|essa)(?: nao)?|(?:respondi|falei) errado"
 )
 
 
@@ -39,14 +55,33 @@ class Rotina:
             textos("regras"),
         )
 
-    def texto(self) -> str:
-        """Para a IA e para a janela “O que eu sei de você”."""
+    def linhas(self) -> list[str]:
+        """Uma coisa por linha, na janela “O que eu sei de você”."""
         linhas = [f"Função: {self.funcao}"] if self.funcao else []
         if self.programas:
             linhas.append(f"Usa todo dia: {', '.join(self.programas)}")
-        linhas += [f"Tarefa que repete: {t['nome']}" + (f" ({t['onde']})" if t["onde"] else "") for t in self.tarefas]
-        linhas += [f"Regra: {r}" for r in self.regras]
-        return "\n".join(linhas)
+        return [*linhas, *map(_da_tarefa, self.tarefas), *map(_da_regra, self.regras)]
+
+    def texto(self) -> str:
+        """Para a IA."""
+        return "\n".join(self.linhas())
+
+    def sem(self, linhas: list[str]) -> Rotina:
+        """O que sobra depois que a pessoa apaga algumas linhas."""
+        return Rotina(
+            "" if f"Função: {self.funcao}" in linhas else self.funcao,
+            [] if any(x.startswith("Usa todo dia: ") for x in linhas) else self.programas,
+            [t for t in self.tarefas if _da_tarefa(t) not in linhas],
+            [r for r in self.regras if _da_regra(r) not in linhas],
+        )
+
+
+def _da_tarefa(t: dict[str, str]) -> str:
+    return f"Tarefa que repete: {t['nome']}" + (f" ({t['onde']})" if t["onde"] else "")
+
+
+def _da_regra(r: str) -> str:
+    return f"Regra: {r}"
 
 
 class Tour:
@@ -55,6 +90,7 @@ class Tour:
     def __init__(self, rotina: Rotina | None = None):
         self.rotina = rotina or Rotina()
         self.etapa = "funcao"
+        self.antes: list[tuple[str, Rotina]] = []  # como estava antes de cada resposta, para poder voltar
 
     @property
     def acabou(self) -> bool:
@@ -87,9 +123,20 @@ class Tour:
         partes = {"funcao": 1, "programas": 2, "tarefa": 3, "onde": 3, "outra": 3, "regra": 4}
         return f"{partes[self.etapa]} de 4" if self.etapa in partes else ""
 
+    def voltar(self) -> bool:
+        """Apaga a última resposta e pergunta de novo. Falso se ainda não houve nenhuma."""
+        if not self.antes:
+            return False
+        self.etapa, self.rotina = self.antes.pop()
+        return True
+
     def responder(self, resposta: str) -> None:
-        limpo = " ".join(resposta.split()).strip(" .")[:200]
+        self.antes.append((self.etapa, deepcopy(self.rotina)))
+        limpo = " ".join(resposta.split()).strip(" .,")[:200]
         nada = not limpo or bool(_NADA.fullmatch(normalizar(limpo)))
+        if not nada and self.etapa in ("tarefa", "outra", "regra"):
+            limpo = _antes_de_fechar(limpo)
+            nada = not limpo
         if self.etapa == "funcao":
             self.rotina.funcao = "" if nada else limpo
             self.etapa = "programas"
@@ -112,3 +159,19 @@ class Tour:
             if not nada:
                 self.rotina.regras = list(dict.fromkeys([*self.rotina.regras, limpo]))[-20:]
             self.etapa = "fim"
+
+
+def _antes_de_fechar(texto: str) -> str:
+    """“Conferir o estoque, e por enquanto é só isso” -> “Conferir o estoque”. Vazio se a frase só encerra o assunto."""
+    fecha = _FECHA.search(normalizar(texto))
+    if not fecha:
+        return texto
+    sobra = fecha.string[: fecha.start()].split()
+    while sobra and sobra[-1] in _SOLTAS:
+        sobra.pop()
+    if not set(sobra) - _SOLTAS:
+        return ""
+    palavras = texto.split()
+    while palavras and normalizar(" ".join(palavras)) != " ".join(sobra):
+        palavras.pop()  # volta ao que a pessoa disse, com acento
+    return " ".join(palavras).strip(" .,") or " ".join(sobra)

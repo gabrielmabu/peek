@@ -290,3 +290,65 @@ def test_conversa_que_recomeca_sabe_o_que_foi_dito(monkeypatch):
     a.ultima -= agente.ESQUECER_DEPOIS + 1
     a.conversar("oi")
     assert "relatório" not in json.dumps(pedidos[3]["messages"], ensure_ascii=False)
+
+
+def test_clique_recusado_leva_a_imagem_nova_nos_dois_caminhos():
+    """A tela mudou antes do clique: a IA recebe a imagem de agora, e não gasta outra volta pedindo para olhar."""
+    import anthropic
+
+    clique = {"janela": "j1", "x": 1, "y": 1, "descricao": "x", "tipo": "simples"}
+
+    def ferramentas():
+        _, f, _ = preparar()
+        voltas = []
+        f.nova_volta = lambda: voltas.append(1)
+
+        def usar(nome, dados):
+            f.imagem = "aW1hZ2Vt"
+            return json.dumps({"erro": "não cliquei: a tela mudou"}), True
+
+        f.usar = usar
+        return f, voltas
+
+    f, voltas = ferramentas()
+    url, recebidos = servir_compativel([mensagem(None, ("a", "clicar_em", clique)), mensagem("A tela mudou.")])
+    AgenteCompativel(url, "", f, nada, nada, nada, "m").conversar("oi")
+    assert "aW1hZ2Vt" in json.dumps(recebidos[1]["messages"][-1]) and voltas == [1]
+
+    f, voltas = ferramentas()
+    respostas = [
+        [{"type": "tool_use", "id": "a", "name": "clicar_em", "input": clique}],
+        [{"type": "text", "text": "A tela mudou."}],
+    ]
+    url, pedidos = servir(lambda n, corpo: respostas[n - 1])
+    cliente = anthropic.Anthropic(api_key="teste", base_url=url, max_retries=0)
+    Agente(cliente, f, nada, nada, nada, "claude-sonnet-5-6").conversar("oi")
+    (resultado,) = pedidos[1]["messages"][-1]["content"]
+    # A API do Claude recusa imagem num resultado marcado como erro. O texto já conta que não clicou.
+    assert [c["type"] for c in resultado["content"]] == ["text", "image"] and not resultado["is_error"]
+    assert voltas == [1]
+
+
+def test_sem_licenca_para_gastar_nem_chama_a_ia():
+    url, recebidos = servir_compativel([mensagem("oi")])
+    _, f, _ = preparar()
+    a = AgenteCompativel(url, "", f, nada, nada, nada, "m", pode_gastar=lambda: False)
+    assert a.conversar("abre o Excel") == agente.NO_LIMITE and not recebidos
+
+
+def test_resposta_a_uma_pergunta_continua_a_conversa():
+    """“Quantos galões?” “Cinquenta.”: recomeçar perderia o que ele já tinha lido para poder perguntar."""
+    grande = (
+        200,
+        {"choices": [{"message": {"role": "assistant", "content": None}}], "usage": {"total_tokens": 30_000}},
+    )
+    perguntou, pronto = json.loads(json.dumps(grande)), json.loads(json.dumps(grande))
+    perguntou[1]["choices"][0]["message"]["content"] = "Quantos galões?"
+    pronto[1]["choices"][0]["message"]["content"] = "Pronto."
+    url, recebidos = servir_compativel([perguntou, pronto, pronto])
+    _, f, _ = preparar()
+    a = AgenteCompativel(url, "", f, nada, nada, nada, "m")
+    a.max_contexto = compativel.MAX_CONTEXTO
+    for pedido in ("manda água pro Bar do Porto", "cinquenta", "e que dia é hoje"):
+        a.conversar(pedido)
+    assert [len(r["messages"]) for r in recebidos] == [2, 4, 2]

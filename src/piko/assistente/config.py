@@ -37,6 +37,8 @@ class Config:
     recusadas: dict = field(default_factory=dict)  # sugestão -> quantas vezes ela disse que não
     convidado: bool = False  # já ofereceu o tour
     liberados: list = field(default_factory=list)  # programas com “sempre” no mouse e no teclado
+    historico: bool = True  # guarda por uma semana, neste computador, o que foi pedido e o que ele fez
+    limite_do_dia: float = 1.0  # US$ gastos com a IA num dia até ele perguntar se continua. Zero: não pergunta
 
     @classmethod
     def ler(cls) -> Config:
