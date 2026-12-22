@@ -50,12 +50,12 @@ dpr = tela.devicePixelRatio()
 fundo = QWidget()  # um fundo liso no lugar da área de trabalho da máquina de teste
 fundo.setWindowTitle("Peek: fundo")
 fundo.setStyleSheet("background: #CFC6FF")
-fundo.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint)
+fundo.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnBottomHint)
 fundo.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
 fundo.setGeometry(tela.geometry())
 fundo.show()
-u.SetWindowPos(ctypes.c_void_p(int(fundo.winId())), ctypes.c_void_p(-2), 0, 0, 0, 0, 0x13)  # deixa de ficar por cima
-mao.por_em(alvo["id"], round(130 * dpr), round(56 * dpr), round(600 * dpr), round(370 * dpr))
+u.SetWindowPos(ctypes.c_void_p(int(fundo.winId())), ctypes.c_void_p(1), 0, 0, 0, 0, 0x13)  # atrás de tudo
+mao.por_em(alvo["id"], round(130 * dpr), round(26 * dpr), round(600 * dpr), round(370 * dpr))
 mao.trazer_para_frente(alvo["id"])
 
 

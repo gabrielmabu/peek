@@ -29,7 +29,8 @@ class Faixa:
         self.folha.ultima = self
         return self
 
-    def Cells(self, *_):
+    def Cells(self, *onde):
+        self.folha.celulas.append(onde)
         return self
 
     def AutoFit(self): ...
@@ -43,6 +44,7 @@ class Falso:
     valores = (("Mês", "Total"), (dt.datetime(2026, 12, 1), 12.5))
 
     def __init__(self):
+        self.celulas = []
         self.ActiveSheet = self.ActiveWorkbook = self
         self.Sheets = [self]
         self.UsedRange = Faixa(self, "$A$1:$B$2")
@@ -78,3 +80,37 @@ def test_sem_planilha_aberta():
     app.ActiveSheet = None
     with pytest.raises(ExcelIndisponivel):
         Excel(app)
+
+
+def test_data_vai_como_serie_com_formato():
+    app = Falso()
+    Excel(app).escrever("A1", [["Entrega"], ["22/12/2026"]])
+    assert app.ultima.Value == (("Entrega",), (46378,)) and app.ultima.NumberFormat == "dd/mm/yyyy"
+    assert app.celulas[-1] == (2, 1)
+
+
+class com_error(Exception):  # mesmo nome do erro do pywin32
+    pass
+
+
+def test_excel_ocupado_espera_e_depois_explica(monkeypatch):
+    from peek import excel_vivo
+
+    monkeypatch.setattr(excel_vivo.time, "sleep", lambda _: None)
+    app, vezes = Falso(), []
+
+    def rejeitar(codigo, quantas):
+        def faixa(endereco):
+            vezes.append(1)
+            if len(vezes) <= quantas:
+                raise com_error(codigo)
+            return Faixa(app, endereco)
+
+        return faixa
+
+    app.Range = rejeitar(-2147418111, 2)
+    assert Excel(app).selecionar("A1") == "A1" and len(vezes) == 3
+    for codigo, texto in ((-2147418111, "ocupado"), (-2146827284, "recusou")):
+        app.Range = rejeitar(codigo, 99)
+        with pytest.raises(ExcelIndisponivel, match=texto):
+            Excel(app).selecionar("A1")

@@ -329,6 +329,8 @@ class Balao(QWidget):
             botao.clicked.connect(lambda _=False, v=valor: self.respondido.emit(v))
             fila.addWidget(botao, i // 2, i % 2, 1, 2 if i == 2 else 1)
         self.dentro.addWidget(self.botoes)
+        self.dica = QLabel(objectName="fraco", alignment=Qt.AlignmentFlag.AlignCenter)
+        self.dentro.addWidget(self.dica)
         self.perguntando = False
         self.some = QTimer(self, singleShot=True)
         self.some.timeout.connect(self.hide)
@@ -342,6 +344,7 @@ class Balao(QWidget):
         self.perguntando = mostrar
         self.grade.setVisible(mostrar)
         self.botoes.setVisible(mostrar)
+        self.dica.hide()
 
     def mostrar(self, ouvido: str | None = None, texto: str | None = None, segundos: float = 0) -> None:
         if self.perguntando:
@@ -370,16 +373,16 @@ class Balao(QWidget):
             b = QLabel(str(valor)[:120], wordWrap=True, textFormat=Qt.TextFormat.PlainText)
             self.linhas.addWidget(a, i, 0, Qt.AlignmentFlag.AlignTop)
             self.linhas.addWidget(b, i, 1)
-        self.ouvido.setText(dica)
-        self.ouvido.setVisible(bool(dica))
+        self.ouvido.hide()
         self.texto.setText(titulo)
         self.texto.show()
         self._cartao(True)
         self.grade.setVisible(bool(detalhes))
+        self.dica.setText(dica)
+        self.dica.setVisible(bool(dica))
         self._abrir()
 
     def fechar_pergunta(self) -> None:
-        self.ouvido.setText("")
         self._cartao(False)
         self.hide()
 

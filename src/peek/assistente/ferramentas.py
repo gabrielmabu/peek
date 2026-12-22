@@ -7,6 +7,7 @@ ferramenta para se autorizar, e nada escrito numa tela muda essas regras.
 from __future__ import annotations
 
 import json
+import logging
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -199,6 +200,9 @@ class Ferramentas(Mesa):
             return json.dumps({"erro": str(erro)}, ensure_ascii=False), True
         except (TypeError, KeyError, ValueError, OSError) as erro:
             return json.dumps({"erro": f"não deu certo: {erro}"}, ensure_ascii=False), True
+        except Exception as erro:  # um tropeço numa ferramenta não derruba o pedido inteiro
+            logging.getLogger("peek").exception("ferramenta %s", nome)
+            return json.dumps({"erro": f"não deu certo: {type(erro).__name__}"}, ensure_ascii=False), True
 
     # --- apoio ---
 
