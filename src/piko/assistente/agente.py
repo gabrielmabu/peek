@@ -10,7 +10,7 @@ import time
 from collections.abc import Callable
 
 from ..texto import normalizar
-from .ferramentas import ESQUEMAS, Ferramentas
+from .ferramentas import ESQUEMAS, SO_PREPARAM, Ferramentas
 
 # Um modelo rápido às vezes promete e para, ou termina tudo e ainda fala no futuro. A pessoa não teria como saber.
 PROMETE = re.compile(
@@ -22,6 +22,26 @@ PEDE = re.compile(
 )
 SE_QUISER = re.compile(r"\b(?:se (?:quiser|precisar|preferir|for|tiver)|qualquer coisa|quando (?:quiser|precisar))\b")
 COBRANCA = "Se ainda falta alguma coisa, faça agora. Se já acabou, conte em uma frase, no passado, o que ficou feito."
+
+# Já aconteceu de um modelo dizer “preenchi e salvei” sem ter feito nada. Quem sabe o que rodou é o código, não ela.
+FEZ = re.compile(r"\b(?:preenchi|cliquei|escrevi|digitei|coloquei|abri|criei|montei|organizei|movi|apontei)\b")
+GRAVOU = re.compile(
+    r"\b(?:salvei|gravei|enviei|mandei (?!abrir)|lancei|registrei|cadastrei|finalizei|conclui|baixei|dei baixa|emiti|"
+    r"exclui|apaguei|foi (?:salv|gravad|lancad|enviad|registrad|baixad|emitid|conclui)\w*|"
+    r"(?:salv|gravad|lancad|enviad|registrad|baixad)\w* com sucesso)"
+)
+NEGA = {"nao", "nem", "nada", "sem", "nunca"}
+# Só cobra quando a pessoa mandou fazer. Em “obrigado” ou “você salvou?”, ela fala do que já passou.
+ORDEM = re.compile(
+    r"\b(?:lanc|salv|grav|preench|cadastr|registr|baix|envi|mand|escrev|cri[ae]|abr[ae]|clic|apag|exclu|mov[ae]|organiz|"
+    r"faz|faca)\w*|^(?:piko )?(?:sim|pode|isso|ok|claro|confirmo|vai)\b"
+)
+PASSADO = re.compile(r"\b\w{3,}(?:ou|eu|iu)\b")
+NAO_FEZ = (
+    "Você disse que fez, mas nenhuma ação sua mudou isso neste pedido. Faça agora, ou conte o que impediu. Nunca diga "
+    "que fez sem ter feito."
+)
+NADA_FEITO = "Ainda não fiz isso: nada mudou na tela. Quer que eu tente de novo?"
 
 INSTRUCAO = """Você é o Piko, um assistente que vive na tela do computador e usa os programas pela pessoa.
 Fala português do Brasil, com simpatia e sem enrolar. Sua resposta é lida em voz alta: uma ou duas frases
@@ -171,6 +191,12 @@ class Agente:
                     continue
                 if not resposta:
                     return self._dizer("Não consegui terminar a resposta. Pode repetir?")
+                if self._inventou(resposta):
+                    if cobrado:
+                        return self._dizer(NADA_FEITO)
+                    cobrado = True
+                    self._novo_recado(NAO_FEZ)
+                    continue
                 if not cobrado and not pergunta(resposta) and PROMETE.match(normalizar(resposta)):
                     cobrado = True
                     self._novo_recado(COBRANCA)
@@ -182,6 +208,17 @@ class Agente:
             if self.imagens >= MAX_IMAGENS:
                 break
         return self._dizer("Já dei muitos passos nesse pedido. Quer que eu continue?")
+
+    def _inventou(self, texto: str) -> bool:
+        """Ela diz que fez, e nada disso aconteceu neste pedido."""
+        agiu, pedido = self.ferramentas.agiu, normalizar(self.ferramentas.pedido)
+        if PASSADO.search(pedido) or not ORDEM.search(pedido):
+            return False
+        return agiu <= SO_PREPARAM and _afirma(GRAVOU, texto) or not agiu and _afirma(FEZ, texto)
+
+    def _falar(self, frase: str) -> None:
+        if not self._inventou(frase):  # o que não é verdade nem chega a ser dito
+            self.frase(frase)
 
     def recomecar(self) -> None:
         self.historico = []
@@ -263,10 +300,10 @@ class Agente:
                     falta += evento.text
                     prontas, falta = separar_frases(falta)
                     for f in prontas:
-                        self.frase(f)
+                        self._falar(f)
             mensagem = fluxo.get_final_message()
         if falta.strip():
-            self.frase(falta.strip())
+            self._falar(falta.strip())
         uso = mensagem.usage
         lidos, escritos = uso.cache_read_input_tokens or 0, uso.cache_creation_input_tokens or 0
         self.contexto = uso.input_tokens + lidos + escritos + uso.output_tokens
@@ -307,6 +344,11 @@ class Agente:
         if recado := self._recados():
             resultados.append({"type": "text", "text": f"<agora>{recado}</agora>"})
         self.historico.append({"role": "user", "content": resultados})
+
+
+def _afirma(padrao: re.Pattern, texto: str) -> bool:
+    limpo = normalizar(texto)
+    return any(not NEGA & set(limpo[: m.start()].split()[-4:]) for m in padrao.finditer(limpo))
 
 
 def pergunta(texto: str) -> bool:

@@ -401,7 +401,7 @@ class AgenteCompativel(Agente):
             self.historico.append({k: v for k, v in mensagem.items() if v is not None})
         # Alguns modelos abertos escrevem o raciocínio junto da resposta.
         texto = re.sub(r"<think>.*?</think>", "", mensagem.get("content") or "", flags=re.S).strip()
-        if texto:
+        if texto and (mensagem.get("tool_calls") or not self._inventou(texto)):
             self.texto(texto)
             prontas, resto = separar_frases(texto)
             for f in [*prontas, resto]:

@@ -181,6 +181,46 @@ def test_quem_promete_e_para_e_cobrado_uma_vez():
     assert a.conversar("me avisa quando sair a nota") == "Vou te avisar quando aparecer." and len(recebidos) == 6
 
 
+def test_nao_diz_que_fez_o_que_nao_fez():
+    """Aconteceu com um modelo de verdade: “preenchi o pedido e salvei no sistema”, sem ter usado ferramenta nenhuma."""
+    mao, f, _ = preparar(resposta_da_pessoa=True)
+    mentira = "Preenchi o pedido do Mercado São João e salvei no sistema."
+    ler, clicar = ("1", "ler_tela", {"janela": "j1"}), ("2", "clicar", {"janela": "j1", "botao": "Salvar"})
+    url, recebidos = servir_compativel(
+        [
+            mensagem(mentira),
+            mensagem(None, ("0", "listar_janelas", {}), ler, clicar),
+            mensagem("Salvei o pedido."),
+            mensagem(mentira),
+            mensagem(mentira),
+            mensagem("O pedido 1001 foi salvo com sucesso."),
+            mensagem("Não salvei: falta a quantidade. Quanto é?"),
+        ]
+    )
+    ditas = []
+    a = AgenteCompativel(url, "k", f, ditas.append, nada, nada, "x")
+    assert a.conversar("Lança 50 pro Mercado São João e salva") == "Salvei o pedido." and mao.cliques == ["Salvar"]
+    assert "nenhuma ação sua" in recebidos[1]["messages"][-1]["content"] and ditas == ["Salvei o pedido."]
+    ditas.clear()
+    assert a.conversar("Lança mais um e salva") == agente.NADA_FEITO  # insistiu: quem fala a verdade é o código
+    assert ditas == [agente.NADA_FEITO] and mao.cliques == ["Salvar"]
+    assert a.conversar("obrigado") == "O pedido 1001 foi salvo com sucesso."  # falou do que já passou
+    assert a.conversar("salva então").startswith("Não salvei") and len(recebidos) == 7
+
+
+def test_deixar_pronto_nao_e_enviar():
+    _, f, _ = preparar()
+    a = AgenteCompativel("http://localhost:1", "k", f, nada, nada, nada, "x")
+    f.novo_pedido("manda um e-mail pra Ana dizendo oi")
+    f.agiu = {"escrever_email"}
+    assert a._inventou("Enviei o e-mail para a Ana.") and not a._inventou("Escrevi o e-mail. Quer que eu envie?")
+    f.agiu = {"escrever_email", "clicar"}
+    assert not a._inventou("Enviei o e-mail para a Ana.")
+    f.novo_pedido("você enviou o e-mail da Ana?")
+    f.agiu = set()
+    assert not a._inventou("Enviei sim, agora há pouco.")
+
+
 def test_limite_por_minuto_espera_e_segue():
     cheio = (429, [{"error": {"code": 429, "message": "Quota exceeded. Please retry in 0.05s."}}])
     url, recebidos = servir_compativel([cheio, (503, {"error": {"message": "x"}}), mensagem("Pronto.")])

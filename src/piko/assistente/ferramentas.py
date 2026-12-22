@@ -199,6 +199,17 @@ NOMES = set(ACEITAM)
 LEITURAS = {n for n in NOMES if n.startswith(("ler_", "ver_", "resumir_", "excel_ler", "planilha_de"))}
 
 
+# Estas não mudam nada no computador.
+SO_OLHAM = LEITURAS | {
+    "listar_janelas", "olhar", "procurar_arquivos", "avisos_combinados", "esperar", "rolar", "apontar", "desenhar",
+    "pedir_para_mostrar",
+}  # fmt: skip
+# E estas deixam pronto, sem gravar nem enviar.
+SO_PREPARAM = {
+    "preencher", "escrever_email", "abrir_whatsapp", "criar_compromisso", "abrir_programa", "abrir_site",
+    "abrir_arquivo", "anexar_arquivo", "organizar_janela", "excel_selecionar",
+}  # fmt: skip
+
 # Sem isto, o lançamento sai errado. “Produto 4” fica de fora: é a linha que sobra no fim de uma grade.
 IMPORTANTE = re.compile(r"\b(quantidade|qtde?|quant|valor|preco|produto|item|cliente|fornecedor)\b(?!.*\d)")
 AVISAR = re.compile(r"\b(data|vencimento|prazo)\b(?!.*\d)")  # pode ficar vazio, mas a pessoa vê no cartão
@@ -249,6 +260,7 @@ class Ferramentas(Mesa, Pastas, Ensino):
         self.lancamentos: dict[str, Lancamento] = {}  # janela -> o que a IA escreveu nela neste pedido
         self.letras = Letras(mao)
         letras.aquecer()
+        self.agiu: set[str] = set()  # o que deu certo neste pedido, para a IA não dizer que fez o que não fez
         self.donos: dict[str, int] = {}  # janela -> processo, para saber se a que abriu é do mesmo programa
         self.iniciar_mesa()
         self.iniciar_pastas()
@@ -259,6 +271,7 @@ class Ferramentas(Mesa, Pastas, Ensino):
         self.leituras.clear()
         self.pendentes.clear()
         self.lancamentos.clear()
+        self.agiu.clear()
         self.trocados.clear()
         self.ultimo_alvo = None
         self.ouvir(texto, da_pessoa=True)
@@ -337,6 +350,8 @@ class Ferramentas(Mesa, Pastas, Ensino):
             saida = json.dumps(getattr(self, f"_{nome}")(**dados), ensure_ascii=False)
             if nome in LEITURAS:
                 self.ouvir(saida)
+            if nome not in SO_OLHAM:
+                self.agiu.add(nome)
             return saida, False
         except (
             NaoDeu,
