@@ -134,10 +134,11 @@ if NO_WINDOWS:
         """Algum botão do mouse foi apertado desde a última vez que perguntamos?"""
         return any([_u.GetAsyncKeyState(b) & 0x8001 for b in (1, 2, 4)])  # lista: precisa zerar os três
 
-    def volume(acao: str) -> None:
-        tecla = {"mudo": 0xAD, "abaixar": 0xAE, "aumentar": 0xAF}[acao]
-        for _ in range(1 if acao == "mudo" else 5):
-            _mandar([(tecla, 0, 0), (tecla, 0, 2)])
+    def som(acao: str) -> None:
+        """As teclas de volume e de música do teclado. O Windows entrega a quem está tocando, mesmo em segundo plano."""
+        teclas = {"mudo": 0xAD, "abaixar": 0xAE, "aumentar": 0xAF, "proxima": 0xB0, "anterior": 0xB1, "pausar": 0xB3}
+        for _ in range(5 if acao in ("abaixar", "aumentar") else 1):
+            _mandar([(teclas[acao], 0, 0), (teclas[acao], 0, 2)])
 
     TECLAS = {"tab": 0x09, "enter": 0x0D, "down": 0x28}
     SHIFT = 0x10
@@ -185,8 +186,8 @@ else:
     def _clicou() -> bool:
         return False
 
-    def volume(acao: str) -> None:
-        raise OSError("volume só no Windows")
+    def som(acao: str) -> None:
+        raise OSError("som só no Windows")
 
     def _escrever(texto: str) -> None:
         # O xdotool troca o mapa do teclado a cada letra acentuada, e o programa precisa de tempo para notar.

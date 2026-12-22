@@ -10,7 +10,7 @@ arm = platform.machine().lower() in ("arm64", "aarch64")
 arquitetura = "arm64" if arm else "x64"
 nome = f"agent-desktop-win32-{arquitetura}.exe" if sys.platform == "win32" else f"agent-desktop-linux-{arquitetura}"
 binarios, dados, ocultos = [(os.path.join(os.environ["AGENT_DESKTOP"], nome), ".")], [], []
-for pacote in ("sherpa_onnx", "livekit", "sounddevice"):
+for pacote in ("sherpa_onnx", "livekit", "sounddevice", "pypdfium2", "pypdfium2_raw"):
     d, b, o = collect_all(pacote)
     dados, binarios, ocultos = dados + d, binarios + b, ocultos + o
 ocultos += collect_submodules("keyring.backends") + collect_submodules("piqui")

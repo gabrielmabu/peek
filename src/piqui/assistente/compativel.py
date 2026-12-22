@@ -40,6 +40,12 @@ def _para_o_gemini(ferramentas: list[dict]) -> list[dict]:
     return prontas
 
 
+class Recusado(RuntimeError):
+    def __init__(self, texto: str, codigo: int):
+        super().__init__(texto)
+        self.codigo = codigo
+
+
 class Ocupado(RuntimeError):
     """O modelo pediu para esperar um pouco: limite por minuto do plano grátis ou servidor cheio."""
 
@@ -67,14 +73,16 @@ def _espera(erro: urllib.error.HTTPError, detalhe: str) -> float:
         return 10 if erro.code == 429 else 3
 
 
-def pedir(url: str, chave: str, corpo: dict | None = None, prazo: float = 180) -> dict:
-    """POST com corpo, GET sem. Os erros já saem explicados."""
+def pedir(url: str, chave: str, corpo: dict | None = None, prazo: float = 180, google: bool = False) -> dict:
+    """POST com corpo, GET sem. Os erros já saem explicados. `google`: a API própria do Gemini, com outro cabeçalho."""
     endereco = re.match(r"(https?)://([^/:]+)", url)
     if not endereco or (endereco[1] == "http" and endereco[2] not in ("localhost", "127.0.0.1")):
         raise RuntimeError("O endereço do modelo precisa ser https, ou http só neste computador.")
     dados = json.dumps(corpo).encode() if corpo is not None else None
     pedido = urllib.request.Request(url, dados, {"content-type": "application/json", "user-agent": "piqui"})
-    if chave:
+    if chave and google:
+        pedido.add_header("x-goog-api-key", chave)
+    elif chave:
         pedido.add_header("authorization", f"Bearer {chave}")
     try:
         with urllib.request.urlopen(pedido, timeout=prazo) as r:
@@ -94,7 +102,7 @@ def pedir(url: str, chave: str, corpo: dict | None = None, prazo: float = 180) -
         texto = f"{motivos.get(erro.code, f'o modelo respondeu com erro {erro.code}')}{complemento}"
         if erro.code in (429, 500, 502, 503, 504):
             raise Ocupado(texto, _espera(erro, detalhe)) from None
-        raise RuntimeError(texto) from None
+        raise Recusado(texto, erro.code) from None
     except (OSError, json.JSONDecodeError):
         raise RuntimeError("não consegui falar com o modelo. Confira a internet ou se ele está ligado") from None
 

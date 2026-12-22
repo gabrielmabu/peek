@@ -27,6 +27,7 @@ SIM_ENVIAR = {
     "sim manda",
 }
 NAO = {"nao", "nao pode", "cancela", "cancelar", "espera", "para", "pare", "nao salva"}
+HA_FALA = "…"  # parcial de quando a transcrição não é aqui: só dá para saber que alguém está falando
 PARAR = {"para", "pare", "chega", "silencio", "para piqui", "piqui para", "piki para"}
 
 
@@ -67,8 +68,12 @@ class Atencao:
         self.relogio = relogio
         self.ate = 0.0
 
-    def prolongar(self) -> None:
-        self.ate = self.relogio() + self.segundos
+    def prolongar(self, segundos: float | None = None) -> None:
+        self.ate = self.relogio() + (self.segundos if segundos is None else segundos)
+
+    @property
+    def aberta(self) -> bool:
+        return self.relogio() < self.ate
 
     def filtrar(self, texto: str, chamou: bool = False) -> str | None:
         """O pedido para o Claude, "" se só chamou pelo nome, ou None se não é com ele."""
@@ -78,4 +83,4 @@ class Atencao:
         if pedido is not None:
             self.prolongar()
             return pedido
-        return texto if not self.exigir_nome or self.relogio() < self.ate else None
+        return texto if not self.exigir_nome or self.aberta else None

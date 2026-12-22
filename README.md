@@ -22,10 +22,13 @@ estão no computador. Antes de salvar, enviar, comprar ou apagar, ele mostra um 
 | Programas, pelo nome do atalho | "Abre o sistema de pedidos" |
 | Excel aberto | "Soma a coluna C e faz um gráfico por mês" |
 | Relatório a partir de uma planilha | "Faz um relatório de vendas por vendedor, com gráfico" |
+| Arquivos e pastas | "Acha o contrato da Ana e abre", "Organiza a pasta Downloads" |
+| PDF, foto e nota fiscal | "Lê esses três recibos e monta uma planilha", "Junta as notas em XML de novembro" |
 | WhatsApp e Instagram | "Responde pra Ana que a entrega é às nove" |
 | E-mail e agenda | "Escreve um e-mail pro Paulo confirmando a visita de sexta" |
 | Qualquer tela | "O que é isto aqui?", "Onde eu clico pra emitir a nota?" |
-| Sem usar a IA | "Rola pra baixo", "Aumenta o som", "Abre o Chrome", "Que horas são?" |
+| Avisos | "Me avisa quando aparecer Autorizada", "Me avisa quando o download terminar" |
+| Sem usar a IA | "Rola pra baixo", "Pausa o vídeo", "Me lembra em 10 minutos de ligar pra Ana" |
 
 Ele também guarda preferências ("lembra que o Mercado Bom é o cliente 1050") e aceita correção no meio do trabalho.
 
@@ -35,10 +38,21 @@ Ele também guarda preferências ("lembra que o Mercado Bom é o cliente 1050") 
    O programa ainda não é assinado, então o Windows avisa: **Mais informações > Executar assim mesmo**. Não pede senha
    de administrador.
 2. Escolha a IA e cole a sua chave na janela que abre. Ela fica no cofre do Windows.
-3. Toque no mascote para ligar o microfone. Na primeira vez ele baixa a voz: cerca de 620 MB.
-4. Diga **"Piqui"** e o pedido. Para escrever, aperte **Ctrl+Alt+P**.
+3. Toque no mascote e escolha quem vai transformar a sua fala em texto (tabela abaixo).
+4. Diga **"Piqui"** e o pedido. Com o Gemini ouvindo, toque nele e fale. O atalho **Ctrl+Alt+P** serve para os dois:
+   fale sem dizer o nome, ou escreva na caixa que abre.
 
-Precisa de Windows 10 ou 11 de 64 bits. Com a voz ligada, ele usa cerca de 1,3 GB de memória e 820 MB de disco.
+Precisa de Windows 10 ou 11 de 64 bits.
+
+### Quem ouve
+
+| Opção | Como funciona | Baixa | Memória |
+| --- | --- | --- | --- |
+| Neste computador | ouve o tempo todo e atende pelo nome; o som não sai daqui | 620 MB | 1,3 GB |
+| Gemini, com chave da API | só ouve depois que você toca no mascote ou usa o atalho; esse som vai para o Google | 124 MB, enquanto você já usa | 500 MB |
+
+Com o Gemini, o microfone fecha poucos segundos depois do pedido e só reabre sozinho quando ele faz uma pergunta. Com a
+escuta no computador, você tem 12 segundos depois da resposta para continuar sem repetir o nome.
 
 ### Qual IA escolher
 
@@ -58,19 +72,23 @@ usar o seu plano, feche o aplicativo do Claude por completo, escolha essa opçã
   numa tela ou num e-mail muda essa regra.
 - Em cada programa, ele pede licença para usar o mouse e o teclado. Responda "sempre" para não perguntar de novo.
 - O que ele leu numa janela não vai para um site sem você ver: um cartão mostra o texto, de onde sai e para onde vai.
+- Arquivos: ele mostra o plano antes de mover ou renomear, nunca apaga nem grava por cima, e "desfaz a arrumação"
+  devolve tudo ao lugar. Para ler o conteúdo de um arquivo, pede licença para a pasta.
 - Apagar, pagar e usar o terminal só aceitam clique. Para enviar por voz, diga "pode enviar": um "sim" solto, que
   pode ser de outra conversa, não basta.
 - Se você clicar ou digitar no meio, ele para e olha a tela de novo.
-- Para interromper: diga "para", toque no mascote ou aperte **Esc** duas vezes.
+- Para interromper: toque no mascote, aperte **Esc** duas vezes ou, com a escuta no computador, diga "para".
 - Senhas, gerenciadores de senha e sites de banco ficam fora do alcance.
 
 ### O que sai do computador
 
 | Fica aqui | Vai para a IA que você escolheu |
 | --- | --- |
-| O som do microfone, que vira texto no próprio computador e não é gravado | O texto do pedido |
-| O que for dito sem chamar o Piqui pelo nome | O texto das janelas que ele ler para atender, e os títulos das abertas |
+| O som do microfone, que não é gravado. Se você escolher o Gemini para ouvir, o que falar depois do toque vai para o Google | O texto do pedido |
+| O que for dito sem chamar o Piqui | O texto das janelas que ele ler para atender, e os títulos das abertas |
 | A chave, no cofre do Windows | Uma imagem da janela, só se você autorizar |
+| O conteúdo das notas em XML: as contas são feitas aqui | Nome, pasta e data dos arquivos que ele procurar. O conteúdo, só se você autorizar |
+| O que os avisos vigiam | |
 
 Numa empresa, combine antes com a TI e avise quem trabalha perto do microfone.
 
@@ -78,7 +96,7 @@ Numa empresa, combine antes com a TI e avise quem trabalha perto do microfone.
 
 A maior parte do trabalho não usa imagem. O Piqui lê os botões e campos pela acessibilidade do Windows, a mesma usada
 por leitores de tela, com o [agent-desktop](https://github.com/vercel-labs/agent-desktop). A IA escolhe o que fazer
-entre 30 ferramentas, e o código confere data, número, CPF e CNPJ, escreve e relê cada campo. Quando a tela é só
+entre 38 ferramentas, e o código confere data, número, CPF e CNPJ, escreve e relê cada campo. Quando a tela é só
 desenho, ele pede uma imagem dela.
 
 ```
@@ -90,8 +108,8 @@ tests/e2e/                testes com programas de verdade, no Windows e no Linux
 ### Piqui e Skydive
 
 O [Skydive](https://openai.com), da OpenAI, acompanha a tela como vídeo ao vivo e conversa quase sem intervalo. O Piqui
-não chega a isso. Em troca, o código é aberto, a voz é processada no seu computador, você escolhe a IA e dá para
-adaptar aos programas da sua empresa.
+não chega a isso. Em troca, o código é aberto, a voz pode ser processada no seu computador, você escolhe a IA, não há
+limite de horas por semana e dá para adaptar aos programas da sua empresa.
 
 ## Lançar uma planilha inteira
 
@@ -110,7 +128,8 @@ piqui-terminal planilha pedidos pedidos.xlsx
 ## O que já foi testado
 
 A cada mudança, o GitHub roda o Piqui num Windows de verdade: formulário e grade de Windows Forms, Bloco de Notas,
-Chrome e Edge com uma página que imita ERP, conversa e planilha, janela de confirmação, tela em 150% e instalador.
+pastas e arquivos, avisos, Chrome e Edge com uma página que imita ERP, conversa e planilha, janela de confirmação, tela
+em 150% e instalador. As respostas da IA e a transcrição do Gemini são simuladas nesses testes.
 
 Ainda não foi testado com contas reais de WhatsApp, Instagram, Gmail e Outlook, com o Excel de verdade nem com ERPs do
 mercado. Se você testar, [conte como foi](https://github.com/gabrielmabu/piqui/issues).

@@ -362,7 +362,8 @@ class Balao(QWidget):
 
     def perguntar(self, titulo: str, detalhes: list[tuple[str, str]], sempre: str = "", dica: str = "") -> None:
         self.some.stop()
-        self.sempre.setText("Sempre abrir" if sempre.startswith("abrir ") else f"Sempre no {sempre}")
+        proprio = {"abrir": "Sempre abrir", "ler": "Sempre nesta pasta"}.get(sempre.split(" ")[0])
+        self.sempre.setText(proprio or f"Sempre no {sempre}")
         self.sempre.setVisible(bool(sempre))
         while self.linhas.count():
             item = self.linhas.takeAt(0).widget()
@@ -370,7 +371,8 @@ class Balao(QWidget):
             item.deleteLater()
         for i, (nome, valor) in enumerate(detalhes):
             a = QLabel(nome, objectName="fraco", textFormat=Qt.TextFormat.PlainText)
-            b = QLabel(str(valor)[:120], wordWrap=True, textFormat=Qt.TextFormat.PlainText)
+            valor = str(valor) if len(str(valor)) <= 160 else f"{str(valor)[:159]}…"
+            b = QLabel(valor, wordWrap=True, textFormat=Qt.TextFormat.PlainText)
             self.linhas.addWidget(a, i, 0, Qt.AlignmentFlag.AlignTop)
             self.linhas.addWidget(b, i, 1)
         self.ouvido.hide()
@@ -420,6 +422,7 @@ class Escrever(QWidget):
     """Caixinha para digitar o pedido em vez de falar. Esta aceita foco."""
 
     enviado = Signal(str)
+    digitou = Signal()
 
     def __init__(self):
         super().__init__()
@@ -433,11 +436,15 @@ class Escrever(QWidget):
         fora.addWidget(cartao)
         dentro = QVBoxLayout(cartao)
         dentro.setContentsMargins(10, 10, 10, 10)
-        self.linha = QLineEdit(placeholderText="Escreva o pedido e aperte Enter")
+        self.linha = QLineEdit()
         self.linha.returnPressed.connect(self._enviar)
+        self.linha.textEdited.connect(lambda _: self.digitou.emit())
         dentro.addWidget(self.linha)
 
-    def abrir(self, avatar: QWidget) -> None:
+    def abrir(self, avatar: QWidget, ouvindo: bool = False) -> None:
+        self.linha.setPlaceholderText(
+            "Fale, ou escreva e aperte Enter" if ouvindo else "Escreva o pedido e aperte Enter"
+        )
         a = avatar.frameGeometry()
         tela = (QGuiApplication.screenAt(a.center()) or QGuiApplication.primaryScreen()).availableGeometry()
         x = max(tela.left() + 8, min(a.center().x() - 170, tela.right() - 348))

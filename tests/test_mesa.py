@@ -331,11 +331,22 @@ def test_tabela_na_grade_e_colada(bancada):
 def test_comandos_sem_ia():
     certos = {
         "Rola pra baixo": "rolar", "desce mais": "rolar", "Abre o WhatsApp.": "abrir", "abre o excel": "abrir",
-        "Aumenta o som": "volume", "Que horas são?": "hora", "O que você sabe fazer?": "tour",
-        "para de ouvir": "dormir",
+        "Aumenta o som": "som", "Que horas são?": "hora", "O que você sabe fazer?": "tour",
+        "para de ouvir": "dormir", "Pausa o vídeo.": "som", "dá play no vídeo": "som", "próxima música": "som",
+        "Volta a música anterior": "som", "desfaz a arrumação": "arrumacao", "Desfaz isso": "teclas",
+        "quais são os avisos?": "avisos", "Cancela os lembretes": "avisos", "Abre a pasta Downloads": "pasta",
+        "abre a área de trabalho": "pasta",
     }  # fmt: skip
     assert {k: (interpretar(k) or [None])[0] for k in certos} == certos
-    for ia in ("abre o Excel e soma a coluna B", "desce o preço da água", "abre o pedido 50", "apaga o cliente Ana"):
+    for ia in (
+        "abre o Excel e soma a coluna B",
+        "desce o preço da água",
+        "abre o pedido 50",
+        "apaga o cliente Ana",
+        "abre a pasta de contratos",
+        "abre os documentos da Ana",
+        "para de vigiar a música ambiente",
+    ):
         assert interpretar(ia) is None
 
 

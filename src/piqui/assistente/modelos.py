@@ -7,10 +7,11 @@ import os
 import shutil
 import sys
 import tarfile
+import threading
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 from ..perfil import pasta_de_dados
@@ -19,6 +20,7 @@ BASE = "https://github.com/k2-fsa/sherpa-onnx/releases/download/"
 OUVIR = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8"
 FALAR = "sherpa-onnx-supertonic-3-tts-int8-2026-05-11"
 VAD = "silero_vad.onnx"
+UM_POR_VEZ = threading.Lock()
 ARQUIVOS = {
     VAD: ("asr-models/silero_vad.onnx", "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6"),
     OUVIR: (
@@ -41,12 +43,19 @@ def pasta() -> Path:
     return destino
 
 
-def faltam() -> list[str]:
-    return [nome for nome in ARQUIVOS if not (pasta() / nome).exists()]
+def faltam(quais: Iterable[str] = tuple(ARQUIVOS)) -> list[str]:
+    return [nome for nome in quais if not (pasta() / nome).exists()]
 
 
-def baixar(avisar: Callable[[str], None] = lambda _: None, base: str = BASE) -> None:
-    for ordem, nome in enumerate(pendentes := faltam(), 1):
+def baixar(
+    avisar: Callable[[str], None] = lambda _: None, quais: Iterable[str] = tuple(ARQUIVOS), base: str = BASE
+) -> None:
+    with UM_POR_VEZ:  # a voz pode estar vindo por baixo quando a pessoa pede a escuta
+        _baixar(avisar, quais, base)
+
+
+def _baixar(avisar: Callable[[str], None], quais: Iterable[str], base: str) -> None:
+    for ordem, nome in enumerate(pendentes := faltam(quais), 1):
         caminho, impressao = ARQUIVOS[nome]
         parcial = pasta() / f"{nome}.parcial"
         _trazer(

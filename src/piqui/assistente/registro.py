@@ -51,7 +51,8 @@ class Gastos:
 
     def somar(self, modelo: str, uso: dict) -> None:
         hoje = self.dias.setdefault(dt.date.today().isoformat(), {"dolares": 0.0, "tokens": 0})
-        hoje["tokens"] += sum(uso.values())
+        if modelo not in PRECOS:  # do Gemini não dá para saber se a chave é do plano grátis
+            hoje["tokens"] += sum(uso.values())
         if preco := PRECOS.get(modelo):
             quantos = [uso.get(k, 0) for k in ("entrada", "lido", "escrito", "saida")]
             hoje["dolares"] += sum(q * p for q, p in zip(quantos, preco, strict=True)) / 1_000_000
@@ -62,6 +63,7 @@ class Gastos:
         dia = self.dias.get(dt.date.today().isoformat())
         if not dia:
             return "Hoje: nada gasto"
-        if dia["dolares"]:
-            return f"Hoje: cerca de US$ {dia['dolares']:.2f}".replace(".", ",")
-        return f"Hoje: {dia['tokens'] // 1000} mil tokens"
+        partes = [f"cerca de US$ {dia['dolares']:.2f}".replace(".", ",")] if dia["dolares"] else []
+        if dia["tokens"]:
+            partes.append(f"{max(1, dia['tokens'] // 1000)} mil tokens de outro modelo")
+        return "Hoje: " + " e ".join(partes or ["nada gasto"])

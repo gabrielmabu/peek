@@ -654,7 +654,7 @@ class Mesa:
         if acao == "frente":
             self.mao.trazer_para_frente(j["id"])
         elif acao == "fechar":
-            if not self.autorizar(f"Fechar {j['title']}?", []):
+            if not self.autorizar(f"Fechar {j['title'] or self._programa(j)}?", []):
                 raise NaoDeu("a pessoa não autorizou fechar")
             self.mao.fechar(j["id"], j["app_name"])
         elif acao.startswith("metade"):
