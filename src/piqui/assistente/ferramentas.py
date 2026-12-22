@@ -505,8 +505,7 @@ class Ferramentas(Mesa):
         self._clique(x, y)
 
     def _apertar_teclas(self, janela: str, teclas: str) -> dict:
-        j = self._janela(self._real(janela))
-        tela = self._ler(j["id"])
+        j, tela = self._com_o_cursor(janela)
         teclas = teclas.lower().replace(" ", "")
         if teclas not in TECLAS_LIVRES:
             if self._basta_a_licenca(j, tela, teclas):

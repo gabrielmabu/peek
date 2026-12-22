@@ -159,10 +159,12 @@ def test_tecla_que_vale_por_clique_pede_cartao(bancada):
     assert cartoes[-1][0] == "Apertar Enter para enviar?" and not feitos(m, "tecla")
 
 
-def test_tabela_nao_vai_para_o_terminal(bancada):
-    m, f, _ = bancada([True] * 5, titulo="Prompt", programa="cmd.exe", foco="")
+def test_tabela_no_terminal_e_comando_e_abre_cartao(bancada):
+    m, f, cartoes = bancada([False] * 2, titulo="Prompt", programa="cmd.exe", foco="")
+    f.liberados.add("cmd")
     for nome, extra in (("colar_tabela", {}), ("digitar_tabela", {"fim_da_linha": "enter"})):
         assert f.usar(nome, {"janela": "j1", "linhas": [["del *.*"]], **extra})[1]
+    assert [c[0] for c in cartoes] == ["Digitar isto no terminal?"] * 2 and cartoes[0][1]["Texto"] == "del *.*"
     assert not feitos(m, "copiar_texto", "digitar", "tecla")
 
 
@@ -208,7 +210,7 @@ def test_leitura_nao_entrega_o_endereco_completo(bancada):
 def test_terminal_mostra_o_comando_sempre(bancada):
     m, f, cartoes = bancada([False], titulo="Prompt", programa="WindowsTerminal.exe", foco="")
     assert f.usar("digitar", {"janela": "j1", "texto": "del *.*", "enter": True})[1]
-    assert cartoes == [("Digitar este comando no terminal?", {"Janela": "Prompt", "Texto": "del *.*"})]
+    assert cartoes == [("Digitar isto no terminal?", {"Janela": "Prompt", "Texto": "del *.*"})]
     assert not feitos(m, "digitar")
 
 
