@@ -19,6 +19,7 @@ estão no computador. Antes de salvar, enviar, comprar ou apagar, ele mostra um 
 | --- | --- |
 | Sistema da empresa, instalado ou no navegador | "Peek, lança 50 galões pro Mercado São João, entrega amanhã" |
 | Grade de itens do pedido | "Digita esses três produtos na tabela" |
+| Programas, pelo nome do atalho | "Abre o sistema de pedidos" |
 | Excel aberto | "Soma a coluna C e faz um gráfico por mês" |
 | Relatório a partir de uma planilha | "Faz um relatório de vendas por vendedor, com gráfico" |
 | WhatsApp e Instagram | "Responde pra Ana que a entrega é às nove" |

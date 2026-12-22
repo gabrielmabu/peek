@@ -9,10 +9,12 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
+import os
 import time
 from collections.abc import Callable
 from pathlib import Path
 
+from .. import atalhos
 from ..cerebro import Item, SemIA, conferir_valor, ligar_colunas
 from ..diario import Diario
 from ..excel_vivo import GRAFICOS, Excel, ExcelIndisponivel
@@ -40,6 +42,7 @@ PROGRAMAS = {
     "word": "winword", "powerpoint": "powerpnt", "bloco de notas": "notepad", "notepad": "notepad",
     "calculadora": "calc", "explorador de arquivos": "explorer", "arquivos": "explorer", "paint": "mspaint",
 }  # fmt: skip
+COMANDOS = {"cmd", "powershell", "prompt", "terminal", "regedit", "registro", "registry"}
 MAX_TEXTO = 9000
 
 
@@ -68,8 +71,9 @@ ESQUEMAS = [
     _ferramenta("listar_janelas", "Lista as janelas abertas e os perfis salvos. A lista já vem em cada pedido."),
     _ferramenta(
         "abrir_programa",
-        "Abre um programa pelo nome (excel, chrome) ou um perfil salvo, que já chega na tela certa.",
-        nome=_texto("nome do programa ou do perfil"),
+        "Abre um programa pelo nome que a pessoa usa: excel, chrome, o atalho do sistema da empresa na área de "
+        "trabalho ou um perfil salvo, que já chega na tela certa.",
+        nome=_texto("nome do programa, do atalho ou do perfil"),
     ),
     _ferramenta(
         "ler_tela",
@@ -309,11 +313,18 @@ class Ferramentas(Mesa):
             if aberta:
                 self.mao.trazer_para_frente(aberta["id"])
                 return {"aberto": True, "janela": self._apelido(aberta["id"]), "titulo": aberta["title"]}
+            if limpo in ("whatsapp", "outlook") and (instalado := atalhos.achar(limpo, exato=True)):
+                return self._pelo_atalho(*next(iter(instalado.items())))
             return self._no_navegador(receitas.SITES[limpo])
         programa = PROGRAMAS.get(limpo)
         if not programa:
-            if not self.autorizar(f"Abrir o programa “{nome}”?", []):
-                raise NaoDeu("a pessoa não autorizou abrir esse programa")
+            achados = atalhos.achar(nome)
+            if len(achados) > 1:
+                raise NaoDeu(f"há mais de um programa com esse nome: {', '.join(list(achados)[:8])}. Pergunte qual")
+            titulo, caminho = next(iter(achados.items()), (nome, ""))
+            self._deixar_abrir(titulo, caminho)
+            if caminho:
+                return self._pelo_atalho(titulo, caminho)
             programa = nome
         try:
             janela = self.mao.abrir(programa, [], 30).get("window")
@@ -325,6 +336,41 @@ class Ferramentas(Mesa):
         if not janela:
             return {"aberto": True, "aviso": "a janela ainda não apareceu. Use esperar"}
         return {"aberto": True, "janela": self._apelido(janela["id"]), "titulo": janela.get("title", "")}
+
+    def _deixar_abrir(self, titulo: str, caminho: str) -> None:
+        chave = f"abrir {normalizar(titulo)}"
+        if chave in self.liberados:
+            return
+        # Sem “sempre” para o que não foi achado e para o que executa comando.
+        sempre = "" if not caminho or set(chave.split()) & COMANDOS else chave
+        decisao = self.autorizar(f"Abrir o programa “{titulo}”?", [("Atalho", caminho)] if caminho else [], sempre)
+        if not decisao:
+            raise NaoDeu("a pessoa não autorizou abrir esse programa")
+        if decisao == "sempre" and sempre:
+            self.liberados.add(sempre)
+            self.liberar(sempre)
+
+    def _pelo_atalho(self, titulo: str, caminho: str) -> dict:
+        if endereco := atalhos.endereco_do_site(caminho):
+            return self._no_navegador(endereco)
+        antes = {j["id"] for j in self.mao.janelas()}
+        self.avisar(f"Abrindo {titulo}")
+        try:
+            self.abrir_caminho(caminho)
+        except OSError:
+            raise NaoDeu(f"o Windows não conseguiu abrir {titulo}") from None
+        limite = time.monotonic() + 20
+        while time.monotonic() < limite and not self.parou():
+            time.sleep(0.5)
+            for j in self.mao.janelas():
+                if j["id"] not in antes and j.get("title") and not self._nossa(j):
+                    self.vez.terminei()
+                    return {"aberto": True, "janela": self._apelido(j["id"]), "titulo": j["title"]}
+        return {"aberto": True, "aviso": "não apareceu janela nova. Veja em listar_janelas se já estava aberto"}
+
+    @staticmethod
+    def abrir_caminho(caminho: str) -> None:
+        os.startfile(caminho)
 
     def _ler_tela(self, janela: str, procurar: str = "") -> dict:
         j = self._janela(self._real(janela))

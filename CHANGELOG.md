@@ -5,6 +5,7 @@
 - **Usa mouse, teclado e imagem** quando a tela não mostra os controles: clicar num ponto, arrastar, rolar, digitar.
 - **WhatsApp, Instagram, e-mail e agenda:** abre a conversa, a mensagem ou o compromisso já escrito. Enviar espera o sim.
 - **Sites:** lê só a página, sem os botões do navegador, e digita como gente, para o site perceber.
+- **Abre pelo nome do atalho** da área de trabalho ou do menu Iniciar: "abre o sistema de pedidos".
 - **Grade de itens de ERP:** digita a tabela célula por célula, ou cola de uma vez onde o programa aceita.
 - **Excel aberto:** lê, escreve, seleciona e cria gráfico. Relatórios novos também saem com gráfico.
 - **Mostra na tela:** o mascote voa até o botão, circula e desenha para explicar.

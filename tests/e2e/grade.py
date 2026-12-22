@@ -78,6 +78,7 @@ try:
     print("clicar_em coberto:", resposta[:200])
     assert erro and "outra janela por cima" in resposta
     usar("clicar", janela=j, botao="Gravar itens")
+    tampa.kill()
     time.sleep(1)
     gravado = json.loads(saida.read_text(encoding="utf-8"))["itens"]
     print("GRAVADO:", gravado)
