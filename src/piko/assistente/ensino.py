@@ -6,6 +6,7 @@ valores. As travas são as mesmas de sempre: gravar, enviar e apagar abrem o car
 
 from __future__ import annotations
 
+import re
 import time
 from collections import Counter
 from collections.abc import Callable
@@ -24,6 +25,13 @@ CALCULA = 1.5  # segundos para o programa preencher sozinho o que depende do cam
 NOME_DE_TELA = {
     "baixar", "emitir", "estornar", "transferir", "faturar", "lancar", "pagar", "agendar", "reservar", "processar",
 }  # fmt: skip
+
+
+# Campos que identificam o caso. Na dúvida, perguntar de novo é melhor do que repetir o cliente da aula.
+DE_CADA_CASO = re.compile(
+    r"\b(codigo|cod|numero|nro|pedido|nota|titulo|documento|boleto|cpf|cnpj|nome|razao social|telefone|celular|placa"
+    r"|e mail|email|endereco|observacao|obs|historico|descricao)\b"
+)
 
 
 def esquemas(objeto, texto) -> list[dict]:
@@ -243,7 +251,7 @@ class Ensino:
         if passo.acao != "escrever" or passo.valor in ("sim", "não"):
             return passo
         nome, valor, dito = normalizar(passo.alvo), normalizar(passo.valor), normalizar(pedido)
-        proprio = IMPORTANTE.search(nome) or NUMERICO.search(nome) or AVISAR.search(nome)
+        proprio = any(padrao.search(nome) for padrao in (IMPORTANTE, NUMERICO, AVISAR, DE_CADA_CASO))
         citado = valor and (f" {valor} " in f" {dito} " or numeros(passo.valor) & numeros(pedido))
         comprido = sum(c.isdigit() for c in valor) >= 4 or len(valor.split()) >= 4
         return replace(passo, muda=bool(proprio or citado or comprido))

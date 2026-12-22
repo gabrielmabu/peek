@@ -242,7 +242,8 @@ def pessoa():
         ]
         conferir("os itens viraram um passo", passos == certos, str(passos))
         codigo = next(p for p in licao.passos if p.acao == "escrever")
-        conferir("Enter e cliente ficaram no campo", (codigo.depois, codigo.calcula) == ("enter", ("Cliente",)), codigo)
+        resumo = (codigo.muda, codigo.depois, codigo.calcula)
+        conferir("Enter e cliente ficaram no campo", resumo == (True, "enter", ("Cliente",)), str(codigo))
         a.pergunta.connect(cartao)
         f.novo_pedido("lança um pedido de 50 galões pra Padaria Sol")
         f.tarefas_ensinadas("lança um pedido")

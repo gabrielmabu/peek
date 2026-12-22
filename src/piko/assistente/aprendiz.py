@@ -78,6 +78,7 @@ class Olheiro:
         self.contada_em: dict[str, float] = {}  # a hora do que está em `base`
         self.frente = ""
         self.escreveu = ""  # janela em que ela digitou desde o último passo
+        self.escreveu_em = 0.0
         self.na_tabela = ""  # janela em que ela está mexendo numa tabela
         self.ultimo_clique = -10.0
         self.em_lista = False  # o último clique abriu uma lista: o seguinte escolhe nela
@@ -161,7 +162,7 @@ class Olheiro:
     def _anotar(self, g: Gesto) -> None:
         if g.tipo == "digitou":  # ela parou um instante depois de escrever: é a hora boa de ler o campo
             self._reler()
-            self.escreveu = g.janela
+            self.escreveu, self.escreveu_em = g.janela, g.hora
             if g.janela == self.na_tabela and self.passos and self.passos[-1].alvo == NA_TABELA:
                 self.passos[-1] = replace(self.passos[-1], alvo=ITENS)
                 self.contar(self.passos)
@@ -207,7 +208,7 @@ class Olheiro:
         if not nome and isinstance(alvo := controle_em(self.vistas[self.frente], g.x, g.y), Botao):
             nome = alvo.rotulo
         if normalizar(nome) in DE_TEXTO:
-            self.escreveu = self.frente
+            self.escreveu, self.escreveu_em = self.frente, g.hora
             return
         if not nome:
             self.perdidos += 1
@@ -219,7 +220,7 @@ class Olheiro:
 
     def _teclas(self, g: Gesto) -> None:
         if g.teclas == "ctrl+v":
-            self.escreveu = g.janela
+            self.escreveu, self.escreveu_em = g.janela, g.hora
         if g.teclas in SEM_INTERESSE or g.janela not in self.vistas:
             return
         self._juntar_campos(g.janela)
@@ -278,16 +279,34 @@ class Olheiro:
             figura = ""
         return Lugar.de(g.x, g.y, j["bounds"], figura)
 
+    def _o_que_escreveu(self, id_: str) -> dict[str, str]:
+        """Quem digita rápido chega ao gesto seguinte antes de ele reler. Nos campos em que ela mexeu, a leitura de
+        depois ainda serve: o que ela escreveu continua lá."""
+        if self.escreveu != id_ or self.lida_em[id_] >= self.escreveu_em:
+            return {}
+        tela = next((t for quando, j, t, _ in self.leituras if j["id"] == id_ and quando >= self.escreveu_em), None)
+        if not tela:
+            try:
+                tela = self.ler(id_)
+            except Exception:  # fechou com o gesto
+                return {}
+        tocados = self.tocados.get(id_, set())
+        return {k: v for k, v in _valores(tela).items() if v and normalizar(k) in tocados}
+
     def _juntar_campos(self, id_: str) -> None:
         """O que mudou nos campos desde a última conta vira passo de escrever."""
         tela, base = self.vistas.get(id_), self.base.get(id_, {})
-        if not tela or self.lida_em[id_] < self.contada_em[id_]:
+        if not tela:
+            return
+        escritos = self._o_que_escreveu(id_)
+        if self.lida_em[id_] < self.contada_em[id_] and not escritos:
             return
         tocados, sozinhos = self.tocados.get(id_, set()), []
         # Num programa instalado, campo que mudou sem a pessoa entrar nele foi o programa que calculou.
         exige, anotou = bool(tocados) and not tela.pagina, False
         for c in tela.campos:
-            chave, valor = _chave(c), c.valor.strip()
+            chave = _chave(c)
+            valor = escritos.get(chave) or c.valor.strip()
             if c.travado or valor == base.get(chave, "") or not valor:
                 continue
             if c.caixa and tela.numa_tabela(c.caixa.x + c.caixa.largura / 2, c.caixa.meio):
@@ -302,7 +321,7 @@ class Olheiro:
             anotou = True
         if anotou:
             self._calculou(id_, sozinhos)
-        self.base[id_], self.contada_em[id_] = _valores(tela), self.lida_em[id_]
+        self.base[id_], self.contada_em[id_] = _valores(tela) | escritos, self.lida_em[id_]
         if self.escreveu != id_:
             return
         self.escreveu = ""
