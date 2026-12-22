@@ -12,6 +12,7 @@
 | [Anthropic SDK](https://github.com/anthropics/anthropic-sdk-python) | falar com o Claude | MIT |
 | [openpyxl](https://openpyxl.readthedocs.io) | criar arquivos do Excel | MIT |
 | [pywin32](https://github.com/mhammond/pywin32) | usar o Excel aberto | PSF |
+| [PyWinRT](https://github.com/pywinrt/pywinrt) | usar o leitor de texto que já vem no Windows | MIT |
 | [pypdfium2](https://github.com/pypdfium2-team/pypdfium2) e [PDFium](https://pdfium.googlesource.com/pdfium/) (Google) | ler PDF | Apache-2.0 e BSD-3-Clause |
 | [Pillow](https://python-pillow.org) | reduzir a imagem da tela | MIT-CMU |
 | [Gabarito](https://github.com/naipefoundry/gabarito) (Naipe Foundry) | letra da página do projeto | OFL 1.1 |
