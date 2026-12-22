@@ -15,6 +15,8 @@ from .texto import contem, normalizar
 
 # “Nome” em “Salvar como” e em “Abrir”, do Windows: é uma lista dos nomes já usados, mas aceita qualquer outro.
 NOME_DO_ARQUIVO = {"FileNameControlHost", "1148"}
+# Nas pastas do Windows, cada coluna de cada arquivo é uma caixa de texto, com um código assim: System.Size.
+COLUNA_DE_ARQUIVO, NOME_NA_PASTA = "System.", "System.ItemNameDisplay"
 TIPOS = {
     "textfield": "texto",
     "incrementor": "texto",
@@ -254,7 +256,12 @@ def ler(dados: dict, rotulos: list[str] | None = None, escritos: Sequence[tuple[
         papel = no.get("role", "")
         estados = set(no.get("states") or [])
         nome, valor = no.get("name") or "", no.get("value") or ""
+        codigo = (no.get("native_id") or {}).get("value") or ""
         if "hidden" in estados:
+            return
+        if codigo.startswith(COLUNA_DE_ARQUIVO):  # numa pasta cheia, eles escondiam o campo do nome
+            if codigo == NOME_NA_PASTA and valor:
+                celulas.append(valor)
             return
         if "focused" in estados:
             foco, no_foco = (papel, limpar_rotulo(nome)), no
@@ -266,7 +273,7 @@ def ler(dados: dict, rotulos: list[str] | None = None, escritos: Sequence[tuple[
         if papel in ("table", "grid") and (area := _caixa(no)):
             tabelas.append(area)
         tipo = TIPOS.get(papel)
-        if tipo == "lista" and (no.get("native_id") or {}).get("value") in NOME_DO_ARQUIVO:
+        if tipo == "lista" and codigo in NOME_DO_ARQUIVO:
             tipo = "texto"
         if tipo:
             vistos += 1

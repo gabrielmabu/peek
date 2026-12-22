@@ -140,3 +140,21 @@ def test_nome_do_arquivo_no_salvar_como_aceita_o_que_a_pessoa_disser():
     nome, vendedor = tela.campos
     assert (nome.tipo, nome.rotulo, nome.valor) == ("texto", "File name", "relatorio.csv")
     assert nome.ref == "@s:dentro-FileNameControlHost" and vendedor.tipo == "lista"  # a do sistema continua fechada
+
+
+def test_arquivos_da_pasta_nao_viram_campos():
+    """No Windows, cada coluna de cada arquivo é uma caixa de texto. Com a pasta cheia, o nome do arquivo sumia."""
+    colunas = {"ItemNameDisplay": "Name", "DateModified": "Date modified", "Size": "Size"}
+
+    def arquivo(i):
+        valores = {"ItemNameDisplay": f"vendas {i:03}.xlsx"}
+        partes = [
+            campo(n, 10 + 100 * k, 20 * i, f"@s:{i}-{c}", valores.get(c, "9"), native_id={"value": f"System.{c}"})
+            for k, (c, n) in enumerate(colunas.items())
+        ]
+        return no("listitem", f"vendas {i:03}.xlsx", 10, 20 * i, ref_id=f"@s:{i}", children=partes)
+
+    nome = campo("File name:", 10, 9000, "@s:n", "vendas", papel="combobox", native_id={"value": "FileNameControlHost"})
+    tela = ler(arvore(*map(arquivo, range(120)), nome))
+    assert [c.rotulo for c in tela.campos] == ["File name"]
+    assert len(tela.celulas) == 120 and tela.celulas[0] == "vendas 000.xlsx"  # dá para saber o que há na pasta

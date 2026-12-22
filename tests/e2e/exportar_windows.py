@@ -105,17 +105,16 @@ def janelas():
 def por_dentro(janela):
     """Como o Windows descreve os campos do “Salvar como”, para saber o que mudou se um dia ele mudar."""
 
+    nos = []
+
     def visitar(no):
-        if no.get("role") in ("combobox", "textfield"):
-            print(
-                "  nó",
-                {k: v for k, v in no.items() if k not in ("children", "bounds", "available_actions")},
-                flush=True,
-            )
+        if no.get("role") in ("combobox", "textfield", "listitem"):
+            nos.append({k: v for k, v in no.items() if k not in ("children", "bounds", "available_actions")})
         for filho in no.get("children") or []:
             visitar(filho)
 
     visitar(f.mao.arvore(f.apelidos[janela]).get("tree") or {})
+    print(f"  {len(nos)} nós:", *nos[:12], *nos[12:][-8:], sep="\n    ", flush=True)
 
 
 def foto(nome):
@@ -126,6 +125,7 @@ def foto(nome):
 def salvar_com_o_nome(dialogo, campos, nome):
     por_dentro(dialogo)
     print("  campos:", campos, "botões:", [b.rotulo for b in f.telas[dialogo].botoes][:40], flush=True)
+    conferir("os arquivos da pasta não viraram campos", len(campos) <= 8)
     campo = next((c for c in campos if re.search("file name|nome", c["nome"], re.I)), None)
     conferir("achou o campo do nome, e ele aceita texto", bool(campo) and campo["tipo"] == "texto")
     r = usar("preencher", janela=dialogo, campos=[{"campo": campo["id"], "valor": nome}])
@@ -140,9 +140,11 @@ def conferir_cartoes():
 
 
 def do_programa():
-    saida = Path(tempfile.mkdtemp()) / "saida.json"
+    saida, pasta = Path(tempfile.mkdtemp()) / "saida.json", Path(tempfile.mkdtemp())
+    for i in range(60):  # uma pasta cheia, como a de quem usa o computador todo dia
+        (pasta / f"vendas {i:03}.csv").write_text("cliente;valor", encoding="utf-8")
     roteiro = ["powershell", "-STA", "-ExecutionPolicy", "Bypass", "-File", str(AQUI / "relatorio_windows.ps1")]
-    abertos.append(subprocess.Popen([*roteiro, str(saida)]))
+    abertos.append(subprocess.Popen([*roteiro, str(saida), str(pasta)]))
     f.novo_pedido("exporta as vendas do dia, com o nome Vendas do programa, e salva")
     achar = lambda: next((k for k in f.mao.janelas() if k.get("title") == "Vendas do dia"), None)  # noqa: E731
     assert esperar(achar, 60), "o programa não abriu"
@@ -158,6 +160,8 @@ def do_programa():
         nova = r["janela_nova"]
         de_novo = usar("clicar", janela=j, botao="Exportar")
         conferir("não mexeu na janela de trás", "por cima" in de_novo.get("erro", ""))
+        arquivos = nova["conteudo_da_tela"].get("celulas_de_tabela") or []
+        conferir("sabe o que há na pasta", any(a.startswith("vendas 0") for a in arquivos))
         salvar_com_o_nome(nova["janela"], nova["conteudo_da_tela"]["campos"], "Vendas do programa")
         esperar(saida.exists)
         salvo = json.loads(saida.read_text(encoding="utf-8")) if saida.exists() else {}
