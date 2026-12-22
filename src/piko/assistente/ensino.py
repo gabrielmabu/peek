@@ -12,7 +12,7 @@ from collections.abc import Callable
 from dataclasses import replace
 
 from ..executor import NaoDeu
-from ..licoes import Licao, Licoes, Lugar, Passo, generalizar, mesma_janela
+from ..licoes import ITENS, NA_TABELA, SEM_CAMPO, SENHA, Licao, Licoes, Lugar, Passo, generalizar, mesma_janela
 from ..mao import ErroMao
 from ..tela import Botao, Campo, Tela
 from ..texto import normalizar, numeros
@@ -73,7 +73,7 @@ class Ensino:
                 "licao": codigo,
                 "tarefa": licao.nome,
                 "janela": licao.janela,
-                "muda": [p.alvo for p in licao.passos if p.acao == "escrever" and p.muda],
+                "muda": [p.alvo for p in licao.passos if p.acao == "completar" or p.acao == "escrever" and p.muda],
                 "sempre": {p.alvo: p.valor for p in licao.passos if p.acao == "escrever" and not p.muda},
                 "passos": len(licao.passos),
             }
@@ -145,9 +145,11 @@ class Ensino:
             pedaco = ""
         return Lugar.de(x, y, j["bounds"], pedaco)
 
-    def _achar_ensinado(self, j: dict, tela: Tela, nome: str) -> tuple[Passo, Botao | Campo | None] | None:
+    def _achar_ensinado(
+        self, j: dict, tela: Tela, nome: str, exato: bool = False
+    ) -> tuple[Passo, Botao | Campo | None] | None:
         """(o que foi ensinado para esse nome, o controle dele agora). O controle é None quando só há o lugar."""
-        licao = self.licoes.onde(nome, self._programa(j), tela.titulo)
+        licao = self.licoes.onde(nome, self._programa(j), tela.titulo, exato)
         if not licao:
             return None
         passo = licao.alvo
@@ -266,6 +268,14 @@ class Ensino:
             if self.parou():
                 raise NaoDeu(f"parei antes do passo {i + 1} de {total}, a pedido da pessoa")
             passo, feitos = passos[i], 1
+            if passo.acao == "completar":
+                seguinte = f"Depois siga com do_passo {i + 2}" if i + 1 < total else "É o último passo"
+                return {
+                    **saida,
+                    "passos_feitos": i,
+                    "de": total,
+                    "agora_e_com_voce": f"{_o_que_falta(passo)}. {seguinte}",
+                }
             self.avisar(f"Passo {i + 1} de {total}: {passo.descrever()}")
             try:
                 if passo.acao == "escrever":
@@ -387,6 +397,20 @@ class Ensino:
         return valor
 
 
+def _o_que_falta(passo: Passo) -> str:
+    """O que a IA faz num passo que muda a cada vez e não cabe num campo com nome."""
+    if passo.alvo == NA_TABELA:
+        exemplo = f". Ao ensinar, a pessoa clicou em “{passo.valor}”" if passo.valor else ""
+        return f"escolha na tabela o que a pessoa pediu{exemplo}"
+    prontas = {
+        ITENS: "escreva os itens na tabela: clique na primeira célula vazia e use digitar_tabela",
+        SEM_CAMPO: "aqui a pessoa escreveu num lugar sem nome, onde o cursor já deve estar. Use digitar ou "
+        "digitar_tabela com o que ela pediu e confira com olhar",
+        SENHA: "a senha é com a pessoa: peça para ela digitar e avisar quando terminar",
+    }
+    return prontas.get(passo.alvo, passo.alvo)
+
+
 def _marcar_o_que_abre(passos: list[Passo]) -> list[Passo]:
     """“Baixar título” num menu só abre a tela, e pedir cartão ali seria à toa. A prova: logo depois a pessoa preencheu
     campos em outra janela, e nesta não tinha preenchido nada."""
@@ -394,11 +418,11 @@ def _marcar_o_que_abre(passos: list[Passo]) -> list[Passo]:
 
     saida, escritas = [], set()
     for i, p in enumerate(passos):
-        if p.acao == "escrever":
+        if p.acao in ("escrever", "completar"):
             escritas.add(p.janela)
         seguinte = passos[i + 1] if i + 1 < len(passos) else None
         abre = p.acao == "clicar" and bool(p.alvo) and p.janela not in escritas and seguinte is not None
-        abre = abre and seguinte.acao == "escrever" and seguinte.janela != p.janela
+        abre = abre and seguinte.acao in ("escrever", "completar") and seguinte.janela != p.janela
         abre = abre and (set(normalizar(p.alvo).split()) & GRAVAM) <= NOME_DE_TELA
         saida.append(replace(p, abre=abre))
     return saida

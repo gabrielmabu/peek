@@ -495,12 +495,12 @@ class Mesa:
 
     def _apontar(self, janela: str, alvo: str, x: float, y: float, texto: str) -> dict:
         if alvo.strip():
-            tela, lugar = self._ler(self._real(janela)), None
+            j, tela, lugar = self._janela(self._real(janela)), self._ler(self._real(janela)), None
             campo = next((c for c in tela.campos if c.id == alvo or normalizar(c.rotulo) == normalizar(alvo)), None)
-            achado = campo or tela.botao(alvo)
+            ensinado = self._achar_ensinado(j, tela, alvo, exato=True)
+            achado = None if ensinado else campo or tela.botao(alvo)
             if not achado:
-                j = self._janela(self._real(janela))
-                passo, achado = self._achar_ensinado(j, tela, alvo) or (None, None)
+                passo, achado = ensinado or self._achar_ensinado(j, tela, alvo) or (None, None)
                 lugar = passo and passo.lugar
             if lugar:
                 (px, py), raio = self._ponto_do_lugar(j, lugar), 30

@@ -742,8 +742,10 @@ class Ferramentas(Mesa, Pastas, Ensino):
     def _clicar(self, janela: str, botao: str, so_abre: bool = False) -> dict:
         j = self._janela(self._real(janela))
         tela = self._ler(j["id"])
-        alvo = tela.botao(botao)
-        if not alvo and (ensinado := self._achar_ensinado(j, tela, botao)):
+        # O que a pessoa mostrou com esse nome vale mais do que um botão que por acaso se chama assim.
+        ensinado = self._achar_ensinado(j, tela, botao, exato=True)
+        alvo = None if ensinado else tela.botao(botao)
+        if not alvo and (ensinado := ensinado or self._achar_ensinado(j, tela, botao)):
             passo, alvo = ensinado
             if passo.lugar:
                 return self._clicar_no_lugar(j, passo, botao)

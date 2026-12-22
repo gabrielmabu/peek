@@ -13,6 +13,7 @@ from piko.licoes import (
     generalizar,
     interpretar,
     mesma_janela,
+    parecidas,
 )
 
 
@@ -61,12 +62,20 @@ def test_arquivo_com_erro_explica_e_nao_atrapalha_os_outros(licoes):
             interpretar(texto, "x")
 
 
+def test_passo_que_a_ia_completa_vai_sem_o_exemplo_para_o_projeto():
+    passos = (Passo("completar", "escolher na tabela", "Contas", "PADARIA SOL"), Passo("clicar", "Baixar", "Contas"))
+    licao = Licao("como", ("dar baixa",), "erp", "Contas", passos)
+    assert interpretar(escrever(licao), "x") == licao and licao.muda
+    assert "PADARIA SOL" not in escrever(licao, com_exemplos=False)
+
+
 def test_acha_o_lugar_do_jeito_que_a_pessoa_fala(licoes):
     licoes.guardar(onde("dar baixa", "Baixar título"))
     achada = licoes.onde("dar baixa", "erp", "Contas a Receber - Empresa 01")
     assert achada and achada.alvo.alvo == "Baixar título"
-    assert licoes.onde("a baixa", "erp", "Contas a Receber") is None  # “baixa” sozinho é outra coisa
-    assert licoes.onde("dar a baixa", "erp", "Contas a Receber")
+    assert licoes.onde("a baixa", "erp", "Contas a Receber") and licoes.onde("dar a baixa", "erp", "Contas a Receber")
+    assert licoes.onde("a baixa", "erp", "Contas a Receber", exato=True) is None
+    assert licoes.onde("baixa parcial", "erp", "Contas a Receber") is None  # é outra coisa
     assert licoes.onde("dar baixa", "erp", "Contas a Pagar") is None
     assert licoes.onde("dar baixa", "chrome", "Contas a Receber") is None
 
@@ -97,6 +106,17 @@ def test_tarefa_pelo_pedido(licoes):
     assert licoes.igual("Fecha o caixa").nome == "fechar o caixa"
     assert licoes.igual("Fecha o caixa de ontem") is None
     assert licoes.igual("Fecha o caixa 2") is None  # o número é novo: quem entende o pedido é a IA
+
+
+def test_o_mesmo_verbo_de_varios_jeitos(licoes):
+    for ensinado, pedido in {
+        "dar baixa": "Dá baixa no 9981",
+        "abrir o dia": "Abre o dia",
+        "tirar as notas": "Tira a nota da Padaria Sol",
+        "fechar os caixas": "Fecha o caixa",
+    }.items():
+        assert parecidas(ensinado, pedido) == 1, ensinado
+    assert parecidas("abrir o dia", "Fecha o dia") < 0.6
 
 
 def test_titulos_de_janela():

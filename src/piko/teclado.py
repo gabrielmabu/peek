@@ -15,7 +15,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 
 NO_WINDOWS = sys.platform == "win32"
@@ -30,7 +30,7 @@ class PessoaNoComando(Exception):
 
 @dataclass(frozen=True)
 class Gesto:
-    """O que a pessoa fez enquanto ensina: clique, teclas ou foco (entrou num campo)."""
+    """O que a pessoa fez enquanto ensina: clique, teclas, foco (entrou num campo) ou digitou (nunca o quê)."""
 
     tipo: str
     janela: str  # id da janela, como no agent-desktop
@@ -40,6 +40,7 @@ class Gesto:
     papel: str = ""
     teclas: str = ""
     hora: float = 0.0
+    pid: int = 0  # de que programa é: menu aberto é uma janela solta, sem título
 
 
 if NO_WINDOWS:
@@ -202,6 +203,8 @@ if NO_WINDOWS:
     # Só atalhos e teclas de comando. Letra solta nunca é consultada: o que a pessoa digita não passa por aqui.
     COMANDOS = {0x70 + i: f"f{i + 1}" for i in range(12)} | {0x0D: "enter", 0x1B: "esc", 0x2D: "insert", 0x2E: "delete"}
     LETRAS = {codigo: chr(codigo).lower() for codigo in (*range(0x30, 0x3A), *range(0x41, 0x5B))}
+    # Tab, Shift, Ctrl, Alt, Caps Lock, Page Up até as setas e as teclas Windows: mudam o cursor de lugar sem escrever.
+    ANDAM = (0x09, 0x10, 0x11, 0x12, 0x14, *range(0x21, 0x29), 0x5B, 0x5C)
 
     # Barra de tarefas, área de trabalho e Alt+Tab: trocar de janela não é passo. Quem repete acha a janela pelo título.
     DO_WINDOWS = {
@@ -249,10 +252,13 @@ if NO_WINDOWS:
             qual = ctypes.c_long.from_buffer(filho, 8).value if ctypes.c_ushort.from_buffer(filho).value == 3 else 0
             nome = controle.Invoke(-5003, 0, pythoncom.DISPATCH_PROPERTYGET, True, qual)  # accName
             papel = controle.Invoke(-5006, 0, pythoncom.DISPATCH_PROPERTYGET, True, qual)  # accRole
+            papel = PAPEIS.get(papel, "") if isinstance(papel, int) else ""
+            if papel == "cell":  # o nome da célula é “Produto Row 0”. Interessa o que está escrito nela
+                nome = controle.Invoke(-5004, 0, pythoncom.DISPATCH_PROPERTYGET, True, qual)  # accValue
         finally:
             if antes:
                 _u.SetThreadDpiAwarenessContext(antes)
-        return str(nome or ""), PAPEIS.get(papel, "") if isinstance(papel, int) else ""
+        return str(nome or ""), papel
 
     class _Leitor:
         """Pergunta o nome com prazo: um programa travado não pode travar quem está olhando."""
@@ -260,25 +266,59 @@ if NO_WINDOWS:
         def __init__(self):
             self.fila = ThreadPoolExecutor(1)
 
+        def perguntar(self, x: int, y: int) -> Future:
+            return self.fila.submit(_nome_no_ponto, x, y)
+
         def nome(self, x: int, y: int) -> tuple[str, str]:
             try:
-                return self.fila.submit(_nome_no_ponto, x, y).result(0.4)
+                return self.perguntar(x, y).result(0.4)
             except Exception:  # sem nome, o Piko guarda o lugar e a aparência
                 self.fila.shutdown(wait=False)
                 self.fila = ThreadPoolExecutor(1)
                 return "", ""
 
-    def _campo_com_foco() -> tuple[int, int, int] | None:
-        """(controle, x, y) de onde o teclado está escrevendo, com o ponto no meio dele."""
+    class _Pouso:
+        """O que havia embaixo do mouse antes do clique. Um toque no touchpad é tão rápido que o menu some antes de dar
+        para perguntar."""
+
+        def __init__(self, leitor: _Leitor):
+            self.leitor, self.ponto, self.desde = leitor, (-1, -1), 0.0
+            self.raiz, self.resposta = 0, None
+
+        def olhar(self, ponto: tuple[int, int], agora: float) -> bool:
+            """O mouse saiu do lugar?"""
+            if ponto != self.ponto:
+                self.ponto, self.desde, self.resposta = ponto, agora, None
+                return True
+            if not self.resposta and agora - self.desde > 0.04:
+                self.raiz = _u.GetAncestor(_u.WindowFromPoint(wintypes.POINT(*ponto)), 2) or 0
+                if self.raiz and _dono(self.raiz) != os.getpid():
+                    self.resposta = self.leitor.perguntar(*ponto)
+            return False
+
+        def achado(self, ponto: tuple[int, int], agora: float) -> tuple[int, str, str] | None:
+            """(janela, nome, papel). Depois de dois segundos a tela pode ser outra, e vale perguntar de novo."""
+            if ponto != self.ponto or not self.resposta or not self.resposta.done() or agora - self.desde > 2:
+                return None
+            if self.resposta.exception() or not self.resposta.result()[1]:
+                return None
+            return (self.raiz, *self.resposta.result())
+
+    def _campo_com_foco() -> tuple[tuple[int, int, int] | None, tuple | None]:
+        """(controle em que o teclado escreve, com o ponto no meio dele; onde o traço de escrever está piscando)."""
         dados = _Foco(tamanho=ctypes.sizeof(_Foco))
         if not _u.GetGUIThreadInfo(0, ctypes.byref(dados)) or not dados.foco:
-            return None
-        r = wintypes.RECT()
+            return None, None
+        r, t = wintypes.RECT(), dados.caixa
         _u.GetWindowRect(dados.foco, ctypes.byref(r))
-        return dados.foco, (r.left + r.right) // 2, (r.top + r.bottom) // 2
+        traco = (dados.cursor, t.left, t.top) if dados.cursor else None
+        return (dados.foco, (r.left + r.right) // 2, (r.top + r.bottom) // 2), traco
 
-    def espiar(parar: threading.Event, ao_ver: Callable[[Gesto], None]) -> None:
-        """Avisa cada clique, atalho e campo em que a pessoa entra, até `parar`. Janelas do próprio Piko não contam."""
+    def espiar(parar: threading.Event, ao_ver: Callable[[Gesto], None], pousar: bool = False) -> None:
+        """Avisa cada clique, atalho e campo em que a pessoa entra, até `parar`. Janelas do próprio Piko não contam.
+
+        Também avisa que ela escreveu, sem saber o quê: houve tecla, e o traço que pisca no texto andou.
+        """
         abaixo: dict[int, bool] = {}
 
         def apertou(tecla: int, conta_o_que_perdeu: bool = True) -> bool:
@@ -290,21 +330,28 @@ if NO_WINDOWS:
         def segura(tecla: int) -> bool:
             return bool(_u.GetAsyncKeyState(tecla) & 0x8000)
 
-        leitor, foco = _Leitor(), None
+        leitor, foco, traco = _Leitor(), None, None
+        pouso, entrada = _Pouso(leitor), _parado_ha()[0]
+        livre = tecla_em = escreveu = avisado = 0.0
         esquerdo = 2 if _u.GetSystemMetrics(23) else 1  # botões trocados, para canhoto
         for tecla in (esquerdo, *COMANDOS):
             apertou(tecla)
         with _pixels_reais():
             while not parar.wait(0.008):
-                frente = _u.GetForegroundWindow()
+                frente, hora, ponto = _u.GetForegroundWindow(), time.monotonic(), wintypes.POINT()
+                _u.GetCursorPos(ctypes.byref(ponto))
+                onde = ponto.x, ponto.y
                 if apertou(esquerdo):
-                    ponto = wintypes.POINT()
-                    _u.GetCursorPos(ctypes.byref(ponto))
-                    raiz = _u.GetAncestor(_u.WindowFromPoint(ponto) or frente, 2)
-                    if raiz and _dono(raiz) != os.getpid() and not _do_windows(raiz):
-                        nome, papel = leitor.nome(ponto.x, ponto.y)
-                        ao_ver(Gesto("clique", f"w-{raiz}", ponto.x, ponto.y, nome, papel, hora=time.monotonic()))
+                    if escreveu > avisado:  # o que ela escreveu veio antes deste clique
+                        avisado = hora
+                        ao_ver(Gesto("digitou", f"w-{frente}", hora=escreveu))
+                    livre, antes = hora + 0.12, pouso.achado(onde, hora)
+                    raiz = antes[0] if antes else _u.GetAncestor(_u.WindowFromPoint(ponto) or frente, 2)
+                    if raiz and (pid := _dono(raiz)) != os.getpid() and not _do_windows(raiz):
+                        nome, papel = antes[1:] if antes else leitor.nome(*onde)
+                        ao_ver(Gesto("clique", f"w-{raiz}", *onde, nome, papel, hora=hora, pid=pid))
                     continue
+                andou = pouso.olhar(onde, hora) if pousar else False
                 if not frente or _dono(frente) == os.getpid() or _do_windows(frente):
                     continue
                 ctrl, alt, shift = segura(0x11), segura(0x12), segura(0x10)
@@ -313,11 +360,22 @@ if NO_WINDOWS:
                 if ctrl != alt:  # os dois juntos são o AltGr, que escreve / e °
                     achadas += [antes_da_tecla + n for tecla, n in LETRAS.items() if apertou(tecla, False)]
                 for teclas in achadas:
-                    ao_ver(Gesto("teclas", f"w-{frente}", teclas=teclas, hora=time.monotonic()))
-                agora = _campo_com_foco()
+                    ao_ver(Gesto("teclas", f"w-{frente}", teclas=teclas, hora=hora))
+                agora, novo = _campo_com_foco()
                 if agora and agora != foco:
-                    ao_ver(Gesto("foco", f"w-{frente}", agora[1], agora[2], hora=time.monotonic()))
+                    ao_ver(Gesto("foco", f"w-{frente}", agora[1], agora[2], hora=hora))
                 foco = agora
+                ultima = _parado_ha()[0]
+                if achadas or any([_u.GetAsyncKeyState(t) & 0x8001 for t in ANDAM]) or any(map(segura, (1, 2, 4))):
+                    livre, tecla_em = hora + 0.12, 0.0  # soltar a tecla também conta como entrada
+                elif ultima != entrada and not andou and hora > livre:
+                    tecla_em = hora
+                if novo and novo != traco and hora - tecla_em < 0.3:
+                    escreveu = hora
+                entrada, traco = ultima, novo
+                if escreveu > avisado and (hora - escreveu > 0.06 or hora - avisado > 0.5):
+                    avisado = hora
+                    ao_ver(Gesto("digitou", f"w-{frente}", hora=hora))
         leitor.fila.shutdown(wait=False)
 
     def _clicou() -> bool:
@@ -376,7 +434,7 @@ else:
     def esc_apertado() -> bool:
         return False
 
-    def espiar(parar: threading.Event, ao_ver: Callable[[Gesto], None]) -> None:
+    def espiar(parar: threading.Event, ao_ver: Callable[[Gesto], None], pousar: bool = False) -> None:
         parar.wait()
 
     def _clicou() -> bool:

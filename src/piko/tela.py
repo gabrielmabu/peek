@@ -89,6 +89,7 @@ class Tela:
     foco_secreto: bool = False
     rolaveis: tuple[str, ...] = ()  # áreas que rolam, da maior para a menor
     celulas: tuple[str, ...] = ()  # conteúdo das tabelas, só para leitura
+    onde_ha_celula: tuple[Caixa, ...] = ()
     pagina: bool = False  # é um site: os campos são da página, não do navegador
     endereco: str = ""
     abas: tuple[Botao, ...] = ()
@@ -102,6 +103,9 @@ class Tela:
     @property
     def sem_nome(self) -> list[Campo]:
         return [c for c in self.campos if not c.rotulo]
+
+    def numa_celula(self, x: float, y: float) -> bool:
+        return any(c.x <= x <= c.direita and c.y <= y <= c.base for c in self.onde_ha_celula)
 
     def botao(self, nome: str) -> Botao | None:
         """O botão com esse nome, só se houver exatamente um."""
@@ -216,6 +220,7 @@ def ler(dados: dict, rotulos: list[str] | None = None) -> Tela:
     foco_secreto = False
     rolaveis: list[tuple[float, str]] = []
     celulas: list[str] = []
+    onde_ha_celula: list[Caixa] = []
 
     def visitar(no: dict, grupo: str) -> None:
         nonlocal secretos, vistos, fora, foco, foco_secreto
@@ -231,6 +236,8 @@ def ler(dados: dict, rotulos: list[str] | None = None) -> Tela:
             rolaveis.append((area.largura * area.altura, no["ref_id"]))
         if papel == "cell" and (valor or nome):
             celulas.append(valor or nome)
+        if papel == "cell" and (area := _caixa(no)):
+            onde_ha_celula.append(area)
         tipo = TIPOS.get(papel)
         if tipo:
             vistos += 1
@@ -326,6 +333,7 @@ def ler(dados: dict, rotulos: list[str] | None = None) -> Tela:
         foco_secreto=foco_secreto,
         rolaveis=tuple(r for _, r in sorted(rolaveis, reverse=True)),
         celulas=tuple(celulas),
+        onde_ha_celula=tuple(onde_ha_celula),
         pagina=bool(moldura.paginas),
         endereco=moldura.endereco,
         abas=tuple(moldura.abas),

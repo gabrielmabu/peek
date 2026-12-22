@@ -24,6 +24,8 @@ class Erp:
     def __init__(self):
         self.titulo, self.salvos, self.cliques, self.menu = "Contas a Receber", [], [], ""
         self.sem_nome = None  # onde clicaram no desenho sem nome
+        self.tabela, self.editando = {}, None  # {coluna: valor} da primeira linha, e a célula aberta para escrever
+        self.senha = False
         self.limpar()
 
     def limpar(self):
@@ -48,6 +50,12 @@ class Erp:
             papel = "combobox" if nome == "Vendedor" else "textfield"
             campos.append(campo(nome, 100, 100 + 40 * i, f"@s:{nome}", valor, papel=papel, **estados))
         botoes = [no("button", n, x, 20, 70, ref_id=f"@s:{n}") for n, x in BOTOES.items()]
+        for i, (coluna, valor) in enumerate(self.tabela.items()):
+            campos.append(no("cell", f"{coluna} Row 0", 100 + 120 * i, 300, 120, value=valor))
+            if coluna == self.editando:  # a caixinha que o Windows abre em cima da célula
+                campos.append(campo("Painel de edição", 102 + 120 * i, 301, "@s:edicao", valor, largura=110))
+        if self.senha:
+            campos.append(campo("Senha", 100, 350, "@s:Senha", "***", states=["focused", "secure"]))
         return arvore(*campos, *botoes, texto(f"{len(self.salvos)} gravados", 10, 400), titulo=self.titulo)
 
     def escrever(self, ref, valor):
@@ -104,6 +112,20 @@ class Pessoa:
             time.sleep(0.004)
         time.sleep(0.08)
 
+    def escreve_na_celula(self, coluna, valor, com_clique=True):
+        if com_clique:
+            x = 160 + 120 * list(self.erp.tabela).index(coluna)
+            self.ver(Gesto("clique", "w-1", x, 312, self.erp.tabela[coluna], "cell", hora=time.monotonic()))
+            time.sleep(0.08)
+        if valor:
+            self.erp.editando = coluna
+            self.erp.tabela[coluna] = valor
+            self.digitou()
+
+    def digitou(self):
+        self.ver(Gesto("digitou", "w-1", hora=time.monotonic()))
+        time.sleep(0.08)
+
     def aperta(self, teclas):
         self.ver(Gesto("teclas", "w-1", teclas=teclas, hora=time.monotonic()))
         self.erp.apertar(teclas)
@@ -135,7 +157,7 @@ def sala(tmp_path, monkeypatch):
     def ensinar(nome, gestos, pedido=""):
         pessoa, pronta = Pessoa(erp), threading.Event()
 
-        def espiar(parar, ao_ver):
+        def espiar(parar, ao_ver, pousar):
             pessoa.ver = ao_ver
             pronta.set()
             parar.wait()
@@ -268,6 +290,102 @@ def test_tarefa_que_passa_por_dois_programas(sala):
     assert not erro and erp.cliques == ["Localizar", "f9", "Baixar"], saida
 
 
+def test_tabela_vira_um_passo_que_a_ia_completa(sala):
+    erp, f, cartoes, ensinar, _ = sala
+    erp.tabela = {"Produto": "", "Quantidade": ""}
+
+    def gestos(p):
+        p.clica("Vendedor")
+        p.digita("Vendedor", "Ana")
+        p.escreve_na_celula("Produto", "Água 20L")
+        p.aperta("enter")  # confirma a célula
+        p.escreve_na_celula("Quantidade", "50", com_clique=False)  # chegou nela com o Tab
+        p.clica("Salvar")
+
+    licao = ensinar("lançar pedido", gestos)
+    assert [p.descrever() for p in licao.passos] == [
+        "Vendedor: sempre “Ana”",
+        "escrever os itens na tabela: muda a cada vez",
+        "clicar em Salvar",
+    ]
+    assert licao.muda  # sem a IA, os itens ficariam de fora
+    f.novo_pedido("Lança um pedido de 30 águas")
+    (dica,) = f.tarefas_ensinadas("Lança um pedido")
+    assert dica["muda"] == ["escrever os itens na tabela"]
+    antes = len(erp.salvos)
+    saida, erro = f.usar("seguir_licao", {"licao": "l1", "valores": [], "do_passo": 1})
+    agora = json.loads(saida)["agora_e_com_voce"]
+    assert not erro and "digitar_tabela" in agora and "do_passo 3" in agora and len(erp.salvos) == antes
+    saida, erro = f.usar("seguir_licao", {"licao": "l1", "valores": [], "do_passo": 3})
+    assert not erro and len(erp.salvos) == antes + 1, saida
+
+
+def test_linha_escolhida_na_tabela(sala):
+    """Achar o título na lista e apertar o botão: a linha é outra a cada vez, e Enter nela abre o registro."""
+    erp, f, _, ensinar, _ = sala
+    erp.tabela = {"Título": "4512"}
+
+    def gestos(p):
+        p.escreve_na_celula("Título", "")
+        p.aperta("enter")
+        p.clica("Baixar")
+
+    licao = ensinar("dar baixa", gestos)
+    assert [(p.acao, p.alvo) for p in licao.passos] == [
+        ("completar", "escolher na tabela"),
+        ("teclas", "enter"),
+        ("clicar", "Baixar"),
+    ]
+    f.novo_pedido("Dá baixa no 9981")
+    f.tarefas_ensinadas("Dá baixa no 9981")
+    saida, erro = f.usar("seguir_licao", {"licao": "l1", "valores": [], "do_passo": 1})
+    assert not erro and "“4512”" in saida and "do_passo 2" in saida
+
+
+def test_o_que_ele_nao_consegue_ler_aparece_na_licao(sala):
+    """Tela desenhada pelo programa: ele sabe que ela escreveu, e não onde. Melhor avisar do que pular."""
+    erp, f, _, ensinar, _ = sala
+
+    def gestos(p):
+        p.clica("Novo")
+        p.digitou()
+        p.clica("Localizar")
+        erp.senha = True
+        time.sleep(0.05)
+        p.digitou()
+        p.clica("Salvar")
+
+    licao = ensinar("entrar", gestos)
+    assert [p.alvo for p in licao.passos] == [
+        "Novo", "escrever num lugar que eu não consigo ler", "Localizar", "a senha", "Salvar",
+    ]  # fmt: skip
+    f.tarefas_ensinadas("entrar")
+    f.usar("listar_janelas", {})
+    saida, _ = f.usar("seguir_licao", {"licao": "l1", "valores": [], "do_passo": 4})
+    assert "a senha é com a pessoa" in saida
+
+
+def test_leitura_que_acabou_depois_do_clique_nao_vale(sala):
+    """Aconteceu no Windows de verdade: ele estava lendo a tela na hora do clique, e já leu a tela de depois."""
+    erp, *_, ensinar, _ = sala
+
+    def gestos(p):
+        p.clica("Número")
+        p.digita("Número", "25")
+        hora = time.monotonic()
+        erp.limpar()  # o programa gravou e limpou tudo antes de ele acabar de ler
+        erp.titulo = "Outra tela"
+        time.sleep(0.05)
+        p.ver(Gesto("clique", "w-1", BOTOES["Salvar"] + 30, 32, "", "", hora=hora))
+        time.sleep(0.1)
+
+    licao = ensinar("lançar", gestos)
+    assert [(p.acao, p.alvo, p.janela) for p in licao.passos] == [
+        ("escrever", "Número", "Contas a Receber"),
+        ("clicar", "Salvar", "Contas a Receber"),
+    ]
+
+
 def test_desistir_nao_guarda_nada(sala):
     _, f, _, ensinar, autorizar = sala
     autorizar.resposta = False
@@ -312,6 +430,21 @@ def test_mostra_onde_fica_e_ele_usa_o_nome_da_pessoa(sala):
     f.mostrar_lugar = lambda fala, alvos: None
     saida, erro = f.usar("pedir_para_mostrar", {"janela": "j1", "o_que": "estornar", "tipo": "onde"})
     assert erro and "não quis mostrar" in saida
+
+
+def test_o_que_a_pessoa_mostrou_vence_o_botao_com_esse_nome(sala):
+    """“Baixar” era o botão errado: depois de mostrar o certo, é o certo que ele aperta e aponta."""
+    erp, f, *_ = sala
+    f.mostrar_lugar = lambda fala, alvos: (120, 32)  # Localizar
+    f.ensinar_onde("baixar")
+    f.novo_pedido("x")
+    f.usar("listar_janelas", {})
+    f.usar("ler_tela", {"janela": "j1", "procurar": ""})
+    assert not f.usar("clicar", {"janela": "j1", "botao": "Baixar"})[1] and erp.cliques == ["Localizar"]
+    apontados = []
+    f.quadro.mostrar = lambda formas, segundos=20: apontados.append(formas[0]["pontos"][0])
+    f.usar("apontar", {"janela": "j1", "alvo": "Baixar", "x": 0, "y": 0, "texto": ""})
+    assert apontados == [125]  # o meio de Localizar
 
 
 def test_lugar_sem_nome_so_se_ainda_parecer(sala, monkeypatch):

@@ -117,6 +117,7 @@ class Observador:
         self.parar: threading.Event | None = None
         self.fila: queue.Queue[Gesto] = queue.Queue(maxsize=200)
         self.janelas: dict[str, tuple[float, dict | None]] = {}
+        self.ultima: dict | None = None  # a janela do último gesto, se puder ser olhada
 
     @property
     def ligado(self) -> bool:
@@ -135,7 +136,9 @@ class Observador:
             self.parar = None
 
     def _chegou(self, gesto: Gesto) -> None:
-        if gesto.tipo != "foco" and not self.ocupado():  # o que o próprio Piko clica não é hábito da pessoa
+        if (
+            gesto.tipo in ("clique", "teclas") and not self.ocupado()
+        ):  # o que o próprio Piko clica não é hábito da pessoa
             try:
                 self.fila.put_nowait(gesto)
             except queue.Full:
@@ -163,7 +166,11 @@ class Observador:
     def notar(self, g: Gesto, agora: float) -> Sugestao | None:
         """O que vale a pena oferecer depois deste gesto."""
         j = self._janela(g.janela, agora)
-        if not j or not self.pode_olhar(j):
+        if (not j or not j.get("title")) and g.papel == "menuitem":
+            # O menu aberto é uma janelinha sem título, que some com o clique: o passo é da janela de onde ele saiu.
+            j = self.ultima if self.ultima and g.pid == self.ultima.get("pid", 0) else None
+        self.ultima = j if j and self.pode_olhar(j) else None
+        if not self.ultima:
             return None
         alvo = g.teclas if g.tipo == "teclas" else g.nome
         if g.tipo == "teclas" and g.teclas in SEM_INTERESSE or g.tipo == "clique" and g.papel not in INTERESSA:

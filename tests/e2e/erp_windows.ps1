@@ -3,14 +3,15 @@
 param([string]$Saida)
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 function Gravar($dados) {
-  [IO.File]::AppendAllText($Saida, ($dados | ConvertTo-Json -Compress) + "`n", (New-Object Text.UTF8Encoding $false))
+  [IO.File]::AppendAllText($Saida, ($dados | ConvertTo-Json -Compress -Depth 4) + "`n", (New-Object Text.UTF8Encoding $false))
 }
 $titulo = "t$([char]0xED)tulo"
 $janela = New-Object Windows.Forms.Form -Property @{ Text = 'Contas a Receber'; Width = 760; Height = 460; StartPosition = 'Manual'; Left = 120; Top = 90 }
 $menu = New-Object Windows.Forms.MenuStrip
 $movimento = New-Object Windows.Forms.ToolStripMenuItem 'Movimento'
 $baixar = New-Object Windows.Forms.ToolStripMenuItem "Baixar $titulo"
-[void]$movimento.DropDownItems.Add('Incluir'); [void]$movimento.DropDownItems.Add($baixar); [void]$movimento.DropDownItems.Add('Excluir')
+$incluir = New-Object Windows.Forms.ToolStripMenuItem 'Incluir'
+[void]$movimento.DropDownItems.Add($incluir); [void]$movimento.DropDownItems.Add($baixar); [void]$movimento.DropDownItems.Add('Excluir')
 [void]$menu.Items.Add($movimento); [void]$menu.Items.Add((New-Object Windows.Forms.ToolStripMenuItem 'Cadastros'))
 $janela.MainMenuStrip = $menu; $janela.Controls.Add($menu)
 $aviso = New-Object Windows.Forms.Label -Property @{ Text = 'Pronto'; Left = 20; Top = 380; Width = 600 }
@@ -32,6 +33,23 @@ $desenho.Add_MouseClick({
   Gravar ([ordered]@{ evento = 'desenho'; botao = $qual }); $aviso.Text = "$qual acionado"
 })
 $janela.Controls.Add($desenho)
+
+# Pedido com grade de itens.
+$incluir.Add_Click({
+  $tela = New-Object Windows.Forms.Form -Property @{ Text = 'Pedido'; Width = 520; Height = 360; StartPosition = 'Manual'; Left = 260; Top = 180 }
+  $tela.Controls.Add((New-Object Windows.Forms.Label -Property @{ Text = 'Cliente'; Left = 16; Top = 19; Width = 60 }))
+  $cliente = New-Object Windows.Forms.TextBox -Property @{ Left = 90; Top = 16; Width = 380 }
+  $grade = New-Object Windows.Forms.DataGridView -Property @{ Left = 16; Top = 52; Width = 470; Height = 200; RowHeadersVisible = $false }
+  foreach ($nome in 'Produto', 'Quantidade') { [void]$grade.Columns.Add($nome, $nome) }
+  $gravar = New-Object Windows.Forms.Button -Property @{ Text = 'Gravar pedido'; Left = 16; Top = 266; Width = 130 }
+  $gravar.Add_Click({
+    $linhas = @()
+    foreach ($l in $grade.Rows) { if (-not $l.IsNewRow) { $linhas += ,@($l.Cells | ForEach-Object { [string]$_.Value }) } }
+    Gravar ([ordered]@{ evento = 'pedido'; Cliente = $cliente.Text; itens = $linhas }); $aviso.Text = 'Pedido gravado'; $tela.Close()
+  })
+  $tela.Controls.AddRange(@($cliente, $grade, $gravar))
+  [void]$tela.ShowDialog($janela)
+})
 
 $baixar.Add_Click({
   $tela = New-Object Windows.Forms.Form -Property @{ Text = "Baixar $titulo"; Width = 480; Height = 300; KeyPreview = $true; StartPosition = 'Manual'; Left = 240; Top = 200 }

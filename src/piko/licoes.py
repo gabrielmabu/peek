@@ -22,12 +22,15 @@ from pathlib import Path
 from .perfil import pasta_de_dados
 from .texto import normalizar, numeros
 
-ACOES = ("clicar", "escrever", "teclas")
+ACOES = ("clicar", "escrever", "teclas", "completar")
+# Partes que não cabem num campo com nome. Quem completa é a IA, com o que a pessoa pediu; a senha, só a pessoa.
+NA_TABELA, ITENS = "escolher na tabela", "escrever os itens na tabela"
+SEM_CAMPO, SENHA = "escrever num lugar que eu não consigo ler", "a senha"
 CANTOS = ("cima-esquerda", "cima-direita", "baixo-esquerda", "baixo-direita")
 PRONTAS = Path(__file__).parent / "licoes_prontas"  # as que já vêm com o programa
 VAZIAS = set(
     "a o as os um uma de do da dos das no na nos nas em e pra para pro por com que eu me te se ai la aqui isso esse "
-    "essa este esta favor agora como faz fazer faco".split()
+    "essa este esta favor agora como faz fazer faco dar".split()
 )
 
 
@@ -62,10 +65,10 @@ class Lugar:
 
 @dataclass(frozen=True)
 class Passo:
-    acao: str  # clicar, escrever ou teclas
-    alvo: str  # nome do botão, nome do campo ou o atalho
+    acao: str  # clicar, escrever, teclas ou completar
+    alvo: str  # nome do botão, nome do campo, o atalho ou o que completar
     janela: str = ""  # título da janela em que aconteceu
-    valor: str = ""  # em escrever: o que foi posto no campo
+    valor: str = ""  # em escrever: o que foi posto no campo. Em completar: a célula em que ela clicou
     muda: bool = False  # o valor é outro a cada vez
     duplo: bool = False
     abre: bool = False  # ao ensinar, este clique só abriu a tela onde a pessoa preencheu: não precisa de cartão
@@ -77,10 +80,14 @@ class Passo:
             return f"{'dois cliques' if self.duplo else 'clicar'} em {self.alvo or 'um ponto sem nome'}"
         if self.acao == "teclas":
             return f"apertar {self.alvo}"
+        if self.acao == "completar":
+            return f"{self.alvo}: {'quem digita é você' if self.alvo == SENHA else 'muda a cada vez'}"
         return f"{self.alvo or 'campo sem nome'}: {'muda a cada vez' if self.muda else f'sempre “{self.valor}”'}"
 
     def descrever_agora(self) -> str:
         """Enquanto a pessoa faz: o que ela acabou de pôr no campo."""
+        if self.acao == "completar":
+            return self.alvo
         return f"{self.alvo or 'campo sem nome'}: {self.valor}" if self.acao == "escrever" else self.descrever()
 
 
@@ -108,7 +115,7 @@ class Licao:
     @property
     def muda(self) -> bool:
         """Alguma coisa nela é diferente a cada vez?"""
-        return any(p.muda for p in self.passos)
+        return any(p.muda or p.acao == "completar" for p in self.passos)
 
     def descrever(self) -> str:
         onde = f" ({self.janela})" if self.janela else ""
@@ -123,9 +130,16 @@ class Licao:
 # --- comparar o que a pessoa diz com o que ela ensinou ---
 
 
+def _comeco(palavra: str) -> str:
+    """“baixar”, “baixa” e “baixei” viram “baix”. Verbo curto muda antes: “abrir” e “abre” viram “abr”."""
+    p = palavra[:-1] if len(palavra) > 4 and palavra.endswith("s") else palavra
+    curto = len(p) == 4 or len(p) == 5 and p.endswith(("ar", "er", "ir"))
+    return p[:3] if curto else p[:4]
+
+
 def radicais(frase: str) -> set[str]:
-    """As palavras que importam, só com o começo: “baixar”, “baixa” e “baixei” contam como a mesma."""
-    return {p[:4] for p in normalizar(frase).split() if p not in VAZIAS and not any(c.isdigit() for c in p)}
+    """As palavras que importam, só com o começo. “Dar” e “dá” não contam: o que importa é a baixa."""
+    return {_comeco(p) for p in normalizar(frase).split() if p not in VAZIAS and not any(c.isdigit() for c in p)}
 
 
 def parecidas(ensinado: str, dito: str) -> float:
@@ -185,6 +199,8 @@ def escrever(licao: Licao, com_exemplos: bool = True) -> str:
             if com_exemplos or not p.muda:
                 linhas.append(f"valor = {_aspas(p.valor)}")
             linhas.append(f"muda = {'true' if p.muda else 'false'}  # true: o valor é outro a cada vez")
+        if p.acao == "completar" and p.valor and com_exemplos:
+            linhas.append(f"valor = {_aspas(p.valor)}  # só um exemplo: a célula em que a pessoa clicou")
         if p.duplo:
             linhas.append("duplo = true")
         if p.abre:
@@ -332,10 +348,12 @@ class Licoes:
             and (not licao.janela or mesma_janela(licao.janela, titulo))
         ]
 
-    def onde(self, nome: str, programa: str, titulo: str) -> Licao | None:
-        """O lugar que a pessoa já mostrou para isso, nesta janela."""
+    def onde(self, nome: str, programa: str, titulo: str, exato: bool = False) -> Licao | None:
+        """O lugar que a pessoa já mostrou para isso, nesta janela. `exato`: só se ela usou as mesmas palavras."""
         achadas = self._da_janela("onde", programa, titulo)
         exatas = [x for x in achadas if any(normalizar(q) == normalizar(nome) for q in x.quando)]
+        if exato:
+            return exatas[0] if exatas else None
         iguais = [x for x in achadas if any(radicais(q) and radicais(q) == radicais(nome) for q in x.quando)]
         return next(iter(exatas or iguais), None)
 

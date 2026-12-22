@@ -52,7 +52,7 @@ class Mao:
     titulo, programa = "Contas a Receber 4512", "erp.exe"
 
     def janelas(self):
-        return [{"id": "w-1", "title": self.titulo, "app_name": self.programa}]
+        return [{"id": "w-1", "title": self.titulo, "app_name": self.programa, "pid": 7}]
 
 
 @pytest.fixture
@@ -74,6 +74,21 @@ def test_oferece_aprender_o_que_repete(observador):
     ofertas = [observador.notar(clique(n), i * 10.0) for i, n in enumerate(BAIXA * 3)]
     (oferta,) = [o for o in ofertas if o]
     assert oferta.tipo == "repetiu" and oferta.passos == BAIXA and "3 vezes" in oferta.texto
+
+
+def test_item_de_menu_conta_mesmo_sem_janela(observador):
+    """Aconteceu no Windows de verdade: a janelinha do menu some com o clique, e o passo do meio se perdia."""
+
+    def gesto(nome, janela, pid=7):
+        return Gesto("clique", janela, 1, 1, nome, "menuitem", pid=pid)
+
+    voltas = [gesto("Movimento", "w-1"), gesto("Incluir", "w-90"), gesto("Cadastros", "w-1")] * 3
+    ofertas = [observador.notar(g, i * 10.0) for i, g in enumerate(voltas)]
+    (oferta,) = [o for o in ofertas if o]
+    assert oferta.passos == ("Movimento", "Incluir", "Cadastros")
+    antes = len(observador.repeticoes.passos)
+    observador.notar(gesto("Transferir", "w-91", pid=99), 200.0)  # menu de outro programa: não se sabe qual
+    assert len(observador.repeticoes.passos) == antes
 
 
 def test_link_e_campo_nao_contam(observador):

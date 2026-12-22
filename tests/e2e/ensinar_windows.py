@@ -3,6 +3,7 @@
 Uso: python tests/e2e/ensinar_windows.py
 """
 
+import ctypes
 import faulthandler
 import json
 import os
@@ -13,8 +14,10 @@ import time
 from pathlib import Path
 
 AQUI = Path(__file__).parent
-sys.path[:0] = [str(AQUI.parent.parent / "src")]
+sys.path[:0] = [str(AQUI.parent.parent / "src"), str(AQUI.parent)]
 
+from anthropic import Anthropic  # noqa: E402
+from claude_falso import servir  # noqa: E402
 from PySide6.QtCore import QPoint, QTimer  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -23,7 +26,7 @@ from piko.assistente.app import Assistente  # noqa: E402
 from piko.mao import Mao  # noqa: E402
 from piko.texto import normalizar  # noqa: E402
 
-faulthandler.dump_traceback_later(230, exit=True)  # se travar, mostra onde
+faulthandler.dump_traceback_later(320, exit=True)  # se travar, mostra onde
 SAIDA = Path(os.environ["SAIDA"])
 FOTOS = Path(os.environ.get("FOTOS", "."))
 programa = subprocess.Popen(
@@ -44,7 +47,9 @@ def janela(titulo, prazo=60):
 mao.trazer_para_frente(janela("Contas a Receber")["id"])
 app = QApplication([])
 app.setQuitOnLastWindowClosed(False)
-a = Assistente(cliente=object())
+PERGUNTA = "O que muda de um título para o outro: só o número?"
+endereco, _ = servir(lambda n, corpo: [{"type": "text", "text": PERGUNTA}])
+a = Assistente(cliente=Anthropic(api_key="x", base_url=endereco, max_retries=0))
 a.config.falar = False
 a.mostrar()
 f = a._ferramentas()
@@ -99,9 +104,17 @@ def pedir(texto):
     a.escrever.enviado.emit(texto)
 
 
-def clicar(x, y):
-    mao.clicar_no_ponto(x, y)
-    time.sleep(0.9)  # ninguém clica mais rápido do que isto numa tela que abre outra
+def clicar(x, y, toque=False):
+    """Como uma pessoa: leva o mouse, para e aperta. Um toque no touchpad solta o botão na mesma hora."""
+    u = ctypes.windll.user32
+    with teclado._pixels_reais():
+        u.SetCursorPos(round(x), round(y))
+        time.sleep(0.15)
+        u.mouse_event(2, 0, 0, 0, 0)
+        if not toque:
+            time.sleep(0.08)
+        u.mouse_event(4, 0, 0, 0, 0)
+    time.sleep(0.8)  # ninguém clica mais rápido do que isto numa tela que abre outra
 
 
 def meio(tela, nome):
@@ -114,7 +127,7 @@ def a_pessoa_da_baixa():
     clicar(*meio(f._ler(principal["id"]), "Movimento"))
     x, y = meio(f._ler(principal["id"]), "Baixar título")
     print("  o Windows diz que ali é:", teclado._nome_no_ponto(round(x), round(y)), flush=True)
-    clicar(x, y)
+    clicar(x, y, toque=True)  # solta antes de dar para perguntar ao Windows o que havia ali
     aberta = janela("Baixar título", 10)
     tela = f._ler(aberta["id"])
     clicar(*meio(tela, "Número"))
@@ -127,6 +140,30 @@ def a_pessoa_da_baixa():
     clicar(*meio(tela, "Com juros"))
     foto("passos")
     clicar(*meio(tela, "Confirmar"))
+
+
+def a_pessoa_do_pedido():
+    principal = janela("Contas a Receber")
+    clicar(*meio(f._ler(principal["id"]), "Movimento"))
+    clicar(*meio(f._ler(principal["id"]), "Incluir"))
+    aberta = janela("Pedido", 10)
+    tela = f._ler(aberta["id"])
+    print("  células:", [(round(c.x), round(c.y), round(c.largura)) for c in tela.onde_ha_celula], flush=True)
+    clicar(*meio(tela, "Cliente"))
+    teclado.digitar("Bar do Porto", aberta["pid"])
+    time.sleep(0.6)
+    c = tela.onde_ha_celula[0]
+    clicar(c.x + c.largura / 2, c.meio)
+    teclado.digitar("Água 20L", aberta["pid"])
+    time.sleep(0.3)
+    teclado.tecla("tab", aberta["pid"])
+    time.sleep(0.3)
+    teclado.digitar("30", aberta["pid"])
+    time.sleep(0.3)
+    teclado.tecla("tab", aberta["pid"])
+    time.sleep(0.5)
+    foto("itens")
+    clicar(*meio(tela, "Gravar pedido"))
 
 
 def pessoa():
@@ -175,6 +212,49 @@ def pessoa():
         conferir("repetiu com o número novo", not erro and ultimo.get("Número") == "9981", f"{saida} {ultimo}")
         conferir("e com o que é sempre igual", (ultimo.get("Vendedor"), ultimo.get("Com juros")) == ("Ana", True))
         conferir("pediu o cartão antes de confirmar", any("Confirmar" in t for t in cartoes))
+        a.pergunta.disconnect(cartao)
+
+        print("2b. Pedido com itens numa tabela", flush=True)
+        pedir("vou te ensinar a lançar pedido")
+        conferir("o cartão da aula abriu", esperar(lambda: a.ensinando and a.balao.perguntando))
+        time.sleep(1.5)
+        a_pessoa_do_pedido()
+        no_balao("sim")
+        conferir("mostrou os passos para guardar", esperar(lambda: "Guardo assim" in a.balao.texto.text()))
+        foto("guardar-pedido")
+        no_balao("sim")
+        conferir("aprendeu", esperar(lambda: "lançar pedido" in dito[-1]), str(dito))
+        licao = next(x for x in f.licoes.lista if x.nome == "lançar pedido")
+        print("  LIÇÃO:", licao.descrever(), flush=True)
+        passos = [(p.acao, normalizar(p.alvo)) for p in licao.passos]
+        certos = [
+            ("clicar", "movimento"),
+            ("clicar", "incluir"),
+            ("escrever", "cliente"),
+            ("completar", "escrever os itens na tabela"),
+            ("clicar", "gravar pedido"),
+        ]
+        conferir("os itens viraram um passo", passos == certos, str(passos))
+        a.pergunta.connect(cartao)
+        f.novo_pedido("lança um pedido de 50 galões pra Padaria Sol")
+        f.tarefas_ensinadas("lança um pedido")
+        dados = {"licao": "l1", "valores": [{"campo": "Cliente", "valor": "Padaria Sol"}], "do_passo": 1}
+        saida, erro = f.usar("seguir_licao", dados)
+        conferir("parou para a IA escrever os itens", not erro and "do_passo 5" in saida, saida)
+        aberta = janela("Pedido", 10)
+        apelido, c = f._apelido(aberta["id"]), f._ler(aberta["id"]).onde_ha_celula[0]
+        f.pode_ver = lambda: True
+        print("  ", f.usar("olhar", {"janela": apelido})[0][:160], flush=True)
+        imagem = f.fotos[apelido]
+        x, y = (c.x + c.largura / 2 - imagem.x) * imagem.escala, (c.meio - imagem.y) * imagem.escala
+        ponto = {"janela": apelido, "x": x, "y": y, "descricao": "primeira célula", "tipo": "simples"}
+        print("  ", f.usar("clicar_em", ponto)[0][:160], flush=True)
+        tabela = {"janela": apelido, "linhas": [["Água 20L", "50"]], "fim_da_linha": "tab"}
+        print("  ", f.usar("digitar_tabela", tabela)[0][:200], flush=True)
+        saida, erro = f.usar("seguir_licao", {**dados, "do_passo": 5})
+        ultimo = gravados()[-1]
+        certo = {"evento": "pedido", "Cliente": "Padaria Sol", "itens": [["Água 20L", "50"]]}
+        conferir("gravou o pedido com os itens", not erro and ultimo == certo, f"{saida} {ultimo}")
         a.pergunta.disconnect(cartao)
 
         print("3. Me mostra onde está", flush=True)
@@ -227,6 +307,8 @@ def pessoa():
         foto("observar")
         no_balao("sim")
         conferir("está observando", esperar(lambda: bool(a.observador and a.observador.ligado)))
+        conferir("perguntou o que falta", esperar(lambda: PERGUNTA in a.balao.texto.text() and a.escrever.isVisible()))
+        foto("falta")
         esperar(lambda: not a.ocupado)
 
         print("5. Oferece ajuda sozinho", flush=True)
@@ -239,7 +321,7 @@ def pessoa():
         for _ in range(3):
             tela = f._ler(janela("Contas a Receber")["id"])
             clicar(*meio(tela, "Movimento"))
-            clicar(*meio(f._ler(janela("Contas a Receber")["id"]), "Incluir"))
+            clicar(*meio(f._ler(janela("Contas a Receber")["id"]), "Excluir"))  # neste programa ele não faz nada
             clicar(*meio(tela, "Cadastros"))
         conferir("percebeu a repetição", esperar(lambda: any(s.tipo == "repetiu" for s in ofertas)), str(ofertas))
         conferir(
@@ -259,7 +341,6 @@ def pessoa():
 
 def b_desenho(j, dpr):
     """O meio de “Gerar remessa”: o desenho fica 20 e 60 pontos para dentro da área da janela."""
-    import ctypes
     from ctypes import wintypes
 
     ponto = wintypes.POINT(0, 0)
@@ -271,7 +352,7 @@ def b_desenho(j, dpr):
 
 
 QTimer.singleShot(1500, lambda: threading.Thread(target=pessoa, daemon=True).start())
-QTimer.singleShot(190000, lambda: (print("DEMOROU"), app.exit(2)))
+QTimer.singleShot(290000, lambda: (print("DEMOROU"), app.exit(2)))
 codigo = app.exec()
 subprocess.run(["taskkill", "/F", "/T", "/PID", str(programa.pid)], check=False, capture_output=True)
 print("PROBLEMAS:", problemas)
