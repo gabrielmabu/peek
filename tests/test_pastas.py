@@ -226,6 +226,14 @@ def test_arruma_depois_do_sim_e_desfaz(bancada):
     assert not (casa / "Downloads/Notas").exists()
 
 
+def test_cartao_de_muitas_pastas_cabe_na_tela(bancada):
+    casa, _, f, _ = bancada()
+    plano = [(casa / f"foto {i}.jpg", casa / f"Pasta {i % 9}" / f"foto {i}.jpg") for i in range(90)]
+    linhas = f._resumo_do_plano(plano, {"Downloads": casa})
+    assert len(linhas) == 9 and linhas[-1] == ("E mais", "1 pasta")
+    assert linhas[0] == ("10 para", "Downloads > Pasta 0, pasta nova: foto 0.jpg e mais 9")
+
+
 def test_plano_ruim_nao_abre_cartao(bancada):
     _, _, f, cartoes = bancada(True)
     codigos = procurar(f, onde="downloads")[1]
