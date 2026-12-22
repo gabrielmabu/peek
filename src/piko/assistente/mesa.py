@@ -22,7 +22,7 @@ from ..perfil import PERIGOSOS
 from ..teclado import NO_WINDOWS, Vez, bloqueada, digitar, dona, mouse_em, ponto_livre, tecla
 from ..tela import Caixa, Campo, Tela
 from ..texto import contem, normalizar
-from ..visao import EM_VOLTA, Foto, fotografar, ja_mudava, mudou
+from ..visao import EM_VOLTA, Foto, carregou, fotografar, ja_mudava, mudou
 from . import receitas
 
 GRAVAM = set(PERIGOSOS) | {
@@ -607,13 +607,17 @@ class Mesa:
             self._pedir_para_gravar(j, f"Clicar em “{rotulo}” em {j['title']}?", f"cliquei em {rotulo}")
             self.mao.trazer_para_frente(j["id"])
             foto = self._conferir_vista(janela, (x, y))  # com o cartão aberto, passou tempo
+        velha = self.fotos.get(janela)
+        if carregou(velha, foto):  # e pode não ter terminado: o botão ainda sairia do lugar
+            time.sleep(1)  # um relógio anda nesse tempo, e fica claro o que é ele e o que é a página
+            velha, foto = foto, self._conferir_vista(janela, (x, y))
         if self.devagar:
             time.sleep(0.6)
-        antes = {k["id"] for k in self.mao.janelas()}
+        antes, mouse = {k["id"] for k in self.mao.janelas()}, mouse_em()
         self._clique(j, px, py, "right" if tipo == "direito" else "left", 2 if tipo == "duplo" else 1)
         self.vez.terminei()
         fx, fy = self._fator(foto)
-        saida = self._reolhar(janela, antes, foto, None if de_escrever else (x * fx, y * fy), area)
+        saida = self._reolhar(janela, antes, foto, velha, None if de_escrever else (x * fx, y * fy), area, mouse)
         if de_escrever and saida.get("aviso") in (NADA_MUDOU, SO_O_NAVEGADOR):
             del saida["aviso"]  # o cursor entrar num campo quase não aparece
         return saida
@@ -642,24 +646,27 @@ class Mesa:
             self._conferir_ponto(j, bx, by)
             self.mao.arrastar((ax, ay), (bx, by))
         self.vez.terminei()
-        return self._reolhar(janela, antes, foto)
+        return self._reolhar(janela, antes, foto, self.fotos.get(janela))
 
     def _reolhar(
         self,
         janela: str,
         antes: set[str],
         foto: Foto | None = None,
+        velha: Foto | None = None,
         botao: tuple[float, float] | None = None,
         area: Caixa | None = None,
+        mouse: tuple[float, float] | None = None,
     ) -> dict:
         """Depois de agir por imagem, espera a tela responder e parar de mudar, e já devolve a imagem nova.
 
         `foto`: como a tela estava. Uma imagem tirada cedo demais mostra a tela de antes, e a IA clica no que já não
-        está lá. `botao`: onde foi o clique. Ele se destacar não conta como resposta, nem o que já mudava antes.
-        `area`: a da página, num site. A barra do navegador mudar também não é ela respondendo."""
+        está lá. `velha`: a foto anterior a essa. O que mudou entre as duas mudou sozinho, e não é resposta. `botao`:
+        onde foi o clique. Ele se destacar também não é, nem o de onde o `mouse` saiu voltar ao normal. `area`: a da
+        página, num site. A barra do navegador não conta."""
         ultima, respondeu, novas = foto, False, []
         try:
-            sozinho, parado = (ja_mudava(self._vista(janela), foto, a) if foto else None for a in (None, area))
+            sozinho, parado = (ja_mudava(velha, foto, a, mouse) for a in (None, area))
             for vez in range(ASSENTA):
                 time.sleep(0.3)
                 if novas := self._novas(self.mao.janelas(), antes):

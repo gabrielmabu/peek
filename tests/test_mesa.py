@@ -681,6 +681,24 @@ def test_o_botao_que_so_se_destaca_ainda_nao_e_a_resposta(que_muda):
     assert f.imagem == "tela 1"
 
 
+def test_o_botao_que_o_mouse_larga_tambem_nao_e_a_resposta(que_muda, monkeypatch):
+    """Exportar, e depois Excel: o mouse sai do primeiro, que perde o contorno. O site ainda nem respondeu."""
+    m, f, _ = que_muda(demora=4)
+    monkeypatch.setattr(mesa, "mouse_em", lambda: (700, 450))  # (300, 200) na foto
+    vazia = m.foto_de_agora
+
+    def foto():
+        tirada = vazia()
+        if not feitos(m, "clicar_no_ponto"):
+            ImageDraw.Draw(tirada.imagem).rectangle((270, 185, 330, 215), outline="black", width=2)
+        return tirada
+
+    m.foto_de_agora = foto
+    f.usar("olhar", {"janela": "j1"})
+    f.usar("clicar_em", {"janela": "j1", "x": 65, "y": 55, "descricao": "botão Excel", "tipo": "simples"})
+    assert f.imagem == "tela 1"
+
+
 def test_quando_so_o_botao_se_destaca_ela_fica_sabendo(que_muda):
     """O site demorou mais do que a espera. A imagem ainda é a de antes, e a IA seguia como se fosse a nova."""
     m, f, _ = que_muda(demora=99)
@@ -718,6 +736,71 @@ def test_clique_que_nao_muda_nada_e_avisado(que_muda, ritmo):
     assert "nada mudou" in json.loads(f.usar("clicar_em", ponto)[0])["aviso"]
     # Na caixa da mensagem, que já estava com o cursor, é assim mesmo. O aviso faria a IA conferir à toa.
     assert "aviso" not in json.loads(f.usar("clicar_em", {**ponto, "x": 50, "y": 230})[0])
+
+
+@pytest.mark.parametrize(("demora", "ritmo"), [(0, 0), (4, 0), (4, 1)])
+def test_menu_sobre_a_tabela_que_acabou_de_carregar_conta_como_resposta(que_muda, demora, ritmo):
+    """O relatório apareceu enquanto a IA pensava, e o menu do Exportar abre por cima dele. A tabela também “mudou
+    sozinha”, mas não é um relógio: avisar que nada mudou faria a IA clicar de novo no botão de trás."""
+    m, f, _ = que_muda(demora=demora)
+    vazia, m.carregou = m.foto_de_agora, False
+
+    def foto():
+        tirada = vazia()
+        lapis = ImageDraw.Draw(tirada.imagem)
+        lapis.rectangle((0, 0, 400, 300), fill="white")
+        lapis.rectangle((40, 40, 90, 70), fill="navy")  # o botão não sai do lugar
+        for y in range(90, 260, 12) if m.carregou else ():
+            lapis.rectangle((30, y, 370, y + 5), fill="gray")
+        if m.tela:
+            lapis.rectangle((40, 100, 160, 180), fill="white", outline="navy")
+        if ritmo:  # e o relógio, no alto da página
+            m.quadro += 1
+            lapis.rectangle((300 + 15 * (m.quadro % 3), 20, 310 + 15 * (m.quadro % 3), 40), fill="navy")
+        return tirada
+
+    m.foto_de_agora = foto
+    f.usar("olhar", {"janela": "j1"})
+    m.carregou = True
+    f.nova_volta()
+    ponto = {"janela": "j1", "x": 65, "y": 55, "descricao": "botão Exportar", "tipo": "simples"}
+    saida = json.loads(f.usar("clicar_em", ponto)[0])
+    assert f.imagem == "tela 1" and "aviso" not in saida
+
+
+def test_se_a_pagina_ainda_esta_abrindo_confere_o_botao_de_novo_antes_do_clique(que_muda):
+    """A tabela entra, e só depois o botão desce. Clicar no meio disso acertaria o que tomou o lugar dele."""
+    m, f, _ = que_muda()
+    vazia, fotos = m.foto_de_agora, []
+
+    def foto():
+        tirada = vazia()
+        fotos.append(1)
+        lapis = ImageDraw.Draw(tirada.imagem)
+        if len(fotos) > 1:
+            lapis.rectangle((100, 90, 380, 260), fill="gray")
+        if len(fotos) > 2:
+            lapis.rectangle((40, 40, 90, 70), fill="white")
+        return tirada
+
+    m.foto_de_agora = foto
+    f.usar("olhar", {"janela": "j1"})
+    f.nova_volta()
+    ponto = {"janela": "j1", "x": 65, "y": 55, "descricao": "botão Exportar", "tipo": "simples"}
+    saida, erro = f.usar("clicar_em", ponto)
+    assert erro and "a tela mudou" in saida and not feitos(m, "clicar_no_ponto")
+
+
+def test_no_mesmo_lote_o_que_a_acao_anterior_mudou_nao_e_relogio(que_muda):
+    """O primeiro clique abre um painel e o segundo fecha. A imagem em que a IA escolheu os dois é de antes dele."""
+    m, f, _ = que_muda()
+    m.clicar_no_ponto = lambda *a: (m.feito.append(("clicar_no_ponto", *a)), setattr(m, "tela", 1 - m.tela))
+    f.usar("olhar", {"janela": "j1"})
+    f.nova_volta()
+    for x, y in ((65, 55), (300, 200)):
+        ponto = {"janela": "j1", "x": x, "y": y, "descricao": "abre e fecha", "tipo": "simples"}
+        assert "aviso" not in json.loads(f.usar("clicar_em", ponto)[0])
+    assert f.imagem == "tela 0"
 
 
 def test_janela_que_o_site_abriu_ja_vai_lida(bancada):

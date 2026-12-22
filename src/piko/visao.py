@@ -21,6 +21,7 @@ EM_VOLTA = (48, 24)  # quanto olhar para cada lado do ponto, em pixels da imagem
 DO_BOTAO = (110, 36)  # até onde vai o botão clicado. Ele se destaca na hora, e isso ainda não é a tela respondendo
 TOM = 32  # diferença de tom que conta. Um botão que clareia quando o mouse passa muda menos do que isso
 PONTOS = 60  # pixels diferentes que já são mudança. O cursor de texto piscando tem uns 40
+UM_RELOGIO = 150  # quadros de 8 pixels. Um relógio grande muda uns 60. Uma tabela que acabou de carregar, mais de 200
 
 
 @dataclass(frozen=True)
@@ -101,18 +102,45 @@ def fotografar(mao: Mao, janela: dict | None) -> Foto:
     )
 
 
-def ja_mudava(antes: Foto | None, agora: Foto | None, area=None):
-    """O que mudou sozinho de uma foto para a outra, com uma folga em volta: o relógio do sistema, um vídeo.
-
-    Com `area`, uma Caixa da tela, também o que está fora dela. Devolve uma máscara para o `menos` de `mudou`."""
-    from PIL import Image, ImageChops, ImageFilter
+def _quadros(antes: Foto | None, agora: Foto | None):
+    """Os quadros de 8 pixels que mudaram de uma foto para a outra. None se não dá para comparar."""
+    from PIL import ImageChops
 
     if not antes or not agora or antes.imagem is None or agora.imagem is None or antes.imagem.size != agora.imagem.size:
         return None
     diferenca = ImageChops.difference(antes.imagem.convert("L"), agora.imagem.convert("L"))
-    quadros = diferenca.point(lambda tom: 255 * (tom >= TOM)).reduce(8).point(lambda tom: 255 * (tom > 0))
-    folga = quadros.filter(ImageFilter.MaxFilter(7))  # três quadros de 8 pixels: cabe o algarismo do lado
-    mascara = folga.resize(diferenca.size, Image.Resampling.NEAREST)
+    return diferenca.point(lambda tom: 255 * (tom >= TOM)).reduce(8).point(lambda tom: 255 * (tom > 0))
+
+
+def carregou(antes: Foto | None, agora: Foto | None) -> bool:
+    """Mudou mais do que um relógio mudaria? Então foi a página que terminou de abrir, ou um vídeo."""
+    quadros = _quadros(antes, agora)
+    return quadros is not None and quadros.histogram()[255] > UM_RELOGIO
+
+
+def _em_volta(ponto: tuple[float, float], tamanho: tuple[int, int], folga: tuple[int, int]) -> tuple[int, ...]:
+    (x, y), (largura, altura), (lado, cima) = map(round, ponto), tamanho, folga
+    return max(0, x - lado), max(0, y - cima), min(largura, x + lado), min(altura, y + cima)
+
+
+def ja_mudava(antes: Foto | None, agora: Foto | None, area=None, mouse: tuple[float, float] | None = None):
+    """O que mudou sozinho de uma foto para a outra, com uma folga em volta: o relógio do sistema, o tempo da sessão.
+
+    Se a página carregou, isso não entra: um menu pode abrir por cima do que apareceu. Na tela, `area` é a Caixa da
+    página, e entra também o que está fora dela. `mouse` é onde ele estava: o botão que ele larga perde o destaque.
+    Devolve uma máscara para o `menos` de `mudou`."""
+    from PIL import Image, ImageFilter
+
+    if not agora or agora.imagem is None:
+        return None
+    mascara, quadros = Image.new("L", agora.imagem.size), _quadros(antes, agora)
+    if quadros and not carregou(antes, agora):
+        folga = quadros.filter(ImageFilter.MaxFilter(7))  # três quadros: cabe o algarismo do lado
+        mascara = folga.resize(mascara.size, Image.Resampling.NEAREST)
+    if mouse:
+        ponto = (mouse[0] - agora.x) * agora.escala, (mouse[1] - agora.y) * agora.escala
+        if agora.contem(*ponto):
+            mascara.paste(255, _em_volta(ponto, mascara.size, DO_BOTAO))
     if not area:
         return mascara
     cantos = (area.x - agora.x, area.y - agora.y, area.direita - agora.x, area.base - agora.y)
@@ -140,9 +168,7 @@ def mudou(
     if menos and menos.size == diferenca.size:
         diferenca.paste(0, None, menos)
     if ponto:
-        (largura, altura), (lado, cima) = agora.imagem.size, DO_BOTAO if fora else EM_VOLTA
-        x, y = round(ponto[0]), round(ponto[1])
-        area = (max(0, x - lado), max(0, y - cima), min(largura, x + lado), min(altura, y + cima))
+        area = _em_volta(ponto, agora.imagem.size, DO_BOTAO if fora else EM_VOLTA)
         if fora:
             diferenca.paste(0, area)
         else:

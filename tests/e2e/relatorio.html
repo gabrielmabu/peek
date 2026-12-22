@@ -8,7 +8,7 @@
 </style>
 <h2>Vendas de dezembro</h2>
 <div id="barra"><button id="exportar">Exportar</button></div>
-<table><tr><td>Mercado São João<td>1.200,00<tr><td>Padaria Central<td>350,00</table>
+<table id="vendas"><tr><td>Mercado São João<td>1.200,00<tr><td>Padaria Central<td>350,00</table>
 <p id="aviso" role="status"></p>
 <p id="sessao"></p>
 <script>
@@ -16,6 +16,12 @@
   const pedido = new URLSearchParams(location.search);
   const demora = Number(pedido.get("demora")), resposta = Number(pedido.get("resposta") ?? 700);
   document.title = `Piko Relatório ${demora}`;
+  // O resto das linhas chega enquanto a IA pensa: o roteiro do teste diz quando.
+  fetch("/linhas").then(() => {
+    for (let i = 1; i <= 12; i++) {
+      vendas.insertRow().innerHTML = `<td>Cliente número ${i}<td>${i}50,00<td>Rua das Flores, ${i}7<td>Pago`;
+    }
+  });
   // O tempo da sessão anda sozinho, e não pode passar por resposta do clique.
   let resta = 1199;
   const relogio = () => {
