@@ -92,7 +92,7 @@ class Assistente(QObject):
     """As threads só conversam com a janela por estes sinais."""
 
     parcial = Signal(str)
-    final = Signal(str)
+    final = Signal(str, bool)
     nivel_mic = Signal(float)
     nivel_voz = Signal(float)
     pedaco = Signal(str)
@@ -481,14 +481,14 @@ class Assistente(QObject):
         else:
             self.atencao.ate = antes
 
-    def _final(self, texto: str) -> None:
+    def _final(self, texto: str, chamou: bool = False) -> None:
         if self.balao.perguntando:
             decisao = resposta(texto)
             # Ação perigosa só com clique: a voz pode ser de outra pessoa.
             if decisao is False or (decisao and not self._so_clique):
                 self.decidir("sim" if decisao else "nao")
             return
-        pedido = self.atencao.filtrar(texto)
+        pedido = self.atencao.filtrar(texto, chamou)
         if pedido is None:
             return
         if self.ocupado:

@@ -82,7 +82,7 @@ def usar(nome, dados):
 a.ferramentas.usar = usar
 marcos, inicio = {}, time.perf_counter()
 marca = lambda n: marcos.setdefault(n, round(time.perf_counter() - inicio, 2))  # noqa: E731
-a.final.connect(lambda t: (print("OUVIU:", t, flush=True), marca("ouviu")))
+a.final.connect(lambda t, chamou: (print("OUVIU:", t, flush=True), marca("ouviu")))
 a.passo.connect(lambda t: marca(t))
 
 

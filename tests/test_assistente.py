@@ -117,6 +117,12 @@ def test_so_atende_pelo_nome_e_depois_fica_atento():
     assert a.filtrar("Hey Picky!") == ""
 
 
+def test_nome_percebido_so_na_segunda_escuta():
+    a = Atencao()
+    assert a.filtrar("Abre o Excel", False) is None
+    assert a.filtrar("Abre o Excel", True) == "Abre o Excel"
+
+
 def test_nome_mal_transcrito_ainda_vale():
     for ouvido in (
         "PeakyAbra o Excel",

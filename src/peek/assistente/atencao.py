@@ -7,9 +7,9 @@ import time
 
 from ..texto import normalizar
 
-# "Peek" é curto e inglês: a transcrição escreve de muitos jeitos (Piki, Pique, Pic, Hey Picky, Eipiki).
+# "Peek" é curto e inglês: a transcrição escreve de muitos jeitos (Piki, Pique, Picchi, Hey Picky, Eipiki).
 # O padrão vale só para o começo da fala, com ou sem cumprimento grudado.
-NOME = re.compile(r"(?:oi|ei|ey|hey|hoy|ola|a)?p(?:i|ee|ea)(?:que|qui|ck|k|c)(?:i|y|ei|n)?")
+NOME = re.compile(r"(?:oi|ei|ey|hey|hoy|ola|a)?p(?:i|ee|ea)(?:que|qui|c?ch|ck|k|c)(?:i|y|ei|n)?")
 PARTIDO = re.compile(r"p(?:i|e|ee)? (?:key|que|qui|ki|quei)")  # "P Key, abre o Excel"
 FIQUE = re.compile(r"[Ff]i(?:que|qui|ck)[,.!]")  # só com pausa: “Fique tranquilo” não é com ele
 COLADO = re.compile(r"([A-Z][a-z]+)([A-Z][a-z].*)")  # "PeakyAbra o WhatsApp"
@@ -59,11 +59,11 @@ class Atencao:
     def prolongar(self) -> None:
         self.ate = self.relogio() + self.segundos
 
-    def filtrar(self, texto: str) -> str | None:
+    def filtrar(self, texto: str, chamou: bool = False) -> str | None:
         """O pedido para o Claude, "" se só chamou pelo nome, ou None se não é com ele."""
         if not normalizar(texto):
             return None
-        pedido = tirar_nome(texto)
+        pedido = texto if chamou else tirar_nome(texto)
         if pedido is not None:
             self.prolongar()
             return pedido

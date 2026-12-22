@@ -18,7 +18,7 @@ voz = Voz(0, lambda _: None, lambda: None, None)
 ouviu, parciais = [], []
 eco = Eco()
 print("cancelamento de eco:", eco.ativo)
-ouvido = Ouvido(Transcritor(), parciais.append, ouviu.append, eco=eco)
+ouvido = Ouvido(Transcritor(), parciais.append, lambda *fala: ouviu.append(fala), eco=eco)
 frases = [
     "Píqui, lança cinquenta galões de água pro Mercado Bom Preço, entrega amanhã.",
     "Píqui, abre o Excel e faz um gráfico das vendas por mês.",
@@ -31,12 +31,14 @@ for frase in frases:
     gerou = time.perf_counter() - t
     n = int(len(amostras) * 16000 / taxa)
     fala = np.interp(np.arange(n) * taxa / 16000, np.arange(len(amostras)), amostras).astype(np.float32)
-    audio = np.concatenate([np.zeros(8000, np.float32), fala, np.zeros(16000, np.float32)])
+    # Dois segundos de sala quase quieta antes, como num microfone que já estava ligado.
+    audio = np.concatenate([np.zeros(32000, np.float32), fala * 0.5, np.zeros(16000, np.float32)])
+    audio += np.random.default_rng(1).normal(0, 0.002, len(audio)).astype(np.float32)
     ouviu.clear()
     t = time.perf_counter()
     for i in range(0, len(audio) - 160, 160):
         ouvido.processar(audio[i : i + 160])
-    pedido = Atencao().filtrar(ouviu[0]) if ouviu else None
+    pedido = Atencao().filtrar(*ouviu[0]) if ouviu else None
     print("  cru:", ouviu, parciais[-2:])
     print(f"fala {len(fala) / 16000:.1f}s, gerada em {gerou:.1f}s, ouvida em {time.perf_counter() - t:.1f}s: {pedido}")
     certas += bool(pedido)

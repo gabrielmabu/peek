@@ -12,7 +12,7 @@ import numpy as np
 
 from ..texto import normalizar
 from . import modelos
-from .atencao import PARAR
+from .atencao import PARAR, tirar_nome
 
 TAXA = 16000
 QUADRO = 160  # 10 ms
@@ -75,13 +75,16 @@ class Transcritor:
 
 
 class Ouvido:
-    """Recebe áudio em quadros de 10 ms e chama `parcial` durante a fala e `final` no fim dela."""
+    """Recebe áudio em quadros de 10 ms e chama `parcial` durante a fala e `final` no fim dela.
+
+    `final` recebe o texto e se o nome só foi percebido na segunda escuta.
+    """
 
     def __init__(
         self,
         transcritor,
         parcial: Callable[[str], None],
-        final: Callable[[str], None],
+        final: Callable[[str, bool], None],
         nivel: Callable[[float], None] = lambda _: None,
         falando: Callable[[], bool] = lambda: False,
         interromper: Callable[[], None] = lambda: None,
@@ -185,7 +188,14 @@ class Ouvido:
             self.antes.clear()
             texto = self.transcritor.transcrever(trecho)
             if texto:
-                self.final(texto)
+                self.final(texto, tirar_nome(texto) is None and self._ouviu_o_nome(trecho))
+
+    def _ouviu_o_nome(self, trecho: np.ndarray) -> bool:
+        """Segunda escuta, só do começo: numa frase longa, o nome às vezes some da transcrição."""
+        forte = np.abs(trecho) > max(0.01, float(np.abs(trecho).max()) * 0.08)
+        inicio = max(0, int(np.argmax(forte)) - TAXA // 5)
+        comeco = np.concatenate([trecho[inicio : inicio + int(TAXA * 0.8)], np.zeros(TAXA * 3 // 10, np.float32)])
+        return tirar_nome(self.transcritor.transcrever(comeco)) is not None
 
 
 class Voz:
