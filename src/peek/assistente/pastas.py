@@ -366,12 +366,12 @@ class Pastas:
                 destinos.setdefault(para.parent, []).append(de.name)
             if de.name != para.name:
                 nomes.append(f"{de.name} → {para.name}")
-        linhas = []
+        linhas, exemplos = [], 3 if len(destinos) <= 3 else 1  # com muitas pastas, o cartão precisa caber na tela
         for pasta, lista in list(destinos.items())[:8]:
             onde = self._amigavel(pasta, pastas) + ("" if pasta.exists() else ", pasta nova")
-            linhas.append((f"{len(lista)} para", f"{onde}: {_alguns(lista)}"))
+            linhas.append((f"{len(lista)} para", f"{onde}: {_alguns(lista, exemplos)}"))
         if len(destinos) > 8:
-            linhas.append(("E mais", f"{len(destinos) - 8} pastas"))
+            linhas.append(("E mais", "1 pasta" if len(destinos) == 9 else f"{len(destinos) - 8} pastas"))
         if nomes:
             linhas.append((f"{len(nomes)} com nome novo", _alguns(nomes, 2)))
         return linhas
