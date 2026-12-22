@@ -411,9 +411,10 @@ def test_gemini_escolhe_o_modelo_pela_tarefa(monkeypatch):
     a = AgenteCompativel(
         "https://generativelanguage.googleapis.com/v1beta/openai", "k", f, nada, nada, nada, AUTOMATICO
     )
-    usados, erros = [], {}
+    usados, erros, prazos = [], {}, []
 
-    def pedir(url, chave, corpo):
+    def pedir(url, chave, corpo, prazo):
+        prazos.append(prazo)
         usados.append((corpo["model"], corpo["reasoning_effort"]))
         if corpo["model"] in erros:
             raise erros[corpo["model"]]
@@ -432,3 +433,25 @@ def test_gemini_escolhe_o_modelo_pela_tarefa(monkeypatch):
     usados.clear()
     erros["gemini-3.8-flash"] = Ocupado("cheio", 30)
     assert a.conversar("Abre o cadastro") == "Pronto." and usados[-1][0] == "gemini-helium"
+    usados.clear()
+    prazos.clear()
+    erros.clear()
+    a.sem_acesso.clear()
+    erros["gemini-3.6-flash"] = compativel.Demorou("demorou")  # aconteceu com o Gemini de verdade: 3 minutos parado
+    assert a.conversar("Abre o cadastro") == "Pronto." and usados[-1][0] == "gemini-3.8-flash"
+    assert prazos == [20, 20] and a.sem_acesso == set()
+    erros["gemini-3.6-flash"] = RuntimeError("acabou o crédito dessa chave")
+    usados.clear()
+    with pytest.raises(RuntimeError, match="crédito"):
+        a.conversar("Abre o cadastro")
+    assert len(usados) == 1  # nos outros modelos o crédito é o mesmo
+
+
+def test_linha_vazia_da_grade_e_data_nao_travam_o_salvar():
+    mao, f, pedidos = preparar(True)
+    mao.valores = {"Cliente": "", "Produto 1": "Água", "Produto 4": "", "Data de entrega": ""}
+    f.novo_pedido("Lança pro Ana e salva")
+    f.usar("ler_tela", {"janela": "j1", "procurar": ""})
+    f.usar("preencher", {"janela": "j1", "campos": [{"campo": "c1", "valor": "Ana"}]})
+    saida, erro = f.usar("clicar", {"janela": "j1", "botao": "Salvar"})
+    assert not erro and mao.cliques == ["Salvar"] and ("Em branco", "Data de entrega") in pedidos[0][1], saida

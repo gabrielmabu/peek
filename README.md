@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/imagens/icone.png" width="120" alt=""></p>
 <h1 align="center">Piko</h1>
 <p align="center">Fale o que precisa. Ele usa o computador.<br>Assistente de voz aberto e em português para Windows.</p>
-<p align="center"><a href="https://github.com/gabrielmabu/peek/releases/latest"><b>Baixar para Windows</b></a> · <a href="https://gabrielmabu.github.io/piko/">Página do projeto</a></p>
+<p align="center"><a href="https://github.com/gabrielmabu/piko/releases/latest"><b>Baixar para Windows</b></a> · <a href="https://gabrielmabu.github.io/piko/">Página do projeto</a></p>
 
 ![O Piko ouve um pedido, preenche a tela de vendas, mostra o cartão de autorização e salva](docs/imagens/demo.gif)
 
@@ -34,7 +34,7 @@ Ele também guarda preferências ("lembra que o Mercado Bom é o cliente 1050") 
 
 ## Instalar
 
-1. Baixe o **Piko-instalador.exe** em [Releases](https://github.com/gabrielmabu/peek/releases/latest) e abra.
+1. Baixe o **Piko-instalador.exe** em [Releases](https://github.com/gabrielmabu/piko/releases/latest) e abra.
    O programa ainda não é assinado, então o Windows avisa: **Mais informações > Executar assim mesmo**. Não pede senha
    de administrador.
 2. Escolha a IA e cole a sua chave na janela que abre. Ela fica no cofre do Windows.
@@ -63,6 +63,17 @@ escuta no computador, você tem 12 segundos depois da resposta para continuar se
 | Aplicativo do Claude | incluído no seu plano | o pedido é feito no aplicativo, e o Piko executa |
 | Modelo no próprio computador (Ollama) | grátis | precisa de um computador potente e de um modelo que use ferramentas |
 
+Com o Gemini, o Piko escolhe o modelo pela tarefa:
+
+| Tarefa | Modelo |
+| --- | --- |
+| "Onde eu clico?" e "clica em…" | Gemini Decision 2, que só escolhe entre os botões da tela |
+| Lançar, preencher, clicar, abrir, achar arquivo | Gemini 3.6 Flash, com o mínimo de raciocínio |
+| Relatório, comparação, conta e explicação | Gemini 3.8 Flash |
+| Transcrever a fala | Gemini Transcribe 1 |
+
+Se um deles estiver cheio, demorar ou não existir na sua conta, ele tenta outro.
+
 O Piko não entra com o login do Claude por conta própria: a Anthropic não permite isso em programas de terceiros. Para
 usar o seu plano, feche o aplicativo do Claude por completo, escolha essa opção no Piko e abra o Claude de novo.
 
@@ -85,7 +96,7 @@ usar o seu plano, feche o aplicativo do Claude por completo, escolha essa opçã
 | Fica aqui | Vai para a IA que você escolheu |
 | --- | --- |
 | O som do microfone, que não é gravado. Se você escolher o Gemini para ouvir, o que falar depois do toque vai para o Google | O texto do pedido |
-| O que for dito sem chamar o Piko | O texto das janelas que ele ler para atender, e os títulos das abertas |
+| O que for dito sem chamar o Piko | O texto das janelas que ele ler para atender, e os títulos das abertas. Em "lança", "preenche" e "cadastra", a janela da frente já vai junto do pedido |
 | A chave, no cofre do Windows | Uma imagem da janela, só se você autorizar |
 | O conteúdo das notas em XML: as contas são feitas aqui | Nome, pasta e data dos arquivos que ele procurar. O conteúdo, só se você autorizar |
 | O que os avisos vigiam | |
@@ -130,9 +141,10 @@ piko-terminal planilha pedidos pedidos.xlsx
 A cada mudança, o GitHub roda o Piko num Windows de verdade: formulário e grade de Windows Forms, Bloco de Notas,
 pastas e arquivos, avisos, Chrome e Edge com uma página que imita ERP, conversa e planilha, janela de confirmação, tela
 em 150% e instalador. As respostas da IA e a transcrição do Gemini são simuladas nesses testes.
+Com o Gemini de verdade, a medição é à parte, só quando alguém manda (`tests/e2e/ia_real.py`), e gasta a chave.
 
 Ainda não foi testado com contas reais de WhatsApp, Instagram, Gmail e Outlook, com o Excel de verdade nem com ERPs do
-mercado. Se você testar, [conte como foi](https://github.com/gabrielmabu/peek/issues).
+mercado. Se você testar, [conte como foi](https://github.com/gabrielmabu/piko/issues).
 
 ## Limites de hoje
 

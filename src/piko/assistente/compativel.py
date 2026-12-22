@@ -19,6 +19,7 @@ from .agente import INSTRUCAO, Agente, separar_frases
 from .ferramentas import ESQUEMAS
 
 ESPERA_MAXIMA = 45  # segundos
+MAX_RESPOSTA = 8000  # tokens. Uma resposta que não acaba nunca custa caro
 
 # Com o Gemini, quem escolhe o modelo é o Piko. Medido em tests/e2e/ia_real.py: o primeiro responde na metade do tempo
 # do segundo e acerta igual o que é mexer na tela. Os outros da fila entram quando um não existe na conta ou está cheio.
@@ -67,6 +68,10 @@ class Ocupado(RuntimeError):
     def __init__(self, texto: str, espera: float):
         super().__init__(texto)
         self.espera = espera
+
+
+class Demorou(RuntimeError):
+    """A resposta não veio a tempo. Pedir de novo não muda nada na tela: quem age é o computador, depois dela."""
 
 
 class Pronta:
@@ -177,6 +182,7 @@ def pedir(url: str, chave: str, corpo: dict | None = None, prazo: float = 180, g
         motivos = {
             400: "o modelo recusou o pedido",
             401: "a chave não foi aceita",
+            402: "acabou o crédito dessa chave. Recarregue na página de cobrança dela",
             403: "a chave não tem acesso a esse modelo",
             404: "não achei esse modelo",
             429: "o limite de uso do modelo acabou por agora",
@@ -189,7 +195,11 @@ def pedir(url: str, chave: str, corpo: dict | None = None, prazo: float = 180, g
         if erro.code in (429, 500, 502, 503, 504):
             raise Ocupado(texto, _espera(erro, detalhe)) from None
         raise Recusado(texto, erro.code) from None
-    except (OSError, ValueError):
+    except TimeoutError:
+        raise Demorou("o modelo demorou demais para responder") from None
+    except (OSError, ValueError) as erro:
+        if isinstance(getattr(erro, "reason", None), TimeoutError):  # é assim que ele chega pelo proxy
+            raise Demorou("o modelo demorou demais para responder") from None
         raise RuntimeError("não consegui falar com o modelo. Confira a internet ou se ele está ligado") from None
 
 
@@ -227,21 +237,27 @@ class AgenteCompativel(Agente):
         modelo, raciocinio = self.fila.pop(0)
         if modelo != self.modelo and self.historico:
             self.recomecar()  # o que um modelo pensou vem assinado, e o outro não aceita
-        self.modelo, self.extras = modelo, {"reasoning_effort": raciocinio}
+        self.modelo, self.extras = modelo, {"reasoning_effort": raciocinio, "max_tokens": MAX_RESPOSTA}
 
     def _outro_modelo(self, erro: RuntimeError) -> bool:
         """Este não está disponível. No começo do pedido dá para passar para o próximo da fila sem perder nada."""
         no_meio = not self.historico or self.historico[-1]["role"] != "user" or self.trabalhando
         if isinstance(erro, Recusado) and erro.codigo in (403, 404):
             self.sem_acesso.add(self.modelo)
-        elif not isinstance(erro, Ocupado):
+        elif not isinstance(erro, Ocupado | Demorou):
             return False
         if no_meio or not self.fila:
             return False
         self.modelo, raciocinio = self.fila.pop(0)
-        self.extras = {"reasoning_effort": raciocinio}
+        self.extras = {"reasoning_effort": raciocinio, "max_tokens": MAX_RESPOSTA}
         self.historico = self.historico[-1:]  # o resto da conversa está assinado pelo outro modelo
         return True
+
+    def _prazo(self) -> float:
+        """Um modelo que emperrou não pode prender a pessoa por minutos, se há outro para tentar."""
+        if not self.automatico:
+            return 180
+        return 20 if self.fila and not self.trabalhando else 60
 
     def _pedir(self, corpo: dict) -> dict | None:
         """None quando a pessoa cancelou durante a espera."""
@@ -249,7 +265,10 @@ class AgenteCompativel(Agente):
             try:
                 mensagens = [corpo["messages"][0], *self.historico]
                 return pedir(
-                    self.url, self.chave, {**corpo, "messages": mensagens, "model": self.modelo, **self.extras}
+                    self.url,
+                    self.chave,
+                    {**corpo, "messages": mensagens, "model": self.modelo, **self.extras},
+                    self._prazo(),
                 )
             except Ocupado as erro:
                 if self._outro_modelo(erro):
@@ -261,7 +280,7 @@ class AgenteCompativel(Agente):
                 if self.cancelado.wait(erro.espera):
                     return None
             except RuntimeError as erro:
-                if self._outro_modelo(erro):
+                if self._outro_modelo(erro) or (isinstance(erro, Demorou) and self.automatico and tentativa < 1):
                     continue
                 if not (self.extras and "recusou" in str(erro)):
                     raise

@@ -2,7 +2,7 @@
 
 O Piko usa o mouse, o teclado e os programas da pessoa. Falhas que façam ele agir sem autorização são prioridade.
 
-**Para avisar em particular:** em [Security](https://github.com/gabrielmabu/peek/security), use **Report a
+**Para avisar em particular:** em [Security](https://github.com/gabrielmabu/piko/security), use **Report a
 vulnerability**. Não abra uma issue pública antes de haver correção.
 
 Interessa saber, principalmente:

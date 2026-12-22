@@ -193,8 +193,9 @@ for _e in ESQUEMAS:
 NOMES = {e["name"] for e in ESQUEMAS}
 
 
-# Campo que não costuma ficar vazio num lançamento. CNPJ, observação e desconto ficam de fora: é comum não ter.
-IMPORTANTE = re.compile(r"\b(quantidade|qtde?|quant|valor|preco|produto|item|cliente|fornecedor|vencimento|data)\b")
+# Sem isto, o lançamento sai errado. “Produto 4” fica de fora: é a linha que sobra no fim de uma grade.
+IMPORTANTE = re.compile(r"\b(quantidade|qtde?|quant|valor|preco|produto|item|cliente|fornecedor)\b(?!.*\d)")
+AVISAR = re.compile(r"\b(data|vencimento|prazo)\b(?!.*\d)")  # pode ficar vazio, mas a pessoa vê no cartão
 CERTEZA = {"apontar": 0.8, "clicar": 0.9}  # abaixo disso, quem decide é a IA que lê a tela toda
 LANCAR = re.compile(r"\b(?:lanc|preench|cadastr|registr)(?:a|ar|e|er|o|ue)\b")  # pedidos que começam pela tela
 
@@ -664,11 +665,13 @@ class Ferramentas(Mesa, Pastas):
             if not releu:
                 raise NaoDeu(f"não cliquei em {alvo.rotulo}: não confirmei {nomes}. Leia a tela e corrija antes")
             vazios = [c.rotulo for c in tela.campos if c.rotulo and not c.travado and not c.valor.strip()]
-            vazios = [v for v in vazios if j["id"] in self.preenchidas and IMPORTANTE.search(normalizar(v))]
-            if set(vazios) - faltou and not self.preenchidas[j["id"]]:
+            vazios = vazios if j["id"] in self.preenchidas else []
+            faz_falta = [v for v in vazios if IMPORTANTE.search(normalizar(v))]
+            vazios = [v for v in vazios if v in faz_falta or AVISAR.search(normalizar(v))]
+            if set(faz_falta) - faltou and not self.preenchidas[j["id"]]:
                 self.preenchidas[j["id"]] = True
                 raise NaoDeu(
-                    f"não cliquei em {alvo.rotulo}: ficou vazio {', '.join(vazios)}. Se a pessoa não disse, ou se a "
+                    f"não cliquei em {alvo.rotulo}: ficou vazio {', '.join(faz_falta)}. Se a pessoa não disse, ou se a "
                     "opção que ela pediu não existe, pergunte a ela. Só clique de novo se ela quis deixar assim"
                 )
             # O que aparece no cartão vem da tela agora, não do que a IA contou.

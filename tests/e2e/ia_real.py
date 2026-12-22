@@ -361,6 +361,9 @@ def main():
         print("MODELOS:", *(m["name"].removeprefix("models/") for m in lista["models"]))
     casos = [arquivos, sala] if sys.platform != "win32" else [pedidos, cliques, grade, arquivos, sala]
     for modelo in sys.argv[1:]:
+        global CASA
+        CASA = Path(tempfile.mkdtemp())  # o mesmo modelo duas vezes não pode dividir arquivo
+        os.environ["PIKO_RELATORIOS"] = str(CASA / "relatorios")
         for caso in casos:
             try:
                 medidas += caso(modelo)
