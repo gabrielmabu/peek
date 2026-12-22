@@ -9,14 +9,13 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Callable
-from dataclasses import replace
 from pathlib import Path
 
 from ..cerebro import Item, SemIA, conferir_valor, ligar_colunas
 from ..diario import Diario
 from ..excel_vivo import GRAFICOS, Excel, ExcelIndisponivel
 from ..executor import NaoDeu, abrir, conferir, ler_janela, preencher, pronta
-from ..formatos import ValorInvalido
+from ..formatos import ValorInvalido, iguais
 from ..mao import ErroMao, Mao
 from ..perfil import Perfil, PerfilInvalido, carregar, confiado, confiar, pasta_de_dados
 from ..planilha import Planilha, PlanilhaInvalida, gravar_relatorio, lancar, ler_planilha
@@ -25,7 +24,7 @@ from ..teclado import PessoaNoComando, digitar
 from ..tela import Campo, Tela, TelaMudou
 from ..texto import normalizar
 from . import mesa, receitas
-from .mesa import NAVEGADORES, TECLAS_COM_LICENCA, Mesa, barra_de_endereco
+from .mesa import TECLAS_COM_LICENCA, Mesa
 
 # Só navegação. O resto pede licença para a janela, e o que grava ou envia pede sempre.
 LIVRES = {
@@ -150,8 +149,15 @@ ESQUEMAS = [
         perfil=_texto("nome do perfil"),
     ),
 ]
+# O Claude 5.5 aceita no máximo 20 ferramentas estritas por pedido. As que levam vários dados vêm primeiro.
+ESTRITAS = {
+    "preencher", "clicar", "clicar_em", "arrastar", "rolar", "digitar", "digitar_tabela", "colar_tabela",
+    "organizar_janela", "abrir_whatsapp", "escrever_email", "criar_compromisso", "apontar", "desenhar",
+    "excel_escrever", "excel_grafico", "resumir_planilha", "criar_planilha",
+}  # fmt: skip
 for _e in ESQUEMAS:
-    _e["strict"] = True
+    if _e["name"] in ESTRITAS:
+        _e["strict"] = True
 NOMES = {e["name"] for e in ESQUEMAS}
 
 
@@ -168,7 +174,6 @@ class Ferramentas(Mesa):
         self.escolher_arquivo, self.avisar, self.parou = escolher_arquivo, avisar, parou
         self.apelidos: dict[str, str] = {}  # j1 -> id do sistema
         self.telas: dict[str, Tela] = {}
-        self.enderecos: dict[str, str] = {}
         self.planilhas: dict[str, Planilha] = {}
         self.excel = Excel
         self.iniciar_mesa()
@@ -227,12 +232,6 @@ class Ferramentas(Mesa):
         j = self._janela(id_)
         perfil = self._perfil_da(j["title"])
         tela = ler_janela(self.mao, id_, perfil if perfil.nome else None)
-        if self._programa(j) in NAVEGADORES:
-            barra = next((c for c in tela.campos if barra_de_endereco(c.rotulo)), None)
-            if barra:
-                # Só o site e a página. O resto do endereço pode carregar um código de acesso.
-                self.enderecos[self._apelido(id_)] = barra.valor.split("?")[0].split("#")[0][:120]
-                tela = replace(tela, campos=tuple(c for c in tela.campos if c is not barra))
         self.telas[self._apelido(id_)] = tela
         return tela
 
@@ -259,8 +258,10 @@ class Ferramentas(Mesa):
                 "textos": _caber(textos, MAX_TEXTO),
             },
         }
-        if endereco := self.enderecos.get(self._apelido(tela.janela)):
-            saida["conteudo_da_tela"]["endereco"] = endereco
+        if tela.pagina:
+            # Só o site e a página. O resto do endereço pode carregar um código de acesso.
+            saida["conteudo_da_tela"]["endereco"] = tela.endereco.split("?")[0].split("#")[0][:120]
+            saida["conteudo_da_tela"]["abas"] = [a.rotulo[:60] for a in tela.abas[:20]]
         if tela.foco and not tela.foco_secreto:
             saida["cursor_em"] = tela.foco[1] or tela.foco[0]
         if tela.celulas:
@@ -356,60 +357,69 @@ class Ferramentas(Mesa):
         if itens and itens[0].campo.caixa:
             c = itens[0].campo.caixa
             self.quadro.pulso(c.x + c.largura / 2, c.meio)
-        navegador = self._programa(self._janela(tela.janela)) in NAVEGADORES
-        ricos = [i for i in itens if navegador and i.campo.rico]
-        depois, resultados = preencher(self.mao, tela, [i for i in itens if i not in ricos], perfil)
-        if navegador and (ricos or not all(r.ok for r in resultados)):
-            # Site que ignora a escrita direta: entra no campo e usa o teclado, como gente.
-            certos = {r.rotulo for r in resultados if r.ok}
-            faltam = [i for i in itens if i.campo.rotulo not in certos]
-            erros = self._na_mao(depois, faltam, perfil)
+        if tela.pagina:
+            # Site só percebe a mudança quando alguém digita. Escrever direto mostraria o texto sem valer.
+            erros = self._na_mao(tela, [i for i in itens if not iguais(i.valor, i.campo.valor, i.tipo)])
             depois = self._ler(tela.janela)
             resultados = conferir(tela, depois, itens, erros)
+        else:
+            depois, resultados = preencher(self.mao, tela, itens, perfil)
         self.telas[janela] = depois
         return {
             "campos": [{"nome": r.rotulo, "conferido": r.ok, "ficou": r.lido, "motivo": r.motivo} for r in resultados],
             "salvo": False,
         }
 
-    def _na_mao(self, tela: Tela, itens: list[Item], perfil: Perfil) -> dict[str, str]:
-        """Um campo por vez, pelo foco. Devolve o motivo dos que não deram certo."""
-        j = self._preparar(self._janela(tela.janela))
+    def _na_mao(self, tela: Tela, itens: list[Item]) -> dict[str, str]:
+        """Um campo por vez, pelo foco e pelo teclado. Devolve o motivo dos que não deram certo."""
         erros: dict[str, str] = {}
+        if not itens:
+            return erros
+        j = self._preparar(self._janela(tela.janela))
         for item in itens:
             if self.parou():
                 erros[item.campo.id] = "a pessoa mandou parar"
                 continue
-            try:
-                # A página pode ter se redesenhado: procura o campo de novo antes de cada escrita.
-                agora = self._ler(tela.janela)
-                campo = self._mesmo_campo(agora, item.campo)
-                if not campo:
-                    erros[item.campo.id] = "o campo sumiu da página"
-                    continue
-                if campo.tipo == "lista":
-                    # Com o foco na lista fechada, digitar o nome da opção já escolhe. Sem Enter, que enviaria a página.
-                    self.mao.focar(campo.ref, j["id"])
-                    digitar(item.valor, j["pid"])
-                    time.sleep(0.2)
-                elif campo.tipo in ("marcar", "opcao"):
-                    if campo.valor != item.valor:
-                        self.mao.clicar(campo.ref)
-                elif campo.rico:
-                    self.mao.focar(campo.ref, j["id"])
-                    self.mao.teclas("ctrl+a", j["id"], trazer=False)
-                    digitar(item.valor, j["pid"])
-                else:
-                    self.mao.digitar(campo.ref, item.valor, j["id"])
-            except (ErroMao, NaoDeu) as erro:
-                erros[item.campo.id] = str(erro)
+            campo = item.campo
+            for ultima in (False, True):
+                try:
+                    self._na_mao_um(j, campo, item)
+                    break
+                except ErroMao as erro:
+                    # A página pode ter se redesenhado. Entrar num campo não muda nada, então dá para repetir.
+                    campo = None if ultima else self._mesmo_campo(self._ler(tela.janela), item.campo)
+                    if not campo:
+                        erros[item.campo.id] = str(erro)
+                        break
             self.vez.terminei()
         return erros
 
+    def _na_mao_um(self, j: dict, campo: Campo, item: Item) -> None:
+        if campo.tipo in ("marcar", "opcao"):
+            if campo.valor != item.valor:
+                self.mao.clicar(campo.ref)
+            return
+        if campo.tipo == "lista":
+            try:
+                self.mao.escolher(campo.ref, item.valor)
+                return
+            except ErroMao:
+                # Com o foco na lista fechada, digitar o nome já escolhe. Sem Enter, que enviaria a página.
+                self.mao.focar(campo.ref)
+                digitar(item.valor, j["pid"])
+                time.sleep(0.2)
+                return
+        self.mao.focar(campo.ref)
+        self.mao.teclas("ctrl+a", j["id"], trazer=False)
+        if item.valor:
+            digitar(item.valor, j["pid"])
+        else:
+            self.mao.teclas("delete", j["id"], trazer=False)
+
     @staticmethod
     def _mesmo_campo(tela: Tela, campo: Campo) -> Campo | None:
-        iguais = [c for c in tela.campos if c.tipo == campo.tipo and normalizar(c.rotulo) == normalizar(campo.rotulo)]
-        return iguais[0] if campo.rotulo and len(iguais) == 1 else None
+        achados = [c for c in tela.campos if c.tipo == campo.tipo and normalizar(c.rotulo) == normalizar(campo.rotulo)]
+        return achados[0] if campo.rotulo and len(achados) == 1 else None
 
     def _tela_atual(self, janela: str) -> Tela:
         """Relê antes de agir: o campo c3 de agora tem de ser o mesmo c3 que a IA viu."""
@@ -432,7 +442,7 @@ class Ferramentas(Mesa):
             raise NaoDeu(f"não há um único botão ativo chamado “{botao}”: {motivo}")
         if self._grava(alvo.rotulo):
             # O que aparece no cartão vem da tela agora, não do que a IA contou.
-            if not self.autorizar(f"Clicar em “{alvo.rotulo}” em {tela.titulo}?", self._resumo(j["id"])):
+            if not self.autorizar(f"Clicar em “{alvo.rotulo}” em {tela.titulo}?", self._resumo(j["id"], tela)):
                 raise NaoDeu("a pessoa não autorizou. Não tente de novo sem ela pedir")
             nova = self._ler(j["id"])
             if [(c.rotulo, c.valor) for c in nova.campos] != [(c.rotulo, c.valor) for c in tela.campos]:
@@ -465,7 +475,7 @@ class Ferramentas(Mesa):
         if teclas not in TECLAS_LIVRES:
             if teclas in TECLAS_COM_LICENCA:
                 self._licenca(j)
-            elif not self.autorizar(f"Apertar {teclas} em {tela.titulo}?", self._resumo(j["id"])):
+            elif not self.autorizar(f"Apertar {teclas} em {tela.titulo}?", self._resumo(j["id"], tela)):
                 raise NaoDeu("a pessoa não autorizou essas teclas")
             else:
                 self.vez.terminei()

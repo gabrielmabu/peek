@@ -177,8 +177,7 @@ class Mao:
             self.teclas("delete", janela_id, trazer=False)
         self.teclas("tab", janela_id, trazer=False)
 
-    def focar(self, ref: str, janela_id: str) -> dict:
-        self.trazer_para_frente(janela_id)
+    def focar(self, ref: str) -> dict:
         return self.chamar("--headed", "focus", ref)
 
     def escolher(self, ref: str, opcao: str, com_teclado: bool = False) -> dict:

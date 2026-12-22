@@ -37,7 +37,7 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
 
 
-def autorizar(titulo, detalhes):
+def autorizar(titulo, detalhes, sempre=""):
     cartoes.append((titulo, detalhes))
     print("  CARTÃO:", titulo, detalhes, flush=True)
     return True
@@ -80,6 +80,13 @@ def conferir(o_que, certo):
         problemas.append(o_que)
 
 
+def igual(a, b):
+    # O teclado de mentira do Linux perde a maiúscula acentuada. No Windows a comparação é exata.
+    if sys.platform == "linux":
+        return json.dumps(a, ensure_ascii=False).casefold() == json.dumps(b, ensure_ascii=False).casefold()
+    return a == b
+
+
 def esperar(condicao, segundos=8):
     limite = time.monotonic() + segundos
     while time.monotonic() < limite:
@@ -113,7 +120,14 @@ try:
         if "Cliente" in campos:
             break
         time.sleep(1)
-    print("  campos:", list(campos), "rico:", [c.rotulo for c in f.telas[j].campos if c.rico])
+    print(
+        "  campos:",
+        list(campos),
+        "abas:",
+        tela["conteudo_da_tela"].get("abas"),
+        "botoes:",
+        tela["conteudo_da_tela"]["botoes"],
+    )
     conferir("achou os campos do site", {"Cliente", "Quantidade", "Frete", "Urgente"} <= set(campos))
     conferir("não leu a senha", "segredo123" not in json.dumps(tela))
     valores = {"Cliente": "Mercado São João", "Quantidade": "50", "Frete": "Entrega", "Urgente": "sim"}
@@ -188,6 +202,8 @@ try:
         next((p["celulas"][:3] for p in recebidos if p["tipo"] == "colado"), None)
         == [["Mês", "Galões", ""], ["Outubro", "1.200", ""], ["Novembro", "1.350", ""]],
     )
+    usar("rolar", janela=j, direcao="baixo", quanto="pagina")
+    usar("rolar", janela=j, direcao="cima", quanto="tudo")
     colado = next((p["celulas"][:3] for p in recebidos if p["tipo"] == "colado"), None)
     print("  COLADO:", colado)
 finally:

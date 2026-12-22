@@ -9,7 +9,10 @@ from ..texto import normalizar
 
 # "Peek" é curto e inglês: a transcrição escreve de muitos jeitos (Piki, Pique, Pic, Hey Picky, Eipiki).
 # O padrão vale só para o começo da fala, com ou sem cumprimento grudado.
-NOME = re.compile(r"(?:oi|ei|ey|hey|hoy|ola|a)?p(?:i|ee|ea)(?:que|qui|ck|k|c)(?:i|y|ei)?")
+NOME = re.compile(r"(?:oi|ei|ey|hey|hoy|ola|a)?p(?:i|ee|ea)(?:que|qui|ck|k|c)(?:i|y|ei|n)?")
+PARTIDO = re.compile(r"p(?:i|e|ee)? (?:key|que|qui|ki|quei)")  # "P Key, abre o Excel"
+FIQUE = re.compile(r"[Ff]i(?:que|qui|ck)[,.!]")  # só com pausa: “Fique tranquilo” não é com ele
+COLADO = re.compile(r"([A-Z][a-z]+)([A-Z][a-z].*)")  # "PeakyAbra o WhatsApp"
 CUMPRIMENTOS = {"oi", "hoy", "a", "ola", "ei", "ey", "hey", "o", "e"}
 SIM = {"sim", "pode", "pode sim", "pode salvar", "sim pode", "sim pode salvar", "confirma", "confirmo"}
 NAO = {"nao", "nao pode", "cancela", "cancelar", "espera", "para", "pare", "nao salva"}
@@ -19,10 +22,14 @@ PARAR = {"para", "pare", "chega", "silencio", "para peek", "peek para", "piki pa
 def tirar_nome(texto: str) -> str | None:
     """O pedido sem o nome, ou None se o nome não foi dito no começo."""
     palavras = texto.split()
+    if palavras and (m := COLADO.fullmatch(palavras[0])):
+        palavras[:1] = m.groups()
     for i, palavra in enumerate(palavras[:3]):
         limpa = normalizar(palavra)
-        if NOME.fullmatch(limpa):
+        if NOME.fullmatch(limpa) or FIQUE.fullmatch(palavra):
             return re.sub(r"^[\s,.!?;:]+", "", " ".join(palavras[i + 1 :]))
+        if PARTIDO.fullmatch(normalizar(" ".join(palavras[i : i + 2]))):
+            return re.sub(r"^[\s,.!?;:]+", "", " ".join(palavras[i + 2 :]))
         if limpa not in CUMPRIMENTOS:
             return None
     return None

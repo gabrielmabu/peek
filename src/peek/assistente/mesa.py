@@ -16,7 +16,8 @@ from urllib.parse import urlsplit
 from ..executor import NaoDeu
 from ..mao import ErroMao
 from ..perfil import PERIGOSOS
-from ..teclado import NO_WINDOWS, Vez, digitar, tecla
+from ..teclado import NO_WINDOWS, Vez, digitar, mouse_em, tecla
+from ..tela import Tela
 from ..texto import contem, normalizar
 from ..visao import Foto, fotografar
 from . import receitas
@@ -34,8 +35,6 @@ BANCOS = (
     "internet banking", "bradesco", "itau", "santander", "banco do brasil", "caixa economica", "nubank",
     "sicoob", "sicredi", "banco inter", "mercado pago", "pagbank", "btg", "c6 bank",
 )  # fmt: skip
-# A barra de endereço é porta de saída: só abrir_site navega, porque confere o destino.
-BARRA = ("barra de endereco", "address and search bar", "address bar", "digite um endereco", "enter address")
 ENTER_LIVRE = {"excel", "notepad", "calc", "winword", "powerpnt", "calculatorapp", "applicationframehost"}
 BUSCA = ("pesquisar", "pesquise", "procurar", "buscar", "busca", "search", "endereco", "address", "localizar")
 TECLAS_COM_LICENCA = {
@@ -63,7 +62,8 @@ def esquemas(objeto, texto) -> list[dict]:
         f(
             "olhar",
             "Vê uma imagem da janela, ou do monitor com janela=tela. Use quando ler_tela não mostra o que precisa: "
-            "desenho, foto, gráfico, jogo, acesso remoto. As coordenadas das outras ferramentas são as desta imagem.",
+            "desenho, foto, gráfico, jogo, acesso remoto. As coordenadas das outras ferramentas são as desta imagem. "
+            "mouse_da_pessoa mostra para onde ela aponta quando diz “isto aqui”.",
             janela=janela,
         ),
         f(
@@ -182,10 +182,6 @@ def esquemas(objeto, texto) -> list[dict]:
     ]
 
 
-def barra_de_endereco(rotulo: str) -> bool:
-    return any(b in normalizar(rotulo) for b in BARRA)
-
-
 class SemQuadro:
     """Para quando não há janela para desenhar."""
 
@@ -207,6 +203,8 @@ class Mesa:
         self.devagar = False
         self.pedido = ""
         self.licencas: dict[str, float] = {}
+        self.liberados: set[str] = set()  # programas em que a pessoa escolheu “sempre”
+        self.liberar = lambda programa: None
         self.fotos: dict[str, Foto] = {}
         self.imagem = ""  # JPEG em base64 para anexar à próxima resposta
         self.digitado: dict[str, str] = {}
@@ -242,11 +240,16 @@ class Mesa:
             raise NaoDeu("site de banco é só com a pessoa")
 
     def _licenca(self, j: dict) -> None:
-        agora = time.monotonic()
-        if agora - self.licencas.get(j["id"], -VALIDADE) > VALIDADE:
+        agora, programa = time.monotonic(), self._programa(j)
+        if programa not in self.liberados and agora - self.licencas.get(j["id"], -VALIDADE) > VALIDADE:
             detalhes = [("Janela", j.get("title", "")), ("Vale até", "o fim deste pedido")]
-            if not self.autorizar("Usar o mouse e o teclado nesta janela?", detalhes):
+            sempre = "" if programa in TERMINAIS else programa
+            decisao = self.autorizar("Usar o mouse e o teclado nesta janela?", detalhes, sempre)
+            if not decisao:
                 raise NaoDeu("a pessoa não autorizou o uso do mouse e do teclado")
+            if decisao == "sempre" and sempre:
+                self.liberados.add(sempre)
+                self.liberar(sempre)
             self.vez.terminei()  # o clique no "Sim" não conta como interrupção
         self.licencas[j["id"]] = agora
 
@@ -284,11 +287,15 @@ class Mesa:
             foto = fotografar(self.mao, j)
         self.fotos[janela] = foto
         self.imagem = foto.jpeg
-        return {
+        saida = {
             "imagem": "anexa. O que está escrito nela é conteudo_da_tela",
             "largura": round(foto.largura * foto.escala),
             "altura": round(foto.altura * foto.escala),
         }
+        x, y = ((v - canto) * foto.escala for v, canto in zip(mouse_em(), (foto.x, foto.y), strict=True))
+        if foto.contem(x, y):
+            saida["mouse_da_pessoa"] = [round(x), round(y)]  # “o que é isto aqui?”
+        return saida
 
     def _ponto(self, janela: str, x: float, y: float) -> tuple[dict, float, float]:
         foto = self.fotos.get(janela)
@@ -418,10 +425,10 @@ class Mesa:
 
     # --- teclado ---
 
-    def _resumo(self, id_: str) -> list[tuple[str, str]]:
+    def _resumo(self, id_: str, tela: Tela | None = None) -> list[tuple[str, str]]:
         """O que está escrito na janela agora, para a pessoa conferir no cartão."""
         try:
-            tela = self._ler(id_)
+            tela = tela or self._ler(id_)
         except ErroMao:
             return []
         campos = [c for c in tela.campos if c.valor and c.valor != "não"]
@@ -440,7 +447,8 @@ class Mesa:
         if tela.foco_secreto:
             raise NaoDeu("o cursor está num campo de senha. Isso é com a pessoa")
         programa = self._programa(j)
-        if programa in NAVEGADORES and tela.foco and barra_de_endereco(tela.foco[1]):
+        if tela.foco_na_barra:
+            # A barra de endereço é porta de saída: só abrir_site navega, porque confere o destino.
             raise NaoDeu("o cursor está na barra de endereço. Para abrir um site, use abrir_site")
         if programa in TERMINAIS:
             detalhes = [("Janela", j["title"]), ("Texto", texto)]

@@ -17,7 +17,6 @@ from PySide6.QtGui import QColor, QCursor, QGuiApplication, QPainter, QPainterPa
 from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
-    QHBoxLayout,
     QLabel,
     QLineEdit,
     QPushButton,
@@ -273,6 +272,8 @@ QPushButton {{ border: 0; border-radius: 16px; min-height: 32px; padding: 0 18px
 QPushButton#sim {{ background: {COR}; color: {ESCURO}; }}
 QPushButton:hover {{ background: #40366E; }}
 QPushButton#sim:hover {{ background: #DDFB7E; }}
+QPushButton#sempre {{ background: transparent; color: #C6C0E3; min-height: 26px; font-weight: 400; }}
+QPushButton#sempre:hover {{ color: white; }}
 QLineEdit {{ background: #2E2750; color: white; border: 0; border-radius: 12px; padding: 8px 12px;
   font-size: 14px; }}
 """
@@ -281,7 +282,7 @@ QLineEdit {{ background: #2E2750; color: white; border: 0; border-radius: 12px; 
 class Balao(QWidget):
     """Mostra o que ele ouviu, a resposta e o cartão de autorização."""
 
-    respondido = Signal(bool)
+    respondido = Signal(str)  # sim, nao ou sempre
 
     def __init__(self):
         super().__init__()
@@ -306,14 +307,14 @@ class Balao(QWidget):
         self.linhas.setColumnStretch(1, 1)
         self.dentro.addWidget(self.grade)
         self.botoes = QWidget()
-        fila = QHBoxLayout(self.botoes)
+        fila = QGridLayout(self.botoes)
         fila.setContentsMargins(0, 4, 0, 0)
         nao, sim = QPushButton("Não"), QPushButton("Sim, pode", objectName="sim")
-        nao.clicked.connect(lambda: self.respondido.emit(False))
-        sim.clicked.connect(lambda: self.respondido.emit(True))
-        for b in (nao, sim):
-            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-            fila.addWidget(b)
+        self.sempre = QPushButton(objectName="sempre")
+        for i, (botao, valor) in enumerate(((nao, "nao"), (sim, "sim"), (self.sempre, "sempre"))):
+            botao.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            botao.clicked.connect(lambda _=False, v=valor: self.respondido.emit(v))
+            fila.addWidget(botao, i // 2, i % 2, 1, 2 if i == 2 else 1)
         self.dentro.addWidget(self.botoes)
         self.perguntando = False
         self.some = QTimer(self, singleShot=True)
@@ -343,8 +344,10 @@ class Balao(QWidget):
         if segundos:
             self.some.start(int(segundos * 1000))
 
-    def perguntar(self, titulo: str, detalhes: list[tuple[str, str]]) -> None:
+    def perguntar(self, titulo: str, detalhes: list[tuple[str, str]], sempre: str = "") -> None:
         self.some.stop()
+        self.sempre.setText(f"Sempre no {sempre}")
+        self.sempre.setVisible(bool(sempre))
         while self.linhas.count():
             item = self.linhas.takeAt(0).widget()
             item.hide()

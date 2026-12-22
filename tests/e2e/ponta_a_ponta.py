@@ -80,10 +80,10 @@ def foto(nome):
     app.primaryScreen().grabWindow(0).save(str(FOTOS / f"{nome}.png"))
 
 
-def pergunta(titulo, detalhes):
+def pergunta(titulo, detalhes, sempre):
     marca("cartao")
     print("CARTÃO:", titulo, detalhes, flush=True)
-    QTimer.singleShot(400, lambda: (foto("cartao"), a.balao.respondido.emit(True)))
+    QTimer.singleShot(400, lambda: (foto("cartao"), a.balao.respondido.emit("sim")))
 
 
 a.pergunta.connect(pergunta)

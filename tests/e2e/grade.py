@@ -17,7 +17,9 @@ programa = subprocess.Popen(
     ["powershell", "-STA", "-ExecutionPolicy", "Bypass", "-File", str(AQUI / "grade_windows.ps1"), str(saida)]
 )
 cartoes = []
-f = Ferramentas(Mao(), lambda titulo, detalhes: cartoes.append(titulo) or print("  CARTÃO:", titulo, detalhes) or True)
+f = Ferramentas(
+    Mao(), lambda titulo, detalhes, sempre="": cartoes.append(titulo) or print("  CARTÃO:", titulo, detalhes) or True
+)
 f.pode_ver = lambda: True
 f.novo_pedido("teste")
 

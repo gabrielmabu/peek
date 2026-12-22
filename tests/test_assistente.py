@@ -4,7 +4,7 @@ import pytest
 from arvores import arvore, campo, no, texto
 
 from peek.assistente.agente import separar_frases
-from peek.assistente.atencao import Atencao, resposta
+from peek.assistente.atencao import Atencao, resposta, tirar_nome
 from peek.assistente.ferramentas import ESQUEMAS, Ferramentas
 
 
@@ -115,6 +115,19 @@ def test_so_atende_pelo_nome_e_depois_fica_atento():
     agora[0] += 13
     assert a.filtrar("Vamos almoçar") is None
     assert a.filtrar("Hey Picky!") == ""
+
+
+def test_nome_mal_transcrito_ainda_vale():
+    for ouvido in (
+        "PeakyAbra o Excel",
+        "P Key, abra o Excel",
+        "Piquin abra o Excel",
+        "Oi, Pique. abra o Excel",
+        "Fique, abra o Excel",
+    ):
+        assert (tirar_nome(ouvido) or "").lower() == "abra o excel", ouvido
+    for outro in ("Fique tranquilo", "WhatsApp caiu de novo", "O que você acha", "Pequeno atraso", "P de pato"):
+        assert tirar_nome(outro) is None, outro
 
 
 def test_so_sim_exato_autoriza():

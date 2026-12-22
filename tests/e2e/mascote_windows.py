@@ -70,7 +70,7 @@ def foto(nome):
     app.primaryScreen().grabWindow(0).save(str(FOTOS / f"{nome}.jpg"), "JPG", 70)
 
 
-def cartao(titulo, detalhes):
+def cartao(titulo, detalhes, sempre):
     print(f"CARTÃO {time.perf_counter() - inicio:.1f}s:", titulo, detalhes, flush=True)
     QTimer.singleShot(1500, clicar_no_sim)
 

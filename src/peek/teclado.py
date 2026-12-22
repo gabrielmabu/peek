@@ -77,6 +77,11 @@ if NO_WINDOWS:
         _u.GetLastInputInfo(ctypes.byref(dados))
         return dados.hora, _k.GetTickCount() & 0xFFFFFFFF
 
+    def mouse_em() -> tuple[int, int]:
+        ponto = wintypes.POINT()
+        _u.GetPhysicalCursorPos(ctypes.byref(ponto))
+        return ponto.x, ponto.y
+
     def esc_apertado() -> bool:
         return bool(_u.GetAsyncKeyState(0x1B) & 0x8000)
 
@@ -115,6 +120,10 @@ else:
 
     def _parado_ha() -> tuple[int, int]:
         return 0, 1_000_000
+
+    def mouse_em() -> tuple[int, int]:
+        achado = re.findall(r"-?\d+", _x("getmouselocation"))
+        return (int(achado[0]), int(achado[1])) if len(achado) > 1 else (-1, -1)
 
     def esc_apertado() -> bool:
         return False

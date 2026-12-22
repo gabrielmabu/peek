@@ -30,6 +30,7 @@ class Config:
     devagar: bool = False  # espera um pouco antes de cada clique, para acompanhar
     instrucoes: str = ""
     notas: list = field(default_factory=list)
+    liberados: list = field(default_factory=list)  # programas com “sempre” no mouse e no teclado
 
     @classmethod
     def ler(cls) -> Config:

@@ -1,4 +1,4 @@
-"""Ctrl+Alt+Espaço chama o Peek de qualquer programa. Esc duas vezes manda parar."""
+"""Um atalho chama o Peek de qualquer programa. Esc duas vezes manda parar."""
 
 from __future__ import annotations
 
@@ -9,11 +9,14 @@ from collections.abc import Callable
 
 from ..teclado import esc_apertado
 
+# Ctrl+Alt+Espaço vem por último: o aplicativo do Claude costuma usar.
+CANDIDATOS = (("Ctrl+Alt+P", 0x50), ("Ctrl+Alt+J", 0x4A), ("Ctrl+Alt+Espaço", 0x20))
 
-def escutar_atalho(chamou: Callable[[], None]) -> bool:
-    """Registra o atalho no Windows. Devolve False se não der, por exemplo se outro programa já usa."""
+
+def escutar_atalho(chamou: Callable[[], None]) -> str:
+    """Registra no Windows o primeiro atalho livre e devolve o nome dele, ou "" se nenhum der."""
     if sys.platform != "win32":
-        return False
+        return ""
     import ctypes
     from ctypes import wintypes
 
@@ -21,8 +24,8 @@ def escutar_atalho(chamou: Callable[[], None]) -> bool:
 
     def fio() -> None:
         u = ctypes.windll.user32
-        # MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, barra de espaço
-        ok = bool(u.RegisterHotKey(None, 1, 0x2 | 0x1 | 0x4000, 0x20))
+        # MOD_CONTROL | MOD_ALT | MOD_NOREPEAT
+        ok = next((n for n, tecla in CANDIDATOS if u.RegisterHotKey(None, 1, 0x2 | 0x1 | 0x4000, tecla)), "")
         deu_certo.append(ok)
         pronto.set()
         mensagem = wintypes.MSG()
@@ -32,7 +35,7 @@ def escutar_atalho(chamou: Callable[[], None]) -> bool:
 
     threading.Thread(target=fio, daemon=True, name="atalho").start()
     pronto.wait(2)
-    return bool(deu_certo and deu_certo[0])
+    return deu_certo[0] if deu_certo else ""
 
 
 class DoisEsc:

@@ -14,6 +14,7 @@ from peek.assistente.ferramentas import ESQUEMAS, Ferramentas
 from peek.assistente.rapido import interpretar
 from peek.visao import Foto
 
+BARRA = "Barra de endereço e de pesquisa"
 CAIXA = {"x": 100, "y": 50, "width": 800, "height": 600}
 
 
@@ -39,12 +40,19 @@ class MaoDeMesa:
 
     def arvore(self, janela, prazo_ms=0):
         estados = ["focused", "secure"] if self.secreto else ["focused"]
-        caixas = [no("button", b, 700, 500 + 40 * i, ref_id=f"@s:{b}") for i, b in enumerate(self.botoes)]
-        return arvore(
-            campo("Barra de endereço e de pesquisa", 100, 0, "@s:url", "web.whatsapp.com/x?token=segredo"),
-            campo(self.foco, 100, 500, "@s:m", "Oi, Ana", states=estados),
+        na_barra = self.foco == BARRA
+        pagina = [
+            campo("Digite uma mensagem" if na_barra else self.foco, 100, 500, "@s:m", "Oi, Ana", states=estados),
             texto("Consegue entregar amanhã?", 100, 300),
-            *caixas,
+            *(no("button", b, 700, 500 + 40 * i, ref_id=f"@s:{b}") for i, b in enumerate(self.botoes)),
+        ]
+        if "chrome" not in self.programa:
+            return arvore(*pagina, titulo=self.titulo)
+        return arvore(
+            campo(BARRA, 100, 0, "@s:url", "web.whatsapp.com/x?token=segredo", states=estados if na_barra else []),
+            no("button", "Favoritos", 300, 0, ref_id="@s:fav"),
+            no("tab", "Pedidos - Memory usage - 90 MB", 0, 0, ref_id="@s:aba"),
+            no("document", self.titulo, 100, 60, children=pagina, native_id={"value": "RootWebArea"}),
             titulo=self.titulo,
         )
 
@@ -60,7 +68,7 @@ def bancada(tmp_path, monkeypatch):
     def montar(respostas=(), **mao):
         cartoes, fila = [], list(respostas)
 
-        def autorizar(titulo, detalhes):
+        def autorizar(titulo, detalhes, sempre=""):
             cartoes.append((titulo, dict(detalhes)))
             return fila.pop(0) if fila else False
 
@@ -106,6 +114,18 @@ def test_licenca_vale_ate_o_fim_do_pedido_e_o_enter_tem_cartao_proprio(bancada):
     assert cartoes[-1][0].startswith("Usar o mouse")
 
 
+def test_sempre_vale_para_o_programa_e_nao_para_enviar(bancada):
+    m, f, cartoes = bancada(["sempre"])
+    livres = []
+    f.liberar = livres.append
+    f.usar("digitar", {"janela": "j1", "texto": "oi", "enter": False})
+    f.novo_pedido("outro")
+    assert not f.usar("digitar", {"janela": "j1", "texto": "oi", "enter": False})[1]
+    assert livres == ["chrome"] and len(cartoes) == 1
+    assert f.usar("clicar", {"janela": "j1", "botao": "Enviar"})[1]
+    assert f.usar("digitar", {"janela": "j1", "texto": "", "enter": True})[1] and len(cartoes) == 3
+
+
 def test_enter_em_busca_nao_pergunta(bancada):
     m, f, cartoes = bancada([True], foco="Pesquisar ou começar uma nova conversa")
     f.usar("digitar", {"janela": "j1", "texto": "Ana", "enter": True})
@@ -116,7 +136,7 @@ def test_senha_barra_de_endereco_banco_e_cofre(bancada):
     m, f, _ = bancada([True] * 9)
     m.secreto = True
     assert f.usar("digitar", {"janela": "j1", "texto": "x", "enter": False})[1]
-    m, f, _ = bancada([True] * 9, foco="Barra de endereço e de pesquisa")
+    m, f, _ = bancada([True] * 9, foco=BARRA)
     assert f.usar("digitar", {"janela": "j1", "texto": "mau.com/?d=segredo", "enter": True})[1]
     for extra in ({"titulo": "Itaú - Internet Banking"}, {"programa": "1Password.exe", "titulo": "1Password"}):
         m, f, _ = bancada([True] * 9, **extra)
@@ -131,6 +151,7 @@ def test_leitura_nao_entrega_o_endereco_completo(bancada):
     tela = json.loads(saida)["conteudo_da_tela"]
     assert tela["endereco"] == "web.whatsapp.com/x" and "segredo" not in saida
     assert [c["nome"] for c in tela["campos"]] == ["Digite uma mensagem"]
+    assert tela["botoes"] == ["Enviar", "Anexar"] and tela["abas"] == ["Pedidos"]
     assert "WhatsApp" in json.loads(saida)["dica"]
 
 
@@ -208,16 +229,7 @@ def test_tabela_na_grade_e_colada(bancada):
     linhas = [["Água 20L", "50"], ["Copo", "3"]]
     f.usar("digitar_tabela", {"janela": "j1", "linhas": linhas, "fim_da_linha": "enter"})
     ordem = [x[1] for x in feitos(m, "digitar", "tecla")]
-    assert ordem == [
-        "Água 20L",
-        "tab",
-        "50",
-        "enter",
-        "Copo",
-        "tab",
-        "3",
-        "enter",
-    ]
+    assert ordem == ["Água 20L", "tab", "50", "enter", "Copo", "tab", "3", "enter"]
     f.usar("colar_tabela", {"janela": "j1", "linhas": [["a\tb", "c\nd"], ["1", "2"]]})
     assert feitos(m, "copiar_texto") == [("copiar_texto", "a b\tc d\r\n1\t2")] and len(cartoes) == 1
     assert f.usar("colar_tabela", {"janela": "j1", "linhas": [["a"], ["1", "2"]]})[1]
@@ -226,7 +238,8 @@ def test_tabela_na_grade_e_colada(bancada):
 def test_comandos_sem_ia():
     certos = {
         "Rola pra baixo": "rolar", "desce mais": "rolar", "Abre o WhatsApp.": "abrir", "abre o excel": "abrir",
-        "Aumenta o som": "volume", "Que horas são?": "hora", "O que você sabe fazer?": "tour", "para de ouvir": "dormir",
+        "Aumenta o som": "volume", "Que horas são?": "hora", "O que você sabe fazer?": "tour",
+        "para de ouvir": "dormir",
     }  # fmt: skip
     assert {k: (interpretar(k) or [None])[0] for k in certos} == certos
     for ia in ("abre o Excel e soma a coluna B", "desce o preço da água", "abre o pedido 50", "apaga o cliente Ana"):
@@ -260,6 +273,7 @@ def test_ferramentas_estritas():
     for e in ESQUEMAS:
         confere(e["input_schema"])
         assert hasattr(Ferramentas, f"_{e['name']}")
+    assert 0 < sum(e.get("strict", False) for e in ESQUEMAS) <= 20
 
 
 class ClienteFalso:

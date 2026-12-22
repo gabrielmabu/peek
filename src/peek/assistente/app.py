@@ -75,6 +75,10 @@ PASSOS = {
     "resumir_planilha": "Fazendo as contas…",
     "criar_planilha": "Criando a planilha…",
 }
+NOMES = {
+    "chrome": "Chrome", "msedge": "Edge", "firefox": "Firefox", "excel": "Excel", "winword": "Word",
+    "powerpnt": "PowerPoint", "outlook": "Outlook", "olk": "Outlook", "explorer": "Explorador de arquivos",
+}  # fmt: skip
 ENQUANTO_ISSO = ("Deixa comigo.", "Um instante.", "Já estou vendo.", "Tá, vou fazer.")
 MESES = "janeiro fevereiro março abril maio junho julho agosto setembro outubro novembro dezembro".split()
 
@@ -93,7 +97,7 @@ class Assistente(QObject):
     voz_acabou = Signal()
     voz_pronta = Signal(object)
     andamento = Signal(str)
-    pergunta = Signal(str, list)
+    pergunta = Signal(str, list, str)
     fecha_pergunta = Signal()
     pede_arquivo = Signal()
     faz_na_janela = Signal(str)
@@ -115,7 +119,8 @@ class Assistente(QObject):
         self.ocupado = False
         self.resposta = ""
         self.preparando = False
-        self._sim = False
+        self.atalho = ""
+        self._sim: bool | str = False
         self._decidiu = threading.Event()
         self._so_clique = False
         self._arquivo = ""
@@ -175,7 +180,7 @@ class Assistente(QObject):
             self.bandeja.setToolTip("Peek")
             self.bandeja.activated.connect(lambda _: self.abrir_menu(self.avatar.pos()))
             self.bandeja.show()
-        self.tem_atalho = escutar_atalho(self.chamado.emit)
+        self.atalho = escutar_atalho(self.chamado.emit)
         if not self.config.apresentado and not self.cliente:
             QTimer.singleShot(500, self.boas_vindas)
         elif self.config.microfone_ligado:
@@ -311,6 +316,7 @@ class Assistente(QObject):
             self.mao = self.mao or Mao()
             f = Ferramentas(self.mao, self.autorizar, self.escolher_arquivo, self.andamento.emit, self._parar.is_set)
             f.quadro, f.pode_ver, f.guardar_nota = self.quadro, self._pode_ver, self._guardar_nota
+            f.liberados, f.liberar = set(self.config.liberados), self._liberar
             self.ferramentas = f
         self.ferramentas.devagar = self.config.devagar
         return self.ferramentas
@@ -324,6 +330,16 @@ class Assistente(QObject):
             self.config.ver_tela = True
             self.config.salvar()
         return self.config.ver_tela
+
+    def _liberar(self, programa: str) -> None:
+        self.config.liberados = sorted({*self.config.liberados, programa})
+        self.config.salvar()
+
+    def _proibir(self, programa: str) -> None:
+        self.config.liberados = [p for p in self.config.liberados if p != programa]
+        self.config.salvar()
+        if self.ferramentas:
+            self.ferramentas.liberados.discard(programa)
 
     def _guardar_nota(self, nota: str) -> None:
         self.config.notas = [*[n for n in self.config.notas if n != nota], nota][-60:]
@@ -462,7 +478,7 @@ class Assistente(QObject):
             decisao = resposta(texto)
             # Ação perigosa só com clique: a voz pode ser de outra pessoa.
             if decisao is False or (decisao and not self._so_clique):
-                self.decidir(decisao)
+                self.decidir("sim" if decisao else "nao")
             return
         pedido = self.atencao.filtrar(texto)
         if pedido is None:
@@ -482,7 +498,7 @@ class Assistente(QObject):
         self.pedir(pedido)
 
     def _atalho(self) -> None:
-        """Ctrl+Alt+Espaço."""
+        """O atalho do teclado."""
         if self.ocupado:
             self.interromper()
         elif self.ouvido and self.ouvido.vivo:
@@ -642,27 +658,28 @@ class Assistente(QObject):
 
     # --- autorização: a thread do agente espera a pessoa decidir ---
 
-    def autorizar(self, titulo: str, detalhes: list[tuple[str, str]]) -> bool:
+    def autorizar(self, titulo: str, detalhes: list[tuple[str, str]], sempre: str = "") -> bool | str:
+        """Devolve False, True ou "sempre", quando a pessoa libera o programa de uma vez."""
         if self._parar.is_set():
             return False
         self._decidiu.clear()
         self._sim = False
-        self.pergunta.emit(titulo, list(detalhes))
+        self.pergunta.emit(titulo, list(detalhes), NOMES.get(sempre, sempre))
         while not self._decidiu.wait(0.1):
             if self._parar.is_set():
                 self._sim = False
                 self.fecha_pergunta.emit()
                 break
-        self.registro.info("cartão: %s", "sim" if self._sim else "não")
+        self.registro.info("cartão: %s", self._sim or "não")
         return self._sim
 
-    def _perguntar(self, titulo: str, detalhes: list) -> None:
+    def _perguntar(self, titulo: str, detalhes: list, sempre: str) -> None:
         self._so_clique = bool(set(normalizar(titulo).split()) & (set(PERIGOSOS) | {"terminal", "comprar", "site"}))
         self.avatar.mudar("ouvindo")
-        self.balao.perguntar(titulo, detalhes)
+        self.balao.perguntar(titulo, detalhes, sempre)
 
-    def decidir(self, sim: bool) -> None:
-        self._sim = sim
+    def decidir(self, resposta: str) -> None:
+        self._sim = {"sim": True, "sempre": "sempre"}.get(resposta, False)
         self.balao.fechar_pergunta()
         self.avatar.mudar("pensando")
         self._decidiu.set()
@@ -731,8 +748,7 @@ class Assistente(QObject):
             novo.triggered.connect(lambda _=False: acao())
             destino.addAction(novo)
 
-        atalho = "\tCtrl+Alt+Espaço" if getattr(self, "tem_atalho", False) else ""
-        item(menu, f"Escrever um pedido{atalho}", lambda: self.escrever.abrir(self.avatar))
+        item(menu, f"Escrever um pedido\t{self.atalho}", lambda: self.escrever.abrir(self.avatar))
         item(menu, "Microfone", self.alternar_microfone, bool(self.ouvido and self.ouvido.vivo))
         item(menu, "Demonstração", self.apresentar)
         menu.addSeparator()
@@ -751,6 +767,10 @@ class Assistente(QObject):
         item(a, "Responder em voz alta", lambda: self._trocar("falar"), self.config.falar)
         item(a, "Pode olhar a tela", lambda: self._trocar("ver_tela"), self.config.ver_tela)
         item(a, "Clicar devagar, para eu acompanhar", lambda: self._trocar("devagar"), self.config.devagar)
+        if self.config.liberados:
+            livres = a.addMenu("Programas com “sempre”")
+            for p in self.config.liberados:
+                item(livres, NOMES.get(p, p), lambda x=p: self._proibir(x), True)
         if getattr(sys, "frozen", False) and sys.platform == "win32":
             ligado = abrir_com_o_windows()
             item(a, "Abrir junto com o Windows", lambda: abrir_com_o_windows(not ligado), ligado)
@@ -785,7 +805,7 @@ class Assistente(QObject):
             "endereço": "outro" if self.config.url else "Claude",
             "microfone": bool(self.ouvido and self.ouvido.vivo),
             "eco": bool(self.ouvido and self.ouvido.eco and self.ouvido.eco.ativo),
-            "atalho": getattr(self, "tem_atalho", False),
+            "atalho": self.atalho or "nenhum",
         }
         with contextlib.suppress(ErroMao):
             extra["agent-desktop"] = ".".join(map(str, (self.mao or Mao()).versao()))
