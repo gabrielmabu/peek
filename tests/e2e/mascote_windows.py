@@ -1,5 +1,6 @@
 """O programa inteiro no Windows: pedido escrito, tela preenchida, desenho, cartão clicado com o mouse."""
 
+import atexit
 import json
 import os
 import subprocess
@@ -23,6 +24,7 @@ from peek.teclado import janela_da_frente  # noqa: E402
 FOTOS, SAIDA = Path(os.environ["FOTOS"]), Path(os.environ["SAIDA"])
 formulario = str(AQUI / "formulario_windows.ps1")
 programa = subprocess.Popen(["powershell", "-STA", "-ExecutionPolicy", "Bypass", "-File", formulario, str(SAIDA)])
+atexit.register(programa.kill)  # ele segura a saída: sem isto, um erro aqui prenderia o teste até o fim do prazo
 limite = time.time() + 60
 while not (alvo := next((j for j in Mao().janelas() if j.get("title") == "Pedido de Venda"), None)):
     assert time.time() < limite, "o formulário não abriu"

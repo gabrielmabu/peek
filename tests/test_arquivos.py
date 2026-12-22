@@ -101,6 +101,32 @@ def test_unidade_desligada_fica_de_fora(casa, monkeypatch):
     assert arquivos._que_respondem(pastas, 0.2) == {"Downloads": casa}
 
 
+def test_arquivo_preso_nao_vira_dois(casa, monkeypatch):
+    foto, destino = casa / "Downloads" / "foto praia.jpg", casa / "Downloads" / "nova.jpg"
+
+    def rename(erro):
+        def falhar(*_):
+            raise erro
+
+        return falhar
+
+    monkeypatch.setattr(arquivos.os, "rename", rename(PermissionError(13, "em uso")))
+    with pytest.raises(PermissionError):
+        arquivos._levar(foto, destino)
+    assert foto.exists() and not destino.exists()
+    monkeypatch.setattr(arquivos.os, "rename", rename(OSError(18, "outro disco")))
+    unlink = os.unlink
+    monkeypatch.setattr(
+        arquivos.os, "unlink", lambda p: rename(PermissionError(13, "em uso"))() if p == foto else unlink(p)
+    )
+    with pytest.raises(PermissionError):
+        arquivos._levar(foto, destino)
+    assert foto.exists() and not destino.exists()
+    monkeypatch.setattr(arquivos.os, "unlink", unlink)
+    arquivos._levar(foto, destino)
+    assert destino.exists() and not foto.exists()
+
+
 def test_lista_a_pasta_com_as_pastas_primeiro(casa):
     (casa / "Downloads" / "Notas").mkdir()
     lista = listar(casa / "Downloads")

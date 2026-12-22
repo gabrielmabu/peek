@@ -9,6 +9,7 @@ import sys
 from decimal import Decimal
 from pathlib import Path
 
+from .arquivos import tem_programa
 from .formatos import ValorInvalido, numero
 from .planilha import Planilha, PlanilhaInvalida, _cheia
 from .texto import normalizar
@@ -206,7 +207,7 @@ def _desenhar_grafico(folha, titulo: str, colunas: list[str], linhas: list[list]
 
 
 def abrir_arquivo(caminho: Path) -> bool:
-    if sys.platform != "win32":
+    if sys.platform != "win32" or not tem_programa(caminho.suffix):
         return False
     try:
         os.startfile(caminho)

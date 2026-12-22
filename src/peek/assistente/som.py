@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import queue
 import threading
 import time
@@ -12,7 +13,7 @@ import numpy as np
 
 from ..texto import normalizar
 from . import modelos
-from .atencao import PARAR, tirar_nome
+from .atencao import HA_FALA, PARAR, tirar_nome
 
 TAXA = 16000
 QUADRO = 160  # 10 ms
@@ -54,6 +55,8 @@ class Eco:
 
 
 class Transcritor:
+    local = True
+
     def __init__(self, fios: int = 2):
         import sherpa_onnx
 
@@ -77,7 +80,8 @@ class Transcritor:
 class Ouvido:
     """Recebe áudio em quadros de 10 ms e chama `parcial` durante a fala e `final` no fim dela.
 
-    `final` recebe o texto e se o nome só foi percebido na segunda escuta.
+    `final` recebe o texto e se o nome só foi percebido na segunda escuta. Se o transcritor não é local, cada chamada
+    manda som para fora: não há parciais nem segunda escuta, e quem liga e desliga o microfone é a vez da pessoa.
     """
 
     def __init__(
@@ -90,52 +94,68 @@ class Ouvido:
         interromper: Callable[[], None] = lambda: None,
         eco: Eco | None = None,
         mudo: Callable[[], None] = lambda: None,
+        falhou: Callable[[str], None] = lambda _: None,
     ):
         import sherpa_onnx
 
         ajuste = sherpa_onnx.VadModelConfig()
         ajuste.silero_vad.model = str(modelos.pasta() / modelos.VAD)
         ajuste.silero_vad.threshold = 0.5
-        ajuste.silero_vad.min_silence_duration = 0.6
+        self.local = transcritor.local
+        # Pela internet, cada pausa vira um pedido separado. Espera um pouco mais para a frase chegar inteira.
+        ajuste.silero_vad.min_silence_duration = 0.6 if self.local else 0.9
         ajuste.silero_vad.min_speech_duration = 0.2
         ajuste.silero_vad.max_speech_duration = 25
         ajuste.sample_rate = TAXA
         self.vad = sherpa_onnx.VoiceActivityDetector(ajuste, buffer_size_in_seconds=60)
         self.transcritor, self.parcial, self.final = transcritor, parcial, final
         self.nivel, self.falando, self.interromper = nivel, falando, interromper
-        self.eco, self.mudo = eco, mudo
+        self.eco, self.mudo, self.falhou = eco, mudo, falhou
         self.zeros = 0  # quadros seguidos de silêncio absoluto desde que ligou
         self.atraso_ms = 80
         self.fila: queue.Queue = queue.Queue(maxsize=3000)
         self.antes: deque = deque(maxlen=40)  # 0,4 s antes de a fala ser percebida
         self.fala: list[np.ndarray] = []
         self.ultimo_parcial = 0.0
-        self.fluxo = None
+        self.fluxo = self.fio = None
         self.vivo = False
+        self.transcrevendo = False
+        self.vez = 0  # muda a cada vez que desliga: o que ainda estava sendo transcrito não vale mais
+
+    @property
+    def em_fala(self) -> bool:
+        return bool(self.fala) or self.transcrevendo
 
     def ligar(self) -> None:
         import sounddevice as sd
 
         if self.vivo:
             return
-        self.vivo = True
         self.zeros = 0
         self.fluxo = sd.InputStream(
             samplerate=TAXA, channels=1, dtype="float32", blocksize=QUADRO, callback=self._chegou
         )
+        self.vivo = True
         try:
             self.fluxo.start()
         except Exception:
             self.vivo = False
             raise
         self.atraso_ms = min(500, int(self.fluxo.latency * 1000) + 60)
-        threading.Thread(target=self._trabalhar, daemon=True, name="ouvido").start()
+        if not self.fio:
+            self.fio = threading.Thread(target=self._trabalhar, daemon=True, name="ouvido")
+            self.fio.start()
 
     def desligar(self) -> None:
         self.vivo = False
+        self.vez += 1
         if self.fluxo:
             self.fluxo.close()
             self.fluxo = None
+        with contextlib.suppress(queue.Empty):
+            while True:
+                self.fila.get_nowait()
+        self.fila.put_nowait(None)
         self.nivel(0)
 
     def _chegou(self, dados, *_):
@@ -145,10 +165,12 @@ class Ouvido:
             pass  # computador sobrecarregado: perde áudio, não trava
 
     def _trabalhar(self) -> None:
-        while self.vivo:
-            try:
-                quadro = self.fila.get(timeout=0.3)
-            except queue.Empty:
+        while True:
+            quadro = self.fila.get()
+            if quadro is None:  # desligou: a próxima vez começa do zero
+                self.vad.reset()
+                self.fala = []
+                self.antes.clear()
                 continue
             if self.zeros >= 0:
                 # Microfone de verdade sempre tem algum ruído. Zero puro é o Windows bloqueando.
@@ -167,13 +189,13 @@ class Ouvido:
         if self.vad.is_speech_detected():
             if not self.fala:
                 self.fala = list(self.antes)
-                self.ultimo_parcial = time.monotonic()
+                self.ultimo_parcial = time.monotonic() if self.local else 0.0
             self.fala.append(quadro)
             if time.monotonic() - self.ultimo_parcial > 0.5 and len(self.fala) < 1500:
-                texto = self.transcritor.transcrever(np.concatenate(self.fala))
+                texto = self.transcritor.transcrever(np.concatenate(self.fala)) if self.local else HA_FALA
                 self.ultimo_parcial = time.monotonic()
                 if texto:
-                    if self.falando() and (len(texto.split()) >= 2 or normalizar(texto) in PARAR):
+                    if self.local and self.falando() and (len(texto.split()) >= 2 or normalizar(texto) in PARAR):
                         self.interromper()
                     self.parcial(texto)
         else:
@@ -184,11 +206,24 @@ class Ouvido:
             # O detector corta a primeira consoante. `fala` começa 0,4 s antes e não perde nada.
             if self.fala:
                 trecho = np.concatenate(self.fala)
+            self.transcrevendo = True
             self.fala = []
             self.antes.clear()
+            try:
+                self._terminar(trecho)
+            finally:
+                self.transcrevendo = False
+
+    def _terminar(self, trecho: np.ndarray) -> None:
+        vez = self.vez
+        try:
             texto = self.transcritor.transcrever(trecho)
-            if texto:
-                self.final(texto, tirar_nome(texto) is None and self._ouviu_o_nome(trecho))
+        except RuntimeError as erro:
+            self.falhou(str(erro))
+            return
+        if texto and vez == self.vez:
+            # Fora daqui, só chega som depois que a pessoa chamou. Então é com ele, mesmo sem o nome.
+            self.final(texto, tirar_nome(texto) is None and (not self.local or self._ouviu_o_nome(trecho)))
 
     def _ouviu_o_nome(self, trecho: np.ndarray) -> bool:
         """Segunda escuta, só do começo: numa frase longa, o nome às vezes some da transcrição."""

@@ -227,4 +227,10 @@ class Mao:
         self.chamar("resize-window", "--window-id", janela_id, "--width", str(largura), "--height", str(altura))
 
     def fechar(self, janela_id: str, programa: str) -> dict:
+        if sys.platform == "win32" and programa.lower() == "explorer.exe":
+            # Uma pasta aberta é do mesmo processo da área de trabalho. Fecha só a janela, como o X faria.
+            import ctypes
+
+            ctypes.windll.user32.PostMessageW(int(janela_id.removeprefix("w-")), 0x0010, 0, 0)  # WM_CLOSE
+            return {}
         return self.chamar("close-app", "--app", programa, "--window-id", janela_id)

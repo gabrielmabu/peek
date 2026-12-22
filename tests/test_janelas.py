@@ -29,11 +29,13 @@ def test_texto_comprido_nao_sai_cortado(app, linhas):
     janela.close()
 
 
-def test_boas_vindas_devolve_a_escolha(app):
-    janela = janelas.BoasVindas()
+@pytest.mark.parametrize("qual", [janelas.BoasVindas, janelas.Escuta])
+def test_janela_de_escolha(app, qual):
+    janela = qual()
     janela.show()
     app.processEvents()
-    for botao in janela.findChildren(janelas.QPushButton):
-        assert botao.height() >= botao.sizeHint().height()
-    janela._escolher("gemini")
+    for rotulo in janela.findChildren(QLabel):
+        if rotulo.text():
+            assert rotulo.height() >= rotulo.heightForWidth(rotulo.width()), rotulo.text()
+    janela.botoes[1].click()
     assert janela.escolha == "gemini" and janela.result() == 1

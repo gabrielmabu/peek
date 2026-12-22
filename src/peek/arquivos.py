@@ -7,6 +7,7 @@ anotada, para dar para desfazer.
 from __future__ import annotations
 
 import contextlib
+import errno
 import json
 import os
 import re
@@ -137,6 +138,23 @@ def _unidades() -> dict[str, Path]:
             if tipo in (2, 3, 4):  # removível, disco e rede
                 achadas[f"Unidade {unidade}"] = Path(f"{unidade}\\")
     return achadas | {f"Disco {sistema}": Path(f"{sistema}\\")}
+
+
+def tem_programa(extensao: str) -> bool:
+    """O Windows sabe com que programa abrir? Se não, ele mostraria uma pergunta por cima de tudo."""
+    if sys.platform != "win32":
+        return True
+    import ctypes
+    from ctypes import wintypes
+
+    def consultar(o_que: int) -> str:
+        texto, tamanho = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+        falhou = ctypes.windll.shlwapi.AssocQueryStringW(0, o_que, extensao, None, texto, ctypes.byref(tamanho))
+        return "" if falhou else texto.value
+
+    programa, tipo = consultar(2), consultar(20)  # ASSOCSTR_EXECUTABLE e ASSOCSTR_PROGID
+    # Aplicativo da loja não tem um .exe para mostrar, mas tem o tipo registrado.
+    return bool(tipo) if not programa else not programa.lower().endswith("openwith.exe")
 
 
 def pasta_pelo_nome(nome: str, pastas: dict[str, Path]) -> Path | None:
@@ -303,7 +321,7 @@ def mover(mudancas: list[tuple[Path, Path]], diario: Path) -> tuple[int, list[st
                 destino = _livre(destino, origem)
                 if destino == origem:
                     continue
-                shutil.move(origem, destino)
+                _levar(origem, destino)
                 feitas.append([str(origem), str(destino)])
             except OSError as erro:
                 problemas.append(f"{origem.name}: {_motivo(erro)}")
@@ -314,6 +332,25 @@ def mover(mudancas: list[tuple[Path, Path]], diario: Path) -> tuple[int, list[st
             with open(diario, "a", encoding="utf-8") as f:
                 f.write(json.dumps(linha, ensure_ascii=False) + "\n")
     return len(feitas), problemas
+
+
+def _levar(origem: Path, destino: Path) -> None:
+    """Muda de lugar por inteiro ou não muda.
+
+    O `shutil.move` copia quando o arquivo está aberto em outro programa, não consegue tirar o original e deixa dois.
+    """
+    try:
+        os.rename(origem, destino)
+    except OSError as erro:
+        if erro.errno != errno.EXDEV and getattr(erro, "winerror", 0) != 17:
+            raise
+        try:  # é outro disco: copia, e só então tira do lugar antigo
+            shutil.copy2(origem, destino)
+            os.unlink(origem)
+        except OSError:
+            with contextlib.suppress(OSError):
+                os.unlink(destino)
+            raise
 
 
 def _livre(destino: Path, origem: Path) -> Path:
@@ -351,7 +388,7 @@ def desfazer(diario: Path) -> tuple[int, list[str]]:
                 problemas.append(f"{origem.name}: já há outro com esse nome no lugar antigo")
             else:
                 origem.parent.mkdir(parents=True, exist_ok=True)
-                shutil.move(destino, origem)
+                _levar(destino, origem)
                 voltaram += 1
         except OSError as erro:
             problemas.append(f"{destino.name}: {_motivo(erro)}")

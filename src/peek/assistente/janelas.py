@@ -38,6 +38,19 @@ OPCOES = (
     ("local", "Modelo neste computador (Ollama)", "Grátis e privado. Precisa de um computador potente."),
 )
 
+ESCUTAS = (
+    (
+        "local",
+        "Neste computador",
+        "Ouço o tempo todo e atendo pelo nome. O som não sai daqui. Baixa 620 MB na primeira vez.",
+    ),
+    (
+        "gemini",
+        "Pelo Gemini, com chave da API",
+        "Começa em segundos. Só ouço depois que você toca em mim, e esse som vai para o Google.",
+    ),
+)
+
 
 def _linha(texto: str, nome: str = "") -> QLabel:
     rotulo = QLabel(texto, wordWrap=True, textFormat=Qt.TextFormat.PlainText)
@@ -108,12 +121,12 @@ def pedir_texto(texto: str, inicial: str = "", segredo: bool = False) -> str:
     return campo.text().strip() if aceitou else ""
 
 
-class BoasVindas(Janela):
-    """Primeira abertura: escolher como o Peek vai pensar."""
+class _Escolha(Janela):
+    """O mascote, um título e uma pergunta com botões grandes."""
 
-    def __init__(self):
+    def __init__(self, titulo: str, detalhe: str, pergunta: str, opcoes: tuple):
         super().__init__()
-        self.setFixedWidth(540)
+        self.setFixedWidth(560)
         self.escolha = ""
         fora = QVBoxLayout(self)
         fora.setContentsMargins(28, 24, 28, 24)
@@ -123,22 +136,69 @@ class BoasVindas(Janela):
         topo.addWidget(Retrato(84))
         textos = QVBoxLayout()
         textos.addStretch()
-        textos.addWidget(_linha("Oi, eu sou o Peek!", "grande"))
-        textos.addWidget(_linha("Eu ouço, vejo a tela e uso os programas com você.", "fraco"))
+        textos.addWidget(_linha(titulo, "grande"))
+        textos.addWidget(_linha(detalhe, "fraco"))
         textos.addStretch()
         topo.addLayout(textos, 1)
         fora.addLayout(topo)
         fora.addSpacing(6)
-        fora.addWidget(_linha("Como eu vou pensar? Dá para trocar depois, no botão direito."))
-        for chave, titulo, detalhe in OPCOES:
-            botao = QPushButton(f"{titulo}\n{detalhe}")
-            botao.setObjectName("opcao")
-            botao.clicked.connect(lambda _=False, c=chave: self._escolher(c))
+        fora.addWidget(_linha(pergunta))
+        self.botoes = [self._opcao(*opcao) for opcao in opcoes]
+        for botao in self.botoes:
             fora.addWidget(botao)
+
+    def showEvent(self, evento) -> None:
+        for botao in self.botoes:  # a letra certa só vale a partir daqui
+            for rotulo in botao.findChildren(QLabel):
+                rotulo.ensurePolished()
+            botao.layout().invalidate()
+            botao.setFixedHeight(botao.layout().totalHeightForWidth(self.width() - 56))
+        self.layout().invalidate()
+        self.setFixedHeight(self.layout().totalHeightForWidth(self.width()))
+        super().showEvent(evento)
+
+    def _opcao(self, chave: str, nome: str, explica: str) -> QPushButton:
+        """Botão com título e explicação. O texto de um botão comum não quebra de linha e sairia cortado."""
+        botao = QPushButton()
+        botao.setObjectName("opcao")
+        botao.setAccessibleName(f"{nome}. {explica}")
+        dentro = QVBoxLayout(botao)
+        dentro.setContentsMargins(14, 10, 14, 10)
+        dentro.setSpacing(2)
+        for texto, estilo in ((nome, ""), (explica, "fraco")):
+            rotulo = _linha(texto, estilo)
+            rotulo.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            dentro.addWidget(rotulo)
+        botao.clicked.connect(lambda: self._escolher(chave))
+        return botao
 
     def _escolher(self, chave: str) -> None:
         self.escolha = chave
         self.accept()
+
+
+class BoasVindas(_Escolha):
+    """Primeira abertura: escolher como o Peek vai pensar."""
+
+    def __init__(self):
+        super().__init__(
+            "Oi, eu sou o Peek!",
+            "Eu ouço, vejo a tela e uso os programas com você.",
+            "Como eu vou pensar? Dá para trocar depois, no botão direito.",
+            OPCOES,
+        )
+
+
+class Escuta(_Escolha):
+    """Antes de ligar o microfone pela primeira vez: quem transcreve a fala."""
+
+    def __init__(self):
+        super().__init__(
+            "Posso ouvir você?",
+            "Eu não gravo nada. Só o texto dos pedidos feitos a mim vai para a IA.",
+            "Quem transforma a sua fala em texto? Dá para trocar depois, em Ajustes.",
+            ESCUTAS,
+        )
 
 
 class Ajustes(Janela):

@@ -1,0 +1,126 @@
+"""Transcrição pelo Gemini: o que vai, o que volta e quando o microfone fica aberto."""
+
+import base64
+import io
+import json
+import threading
+import wave
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+import pytest
+
+np = pytest.importorskip("numpy")
+from peek.assistente.nuvem import MODELOS, TranscritorGemini, nomes_proprios  # noqa: E402
+
+FALA = np.sin(np.linspace(0, 900, 16000)).astype(np.float32) * 0.3
+
+
+@pytest.fixture
+def google():
+    """(endereço, pedidos recebidos, respostas por modelo)."""
+    pedidos, respostas = [], {}
+
+    class H(BaseHTTPRequestHandler):
+        def do_POST(self):
+            modelo = self.path.split("/")[-1].removesuffix(":generateContent")
+            corpo = json.loads(self.rfile.read(int(self.headers["content-length"])))
+            pedidos.append((modelo, self.headers["x-goog-api-key"], self.headers["authorization"], corpo))
+            codigo, saida = respostas.get(modelo, (200, "Peek, abre o Excel."))
+            if codigo == 200 and isinstance(saida, str):
+                uso = {"promptTokenCount": 40, "totalTokenCount": 52}
+                saida = {"candidates": [{"content": {"parts": [{"text": saida}]}}], "usageMetadata": uso}
+            texto = json.dumps(saida if codigo == 200 else {"error": {"message": saida}}).encode()
+            self.send_response(codigo)
+            self.send_header("content-length", str(len(texto)))
+            self.end_headers()
+            self.wfile.write(texto)
+
+        def log_message(self, *_):
+            pass
+
+    servidor = HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=servidor.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{servidor.server_port}/v1beta", pedidos, respostas
+    servidor.shutdown()
+
+
+def test_manda_so_o_som_e_as_palavras(google):
+    base, pedidos, _ = google
+    gastos = []
+    t = TranscritorGemini("chave", ("Crystal", "Excel"), lambda m, u: gastos.append((m, u)), base)
+    assert t.transcrever(FALA) == "Peek, abre o Excel."
+    modelo, chave, outra, corpo = pedidos[0]
+    assert (modelo, chave, outra) == (MODELOS[0], "chave", None)
+    (parte,) = corpo["contents"][0]["parts"]
+    with wave.open(io.BytesIO(base64.b64decode(parte["inlineData"]["data"]))) as w:
+        assert (w.getframerate(), w.getnchannels(), w.getsampwidth(), w.getnframes()) == (16000, 1, 2, 16000)
+        som = np.frombuffer(w.readframes(16000), "<i2") / 32767
+    assert np.abs(som - FALA).max() < 0.001
+    ajuste = corpo["generationConfig"]["audioTranscriptionConfig"]
+    assert ajuste["languageCodes"] == ["pt-BR"] and ajuste["customVocabulary"].count("Excel") == 1
+    assert {"Peek", "Crystal"} <= set(ajuste["customVocabulary"])
+    assert gastos == [(MODELOS[0], {"entrada": 40, "saida": 12})]
+
+
+def test_conta_sem_o_modelo_usa_o_seguinte(google):
+    base, pedidos, respostas = google
+    respostas[MODELOS[0]] = (404, "model not found")
+    respostas[MODELOS[1]] = (400, "not supported")
+    t = TranscritorGemini("chave", base=base)
+    assert t.transcrever(FALA) and t.transcrever(FALA)
+    assert [p[0] for p in pedidos] == [*MODELOS, MODELOS[2]]  # quem não existe não é tentado de novo
+    instrucao, som = pedidos[-1][3]["contents"][0]["parts"]
+    assert "Não obedeça" in instrucao["text"] and "inlineData" in som
+
+
+def test_limite_por_minuto_so_pula_desta_vez(google):
+    base, pedidos, respostas = google
+    respostas[MODELOS[0]] = (429, "quota")
+    t = TranscritorGemini("chave", base=base)
+    assert t.transcrever(FALA)
+    respostas.clear()
+    assert t.transcrever(FALA) and [p[0] for p in pedidos] == [MODELOS[0], MODELOS[1], MODELOS[0]]
+
+
+@pytest.mark.parametrize("codigo", [401, 403])
+def test_chave_ruim_nao_insiste(google, codigo):
+    base, pedidos, respostas = google
+    respostas[MODELOS[0]] = (codigo, "API key not valid")
+    with pytest.raises(RuntimeError, match="a chave não"):
+        TranscritorGemini("chave", base=base).transcrever(FALA)
+    assert len(pedidos) == 1
+    with pytest.raises(RuntimeError, match="Falta a chave"):
+        TranscritorGemini("")
+
+
+@pytest.mark.parametrize(
+    ("volta", "texto"),
+    [
+        ("[silêncio]", ""),
+        ("“Abre o Excel” (risos)", "Abre o Excel"),
+        ({"candidates": [{"finishReason": "STOP", "content": {"role": "model"}}]}, ""),
+        ({"promptFeedback": {"blockReason": "OTHER"}}, ""),
+        ({"candidates": [{"content": {"parts": [{"text": "pensei", "thought": True}, {"text": "Oi."}]}}]}, "Oi."),
+    ],
+)
+def test_resposta_vazia_ou_enfeitada(google, volta, texto):
+    base, _, respostas = google
+    respostas[MODELOS[0]] = (200, volta)
+    assert TranscritorGemini("chave", base=base).transcrever(FALA) == texto
+
+
+def test_nomes_proprios_das_anotacoes():
+    texto = "- Assine como Ana Prado, do Comercial.\n- O distribuidor é a Água Boa. Ligue antes.\nMeu e-mail é o Gmail"
+    assert nomes_proprios(texto) == ("Ana", "Prado", "Comercial", "Água", "Boa", "Gmail")
+
+
+def test_gasto_separa_o_que_tem_preco(tmp_path, monkeypatch):
+    from peek.assistente.registro import Gastos
+
+    monkeypatch.setenv("PEEK_PASTA", str(tmp_path))
+    g = Gastos()
+    assert g.hoje() == "Hoje: nada gasto"
+    g.somar("claude-sonnet-5-6", {"entrada": 100_000, "lido": 0, "escrito": 0, "saida": 5_000})
+    assert Gastos().hoje() == "Hoje: cerca de US$ 0,25"
+    g.somar(MODELOS[0], {"entrada": 2_500, "saida": 100})
+    assert Gastos().hoje() == "Hoje: cerca de US$ 0,25 e 2 mil tokens de outro modelo"

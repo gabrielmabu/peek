@@ -7,6 +7,7 @@ ferramenta para se autorizar, e nada escrito numa tela muda essas regras.
 from __future__ import annotations
 
 import contextlib
+import datetime as dt
 import json
 import logging
 import os
@@ -14,7 +15,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from .. import atalhos
+from .. import atalhos, avisos
 from ..arquivos import ArquivoRecusado
 from ..cerebro import Item, SemIA, conferir_valor, ligar_colunas
 from ..diario import Diario
@@ -109,6 +110,23 @@ ESQUEMAS = [
     *mesa.esquemas(_objeto, _texto),
     *pastas.esquemas(_objeto, _texto),
     _ferramenta(
+        "me_avisar",
+        "Combina um aviso para a pessoa: numa hora, quando um texto aparecer ou sumir numa janela, ou quando chegar um "
+        "arquivo novo, como um download. O computador vigia sozinho, sem você. Preencha só um dos três: hora, janela "
+        "com texto, ou pasta.",
+        recado=_texto("o que dizer na hora, curto"),
+        hora=_texto("AAAA-MM-DDTHH:MM, ou vazio"),
+        janela=_texto("id da janela para vigiar, ou vazio"),
+        texto=_texto("o que deve aparecer ou sumir nessa janela, ou vazio"),
+        sumir={"type": "boolean", "description": "true avisa quando o texto sumir"},
+        pasta=_texto("downloads, outra pasta ou o código de uma, ou vazio"),
+    ),
+    _ferramenta(
+        "avisos_combinados",
+        "Lista os avisos que ainda vão tocar, e cancela se pedir.",
+        cancelar=_texto("código do aviso, todos, ou vazio para só listar"),
+    ),
+    _ferramenta(
         "excel_ler",
         "Lê células da planilha aberta no Excel.",
         intervalo=_texto(_FAIXA),
@@ -187,6 +205,7 @@ class Ferramentas(Mesa, Pastas):
         self.telas: dict[str, Tela] = {}
         self.planilhas: dict[str, Planilha] = {}
         self.excel = Excel
+        self.avisos = avisos.Avisos(avisar, self._escrito_em)
         self.iniciar_mesa()
         self.iniciar_pastas()
 
@@ -291,6 +310,50 @@ class Ferramentas(Mesa, Pastas):
         if not tela.completa:
             saida["aviso"] = "a tela é grande e pode faltar algo. Use procurar para filtrar"
         return saida
+
+    # --- avisos ---
+
+    def _me_avisar(
+        self, recado: str, hora: str = "", janela: str = "", texto: str = "", sumir: bool = False, pasta: str = ""
+    ) -> dict:
+        if sum(map(bool, (hora.strip(), janela.strip(), pasta.strip()))) != 1:
+            raise NaoDeu("diga só um: a hora, a janela com o texto, ou a pasta")
+        novo = avisos.Aviso(recado.strip()[:300] or "Você pediu para eu avisar.")
+        if hora.strip():
+            try:
+                novo.hora = dt.datetime.fromisoformat(hora.strip()).timestamp()
+            except ValueError:
+                raise NaoDeu("a hora vai como 2026-12-22T15:30") from None
+            if not 0 < novo.hora - time.time() < 370 * 86400:
+                raise NaoDeu(f"essa hora já passou ou está longe demais. Agora são {dt.datetime.now():%d/%m/%Y %H:%M}")
+        elif janela.strip():
+            if not normalizar(texto):
+                raise NaoDeu("falta o texto que deve aparecer ou sumir")
+            j = self._janela(self._real(janela))
+            novo.janela, novo.titulo, novo.texto, novo.sumir = j["id"], j["title"][:60], texto.strip(), sumir
+            ja_tem = avisos.tem(texto, self._escrito_em(j["id"]) or [])
+            if ja_tem != sumir:
+                raise NaoDeu("esse texto já está na tela" if ja_tem else "esse texto não está na tela agora")
+        else:
+            novo.pasta = str(self._pasta_pedida(pasta, self.pastas_da_pessoa()))
+        return {"combinado": self.avisos.somar(novo).descrever(), "codigo": novo.codigo}
+
+    def _avisos_combinados(self, cancelar: str = "") -> dict:
+        cancelados = 0
+        if cancelar.strip():
+            cancelados = self.avisos.tirar("" if normalizar(cancelar) in ("todos", "tudo") else cancelar.strip())
+        return {"cancelados": cancelados, "avisos": {a.codigo: a.descrever() for a in self.avisos.lista}}
+
+    def _escrito_em(self, id_: str) -> list[str] | None:
+        """Tudo o que está escrito numa janela, para o aviso conferir. Não muda nada na tela nem no pedido em curso."""
+        j = next((j for j in self.mao.janelas() if j["id"] == id_), None)
+        if not j:
+            raise avisos.JanelaFechada
+        if j.get("minimized"):
+            return None
+        self._impedir(j)
+        tela = ler_janela(self.mao, id_, None)
+        return [tela.titulo, *tela.textos, *(b.rotulo for b in tela.botoes), *(c.valor for c in tela.campos)]
 
     # --- janelas e formulários ---
 

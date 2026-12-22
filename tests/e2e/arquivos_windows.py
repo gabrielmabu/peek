@@ -15,7 +15,7 @@ from peek import arquivos  # noqa: E402
 from peek.assistente.ferramentas import Ferramentas  # noqa: E402
 from peek.mao import Mao  # noqa: E402
 
-cartoes, problemas = [], []
+cartoes, problemas, tocou = [], [], []
 
 
 def autorizar(titulo, detalhes, sempre=""):
@@ -26,6 +26,7 @@ def autorizar(titulo, detalhes, sempre=""):
 
 f = Ferramentas(Mao(), autorizar)
 f.novo_pedido("teste")
+f.avisos.tocar = lambda recado: (tocou.append(recado), print("  AVISO:", recado, flush=True))
 
 
 def usar(nome, /, **dados):
@@ -39,6 +40,13 @@ def conferir(o_que, certo):
     print(("  certo: " if certo else "  ERRADO: ") + o_que, flush=True)
     if not certo:
         problemas.append(o_que)
+
+
+def esperar(condicao, segundos=30):
+    limite = time.monotonic() + segundos
+    while time.monotonic() < limite and not condicao():
+        time.sleep(0.5)
+    return bool(condicao())
 
 
 def procurar(palavras="", onde="", tipo="qualquer"):
@@ -74,12 +82,22 @@ if j := r.get("janela"):
     time.sleep(1)
     tela = json.dumps(usar("ler_tela", janela=j, procurar=""), ensure_ascii=False)
     conferir("o conteúdo está na tela", "prazo de um ano" in tela)
+    vazio = {"hora": "", "janela": "", "texto": "", "sumir": False, "pasta": ""}
+    r = usar("me_avisar", **{**vazio, "recado": "a nota saiu", "janela": j, "texto": "autorizada"})
+    conferir("combinou o aviso", "autorizada" in r.get("combinado", ""))
+    usar("digitar", janela=j, texto=" Nota autorizada.", enter=False)
+    conferir("avisou quando o texto apareceu", esperar(lambda: "a nota saiu" in tocou))
+    usar("me_avisar", **{**vazio, "recado": "baixou", "pasta": "downloads"})
+    (baixados / "boleto.pdf").write_bytes(b"x" * 5000)
+    conferir("avisou do arquivo novo", esperar(lambda: "baixou (boleto.pdf)" in tocou))
 subprocess.run(["taskkill", "/F", "/IM", "Notepad.exe"], check=False, capture_output=True)
 
 r = usar("abrir_arquivo", arquivo=codigos["Contrato Crystal 2026.pdf"], como="mostrar_na_pasta")
 conferir("mostrou na pasta", "Contratos" in r.get("titulo", ""))
 if j := r.get("janela"):
     usar("organizar_janela", janela=j, acao="fechar")
+    time.sleep(1)
+    conferir("fechou só a pasta", not any("Contratos" in k.get("title", "") for k in f.mao.janelas()))
 r = usar("ler_arquivo", arquivo=codigos["Contrato Crystal 2026.pdf"], parte=1)
 conferir(
     "leu o PDF", "água mineral" in json.dumps(r, ensure_ascii=False) and cartoes[-1][0] == "Posso ler este arquivo?"
@@ -90,6 +108,8 @@ _, codigos = procurar(onde=pasta["Peek teste"])
 conferir("listou a pasta", len(codigos) == 4)
 r = usar("abrir_arquivo", arquivo=codigos["limpar.bat"], como="abrir")
 conferir("não executou o .bat", "erro" in r and not (Path.home() / "peek-executou.txt").exists())
+print("  programas:", {e: arquivos.tem_programa(e) for e in (".txt", ".jpg", ".html", ".xlsx", ".pdf", ".zzz")})
+conferir("sabe o que tem programa para abrir", arquivos.tem_programa(".txt") and not arquivos.tem_programa(".zzz"))
 r = usar("planilha_de_notas", arquivo=pasta["Peek teste"], por_item=True)
 conferir("juntou as notas", r.get("notas") == 2 and r.get("valor_total") == "1370,00")
 
@@ -99,6 +119,7 @@ teste = baixados / "Peek teste"
 aberto = open(teste / "nota 2.xml", "rb")  # noqa: SIM115 -- aberto em outro programa: o Windows não deixa mover
 r = usar("organizar_arquivos", mudancas=plano, desfazer=False)
 conferir("moveu o que dava e contou o resto", r.get("mudaram") == 2 and "nota 2.xml" in str(r.get("problemas")))
+conferir("não deixou cópia do que não deu", not (teste / "Notas/2026/NF 2.xml").exists())
 aberto.close()
 conferir("foi para o lugar certo", (teste / "Notas/2026/NF 1.xml").exists())
 conferir("a foto foi para Imagens", (pastas["Imagens"] / "foto da praia.jpg").exists())

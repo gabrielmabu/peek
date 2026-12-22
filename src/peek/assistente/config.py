@@ -20,6 +20,7 @@ class Config:
     esforco: str = "low"
     url: str = ""  # servidor compatível com a API da OpenAI (Ollama, Gemini). Vazio: Claude
     microfone_ligado: bool = False  # só liga depois que a pessoa autoriza
+    escuta: str = ""  # quem transcreve a fala: local, gemini ou vazio, quando a pessoa ainda não escolheu
     chamar_pelo_nome: bool = True
     falar: bool = True
     voz: int = 0

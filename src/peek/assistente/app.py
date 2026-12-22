@@ -22,19 +22,20 @@ from PySide6.QtWidgets import (
     QSystemTrayIcon,
 )
 
+from ..avisos import Avisos
 from ..mao import ErroMao, Mao
 from ..perfil import PERIGOSOS, pasta_de_dados
-from ..teclado import volume
+from ..teclado import som
 from ..texto import normalizar
 from . import modelos, registro
 from .agente import Agente
 from .atalho import DoisEsc, escutar_atalho
-from .atencao import PARAR, Atencao, resposta
+from .atencao import HA_FALA, PARAR, Atencao, resposta
 from .avatar import Avatar, Balao, Escrever, atravessar, desenhar
 from .compativel import AgenteCompativel, pedir
 from .config import Config, abrir_com_o_windows, guardar_chave, ler_chave, ligar_ao_claude
 from .ferramentas import Ferramentas
-from .janelas import Ajustes, BoasVindas, aviso, pedir_texto, sim_ou_nao
+from .janelas import ESCUTAS, Ajustes, BoasVindas, Escuta, aviso, pedir_texto, sim_ou_nao
 from .quadro import Quadro
 from .rapido import interpretar
 
@@ -45,6 +46,12 @@ MODELOS = {
 }
 GEMINI = ("gemini-3.8-flash", "https://generativelanguage.googleapis.com/v1beta/openai")
 OLLAMA = "http://localhost:11434/v1"
+CHAVE_DO_GEMINI = (
+    "Cole sua chave da API do Gemini (aistudio.google.com).\n"
+    "Se ela começa com AIza, crie outra lá: o Google está encerrando esse tipo.\n\n"
+    "No plano gratuito, o Google pode usar e ler o que for enviado.\n"
+    "Com dados da empresa, use uma chave com cobrança ativada."
+)
 
 PASSOS = {
     "listar_janelas": "Vendo o que está aberto…",
@@ -80,6 +87,8 @@ PASSOS = {
     "anexar_arquivo": "Anexando…",
     "organizar_arquivos": "Montando o plano…",
     "planilha_de_notas": "Lendo as notas…",
+    "me_avisar": "Combinando o aviso…",
+    "avisos_combinados": "Vendo os avisos…",
 }
 SEM_SOM = (
     "Não chega som do microfone. No Windows, confira em Configurações > Privacidade e segurança > Microfone "
@@ -89,6 +98,7 @@ NOMES = {
     "chrome": "Chrome", "msedge": "Edge", "firefox": "Firefox", "excel": "Excel", "winword": "Word",
     "powerpnt": "PowerPoint", "outlook": "Outlook", "olk": "Outlook", "explorer": "Explorador de arquivos",
 }  # fmt: skip
+CONTINUACAO = 4  # segundos em que o Gemini ainda ouve depois de um pedido, para quem fez uma pausa no meio
 ENQUANTO_ISSO = ("Deixa comigo.", "Um instante.", "Já estou vendo.", "Tá, vou fazer.")
 MESES = "janeiro fevereiro março abril maio junho julho agosto setembro outubro novembro dezembro".split()
 
@@ -114,6 +124,7 @@ class Assistente(QObject):
     chamado = Signal()
     chave_testada = Signal(str)
     encerrar = Signal()
+    aviso = Signal(str)
 
     def __init__(self, cliente=None, mao=None, conector: bool = False):
         super().__init__()
@@ -123,8 +134,10 @@ class Assistente(QObject):
         self.cliente, self.mao, self.conector = cliente, mao, conector
         self.ferramentas: Ferramentas | None = None
         self.agente: Agente | None = None
-        self.ouvido = self.voz = None
-        self.atencao = Atencao(self.config.chamar_pelo_nome)
+        self.ouvido = self.voz = self.eco = None
+        self.conversa = False  # transcrição pelo Gemini: a pessoa chamou e a conversa ainda não acabou
+        self.atencao = Atencao()
+        self._ajustar_atencao()
         self.fila: queue.Queue = queue.Queue()
         self.ocupado = False
         self.resposta = ""
@@ -167,10 +180,13 @@ class Assistente(QObject):
         self.chamado.connect(self._atalho)
         self.chave_testada.connect(self._chave_testada)
         self.encerrar.connect(self.sair)
+        self.aviso.connect(self._tocar_aviso)
 
         self.dois_esc = DoisEsc()
         self.vigia = QTimer(self)
         self.vigia.timeout.connect(self._vigiar)
+        self.porteiro = QTimer(self)
+        self.porteiro.timeout.connect(self._porta)
         self.demora = QTimer(self, singleShot=True)
         self.demora.timeout.connect(self._avisar_demora)
         threading.Thread(target=self._trabalhar, daemon=True, name="agente").start()
@@ -195,6 +211,9 @@ class Assistente(QObject):
             self.bandeja.activated.connect(lambda _: self.abrir_menu(self.avatar.pos()))
             self.bandeja.show()
         self.atalho = escutar_atalho(self.chamado.emit)
+        if self._arquivo_de_avisos().exists():
+            with contextlib.suppress(ErroMao):  # o que foi combinado antes de reiniciar o computador
+                self._ferramentas()
         if not self.config.apresentado and not self.cliente:
             QTimer.singleShot(500, self.boas_vindas)
         elif self.config.microfone_ligado:
@@ -245,17 +264,24 @@ class Assistente(QObject):
         return True
 
     def usar_gemini(self) -> bool:
-        texto = (
-            "Cole sua chave da API do Gemini (aistudio.google.com).\n"
-            "Se ela começa com AIza, crie outra lá: o Google está encerrando esse tipo.\n\n"
-            "No plano gratuito, o Google pode usar e ler o que for enviado.\n"
-            "Com dados da empresa, use uma chave com cobrança ativada."
-        )
-        if not self._pedir_chave(texto, "outro"):
+        if not ler_chave("gemini") and not self._pedir_chave(CHAVE_DO_GEMINI, "gemini"):
             return False
         self.trocar_modelo(*GEMINI)
         self._testar_chave()
         return True
+
+    def trocar_chave_do_gemini(self) -> None:
+        if not self._pedir_chave(CHAVE_DO_GEMINI, "gemini"):
+            return
+        if self.nuvem and self.ouvido:
+            self._largar_ouvido()  # ele ainda tem a chave antiga
+            self.ligar_microfone()
+        if self.config.url == GEMINI[1]:
+            self._testar_chave()
+
+    def _conta(self) -> str:
+        """Em que gaveta do cofre está a chave do modelo em uso."""
+        return "gemini" if self.config.url == GEMINI[1] else "outro"
 
     def pedir_outro_modelo(self) -> bool:
         atual = self.config.url if self.config.url and self.config.url != GEMINI[1] else OLLAMA
@@ -280,13 +306,13 @@ class Assistente(QObject):
 
     def _testar_chave(self) -> None:
         """Confere a chave na hora, sem gastar: só pede a lista de modelos."""
-        modelo, url = self.config.modelo, self.config.url
+        modelo, url, conta = self.config.modelo, self.config.url, self._conta()
         self.balao.mostrar("", "Conferindo a chave…")
 
         def fio() -> None:
             try:
                 if url:
-                    lista = pedir(url.rstrip("/") + "/models", ler_chave("outro"), prazo=30).get("data") or []
+                    lista = pedir(url.rstrip("/") + "/models", ler_chave(conta), prazo=30).get("data") or []
                     nomes = [str(m.get("id", "")).removeprefix("models/") for m in lista]
                     if nomes and modelo not in nomes:
                         raise RuntimeError(f"A chave funciona, mas não achei o modelo {modelo}")
@@ -308,7 +334,7 @@ class Assistente(QObject):
         elif primeira and not self.ouvido:
             self.balao.mostrar("", "Tudo certo com a chave!", 6)
             QTimer.singleShot(900, self, self.ligar_microfone)
-        elif self.ouvido and self.ouvido.vivo:
+        elif self._acordado():
             self.balao.mostrar("", "Tudo certo. Pode falar comigo.", 6)
         else:
             self.balao.mostrar("", "Tudo certo com a chave. Toque em mim para eu ouvir.", 8)
@@ -337,10 +363,32 @@ class Assistente(QObject):
             f = Ferramentas(self.mao, self.autorizar, self.escolher_arquivo, self.andamento.emit, self._parar.is_set)
             f.quadro, f.pode_ver, f.guardar_nota = self.quadro, self._pode_ver, self._guardar_nota
             f.para_onde = self._para_onde
+            guardar_em = None if self.conector else self._arquivo_de_avisos()
+            f.avisos = Avisos(self.aviso.emit, f._escrito_em, guardar_em, lambda: self.ocupado)
             f.liberados, f.liberar = set(self.config.liberados), self._liberar
             self.ferramentas = f
         self.ferramentas.devagar = self.config.devagar
         return self.ferramentas
+
+    @staticmethod
+    def _arquivo_de_avisos() -> Path:
+        return pasta_de_dados() / "avisos.json"
+
+    def _tocar_aviso(self, recado: str) -> None:
+        if self.balao.perguntando or self.ocupado or (self.voz and self.voz.falando):
+            QTimer.singleShot(2000, self, lambda: self._tocar_aviso(recado))  # não atropela o que está em curso
+            return
+        self.avatar.mudar("falando")
+        self.balao.mostrar("Você pediu para eu avisar", recado, 90)
+        self._falar(recado)
+        if getattr(self, "bandeja", None):
+            self.bandeja.showMessage("Peek", recado, icone(), 20000)  # fica na central de notificações do Windows
+        if not (self.voz and self.config.falar):
+            QTimer.singleShot(4000, self, self._voltar_ao_repouso)
+
+    def _voltar_ao_repouso(self) -> None:
+        if self.avatar.estado == "falando":
+            self.avatar.mudar("repouso" if self.conector or self._acordado() else "dormindo")
 
     def _para_onde(self) -> str:
         """Quem recebe o que a IA lê. Vazio quando o modelo roda neste computador."""
@@ -394,7 +442,7 @@ class Assistente(QObject):
         falas = (self._falar, self.pedaco.emit, self.passo.emit)
         comum = {"contexto": self.config.pessoal, "gasto": self.gastos.somar}
         if self.config.url:
-            chave = ler_chave("outro")
+            chave = ler_chave(self._conta())
             self.agente = AgenteCompativel(
                 self.config.url, chave, self._ferramentas(), *falas, self.config.modelo, **comum
             )
@@ -411,15 +459,95 @@ class Assistente(QObject):
 
     # --- microfone ---
 
+    @property
+    def nuvem(self) -> bool:
+        """A fala é transcrita pelo Gemini. O microfone só abre quando a pessoa chama."""
+        return self.config.escuta == "gemini"
+
+    def _acordado(self) -> bool:
+        """Dá para falar com ele, com o microfone já aberto ou a um toque de abrir."""
+        return bool(self.ouvido and (self.ouvido.vivo or (self.nuvem and self.config.microfone_ligado)))
+
     def tocar(self) -> None:
         """Um toque: manda parar se estiver trabalhando ou falando; senão, liga ou desliga o microfone."""
         if self.ocupado or (self.voz and self.voz.falando):
             self.interromper()
+        elif self.nuvem and self._acordado():
+            self._chamar()
         else:
             self.alternar_microfone()
 
+    def _chamar(self) -> None:
+        """Com o Gemini ouvindo: um toque abre a conversa, outro fecha."""
+        self.conversa = not self.conversa
+        if self.conversa:
+            self.atencao.prolongar()
+            self.balao.mostrar("", "Pode falar.", 5)
+            self.porteiro.start(200)
+        else:
+            self.ouvido.desligar()
+            self.balao.mostrar("", "Microfone fechado.", 2)
+        self._porta()
+
+    def _porta(self) -> None:
+        """Com o Gemini ouvindo, o microfone só fica aberto na vez da pessoa: nem durante a resposta, nem depois."""
+        if not self.ouvido or self.ouvido.em_fala:
+            return
+        falando = bool(self.voz and self.voz.falando)
+        vez_dela = self.conversa and self.atencao.aberta and not falando
+        if self.balao.perguntando and self._voz_vale == "nada":
+            vez_dela = False  # esse cartão só aceita clique
+        if vez_dela and not self.ouvido.vivo:
+            try:
+                self.ouvido.ligar()
+            except Exception as erro:
+                self.registro.exception("microfone")
+                self.conversa = False
+                self.balao.mostrar("", f"Não consegui abrir o microfone: {erro}", 12)
+            if self.conversa and not self.ocupado:
+                self.avatar.mudar("ouvindo")
+        elif not vez_dela and self.ouvido.vivo:
+            self.ouvido.desligar()
+        if not (vez_dela or falando or self.ocupado):
+            self.conversa = False
+            self.porteiro.stop()
+            if self.avatar.estado == "ouvindo":
+                self.avatar.mudar("repouso")
+
+    def escolher_escuta(self) -> bool:
+        janela = Escuta()
+        if not janela.exec():
+            self.balao.mostrar("", "Tudo bem. Para escrever, botão direito em mim > Escrever um pedido.", 8)
+            return False
+        return self._usar_escuta(janela.escolha)
+
+    def _usar_escuta(self, escuta: str) -> bool:
+        if escuta == "gemini" and not ler_chave("gemini") and not self._pedir_chave(CHAVE_DO_GEMINI, "gemini"):
+            return False
+        self._largar_ouvido()
+        self.config.escuta = escuta
+        self.config.salvar()
+        self._ajustar_atencao()
+        return True
+
+    def _ajustar_atencao(self) -> None:
+        self.atencao.exigir_nome = self.config.chamar_pelo_nome
+        self.atencao.segundos = 8 if self.nuvem else 12  # menos conversa alheia indo para fora
+
+    def _trocar_escuta(self, escuta: str) -> None:
+        if not self.preparando and self._usar_escuta(escuta):
+            self.ligar_microfone()
+
+    def _largar_ouvido(self) -> None:
+        self.conversa = False
+        self.porteiro.stop()
+        if self.ouvido:
+            self.ouvido.desligar()
+            self.ouvido = None
+
     def alternar_microfone(self) -> None:
-        if self.ouvido and self.ouvido.vivo:
+        if self._acordado():
+            self.conversa = False
             self.ouvido.desligar()
             self.config.microfone_ligado = False
             self.config.salvar()
@@ -431,18 +559,10 @@ class Assistente(QObject):
     def ligar_microfone(self) -> None:
         if self.preparando or (self.ouvido and self.ouvido.vivo):
             return
-        if not self.config.microfone_ligado:
-            texto = (
-                "Ligar o microfone?\n\nO som é transcrito neste computador e não é gravado. "
-                "Só o texto dos pedidos feitos a mim vai para a IA."
-            )
-            if modelos.faltam():
-                texto += "\n\nNa primeira vez, vou baixar cerca de 620 MB."
-            if not sim_ou_nao(texto, "Ligar o microfone"):
-                self.balao.mostrar("", "Tudo bem. Para escrever, botão direito em mim > Escrever um pedido.", 8)
-                return
-            self.config.microfone_ligado = True
-            self.config.salvar()
+        if not self.config.escuta and not self.escolher_escuta():
+            return
+        self.config.microfone_ligado = True
+        self.config.salvar()
         if self.ouvido:
             self._voz_pronta(None)
             return
@@ -453,29 +573,58 @@ class Assistente(QObject):
 
     def _preparar(self) -> None:
         try:
-            from .som import Eco, Ouvido, Transcritor, Voz
+            from .som import Eco, Ouvido, Transcritor
 
-            modelos.baixar(self.andamento.emit)
-            eco = Eco()
-            self.voz = Voz(self.config.voz, self.nivel_voz.emit, self.voz_acabou.emit, eco)
+            self.eco = self.eco or Eco()
+            if self.nuvem:
+                from .nuvem import TranscritorGemini, nomes_proprios
+
+                modelos.baixar(self.andamento.emit, [modelos.VAD])
+                # As anotações só vão junto se já vão para o Google com cada pedido.
+                nomes = nomes_proprios(self.config.pessoal()) if self.config.url == GEMINI[1] else ()
+                transcritor = TranscritorGemini(ler_chave("gemini"), nomes, self.gastos.somar)
+            else:
+                modelos.baixar(self.andamento.emit)
+                transcritor = Transcritor()
+                self._trazer_a_voz()
             self.ouvido = Ouvido(
-                Transcritor(),
+                transcritor,
                 self.parcial.emit,
                 self.final.emit,
                 self.nivel_mic.emit,
-                lambda: self.voz.falando,
+                lambda: bool(self.voz and self.voz.falando),
                 self.calar,
-                eco,
+                self.eco,
                 lambda: self.andamento.emit(SEM_SOM),
+                lambda erro: self.andamento.emit(f"Não consegui entender a fala: {erro}."),
             )
             self.voz_pronta.emit(None)
         except Exception as erro:
             self.registro.exception("preparo da voz")
             self.voz_pronta.emit(erro)
+            return
+        if self.config.falar and not self.voz:
+            self._baixar_a_voz()
+
+    def _trazer_a_voz(self) -> None:
+        from .som import Voz
+
+        self.voz = self.voz or Voz(self.config.voz, self.nivel_voz.emit, self.voz_acabou.emit, self.eco)
+
+    def _baixar_a_voz(self) -> None:
+        """A escuta já funciona. A fala chega depois, e até lá a resposta é por escrito."""
+        try:
+            if modelos.faltam([modelos.FALAR]):
+                self.andamento.emit("Já ouço você. Enquanto baixo a minha voz (123 MB), respondo por escrito.")
+                modelos.baixar(quais=[modelos.FALAR])
+            self._trazer_a_voz()
+        except Exception:
+            self.registro.exception("voz")
+            self.andamento.emit("Não consegui baixar a minha voz. Continuo respondendo por escrito.")
 
     def _voz_pronta(self, erro) -> None:
         self.preparando = False
-        if not erro:
+        if not erro and not self.nuvem:
             try:
                 self.ouvido.ligar()
             except Exception as falha:
@@ -486,6 +635,10 @@ class Assistente(QObject):
             self.balao.mostrar("", f"Não consegui ligar a escuta: {erro}", 12)
             return
         self._descansar()
+        if self.nuvem:
+            teclas = f" ou aperte {self.atalho}" if self.atalho else ""
+            self.balao.mostrar("", f"Pronto. Toque em mim{teclas} e fale.", 8)
+            return
         dica = "Diga “Peek” e o pedido." if self.config.chamar_pelo_nome else "Pode falar."
         self.balao.mostrar("", f"Estou ouvindo. {dica}", 6)
 
@@ -497,13 +650,13 @@ class Assistente(QObject):
         if self.balao.perguntando:
             return
         # Conversa alheia não aparece: só mostra o que é com ele.
-        antes = self.atencao.ate
-        if self.atencao.filtrar(texto) is not None:
-            if not self.ocupado:
-                self.avatar.mudar("ouvindo")
-                self.balao.mostrar(texto, "")
-        else:
-            self.atencao.ate = antes
+        if texto != HA_FALA:
+            if self.atencao.filtrar(texto) is None:
+                return
+            self.atencao.prolongar()  # quem começou a falar dentro do prazo termina a frase
+        if not self.ocupado:
+            self.avatar.mudar("ouvindo")
+            self.balao.mostrar(texto, "", 15)
 
     def _final(self, texto: str, chamou: bool = False) -> None:
         if self.balao.perguntando:
@@ -518,6 +671,10 @@ class Assistente(QObject):
         pedido = self.atencao.filtrar(texto, chamou)
         if pedido is None:
             return
+        if self.nuvem and pedido:
+            self.atencao.prolongar(0 if self.ocupado else CONTINUACAO)
+            if self.ocupado:
+                self.ouvido.desligar()
         if self.ocupado:
             if resposta(texto) is False:
                 self.interromper()
@@ -536,6 +693,8 @@ class Assistente(QObject):
         """O atalho do teclado."""
         if self.ocupado:
             self.interromper()
+        elif self.nuvem and self._acordado():
+            self._chamar()
         elif self.ouvido and self.ouvido.vivo:
             self.atencao.prolongar()
             self.avatar.mudar("ouvindo")
@@ -583,8 +742,8 @@ class Assistente(QObject):
             return self._dizer(f"São {agora.hour} horas e {agora.minute} minutos.")
         if acao == "data":
             return self._dizer(f"Hoje é {dias[agora.weekday()]}, {agora.day} de {MESES[agora.month - 1]}.")
-        if acao == "volume":
-            volume(valor)
+        if acao == "som":
+            som(valor)
             return ""
         if acao in ("dormir", "tour"):
             self.faz_na_janela.emit(acao)
@@ -594,6 +753,16 @@ class Assistente(QObject):
             return ""
         f = self._ferramentas()
         f.novo_pedido(valor)
+        if acao == "lembrar":
+            minutos, recado = valor.split("|", 1)
+            hora = (agora + dt.timedelta(minutes=int(minutos))).isoformat(timespec="seconds")
+            f.usar("me_avisar", {"recado": recado or "Deu a hora que você pediu.", "hora": hora})
+            return self._dizer(f"Combinado, às {hora[11:16]} eu aviso.")
+        if acao == "avisos":
+            volta = json.loads(f.usar("avisos_combinados", {"cancelar": valor})[0])
+            if valor:
+                return self._dizer("Cancelei os avisos." if volta["cancelados"] else "Não há aviso combinado.")
+            return self._dizer("; ".join(volta["avisos"].values()) or "Não há aviso combinado.")
         if acao == "arrumacao":
             texto, erro = f.usar("organizar_arquivos", {"mudancas": [], "desfazer": True})
             if not erro:
@@ -621,7 +790,7 @@ class Assistente(QObject):
     def _na_janela(self, acao: str) -> None:
         if acao == "tour":
             self.apresentar()
-        elif self.ouvido and self.ouvido.vivo:
+        elif self._acordado():
             self.alternar_microfone()
 
     def _dizer(self, texto: str) -> str:
@@ -675,8 +844,7 @@ class Assistente(QObject):
             self.avatar.mudar("pensando")
             return
         self.vigia.stop()
-        acordado = self.conector or (self.ouvido and self.ouvido.vivo)
-        self.avatar.mudar("repouso" if acordado else "dormindo")
+        self.avatar.mudar("repouso" if self.conector or self._acordado() else "dormindo")
         self.atencao.prolongar()
         self.balao.some.start(9000)
 
@@ -729,10 +897,15 @@ class Assistente(QObject):
         else:
             self._voz_vale, dica = "sim", "Clique, ou diga “sim”"
         self.avatar.mudar("ouvindo")
-        self.balao.perguntar(titulo, detalhes, sempre, dica if self.ouvido and self.ouvido.vivo else "")
+        if self.nuvem:
+            self.atencao.prolongar()  # abre o microfone para o “sim”
+        por_voz = self.ouvido and (self.ouvido.vivo or self.conversa)
+        self.balao.perguntar(titulo, detalhes, sempre, dica if por_voz else "")
 
     def decidir(self, resposta: str) -> None:
         self._sim = {"sim": True, "sempre": "sempre"}.get(resposta, False)
+        if self.nuvem:
+            self.atencao.prolongar(0)
         self.balao.fechar_pergunta()
         self.avatar.mudar("pensando")
         self._decidiu.set()
@@ -802,8 +975,12 @@ class Assistente(QObject):
             destino.addAction(novo)
 
         item(menu, f"Escrever um pedido\t{self.atalho}", lambda: self.escrever.abrir(self.avatar))
-        item(menu, "Microfone", self.alternar_microfone, bool(self.ouvido and self.ouvido.vivo))
+        item(menu, "Microfone", self.alternar_microfone, self._acordado())
         item(menu, "Demonstração", self.apresentar)
+        if self.ferramentas and self.ferramentas.avisos.lista:
+            combinados = menu.addMenu("Avisos combinados")
+            for a in self.ferramentas.avisos.lista:
+                item(combinados, f"Cancelar: {a.descrever()[:70]}", lambda x=a.codigo: self.ferramentas.avisos.tirar(x))
         menu.addSeparator()
         m = menu.addMenu("Modelo")
         for nome, modelo in MODELOS.items():
@@ -813,9 +990,14 @@ class Assistente(QObject):
         item(m, "Outro: Ollama…", self.pedir_outro_modelo, bool(self.config.url) and self.config.url != GEMINI[1])
         m.addSeparator()
         item(m, "Trocar a chave do Claude", self.pedir_chave)
+        if ler_chave("gemini"):
+            item(m, "Trocar a chave do Gemini", self.trocar_chave_do_gemini)
         item(m, "Usar no aplicativo do Claude, com o meu plano", self.ligar_ao_claude)
         a = menu.addMenu("Ajustes")
         item(a, "O que eu sei de você…", self.abrir_ajustes)
+        escuta = a.addMenu("Quem transforma a fala em texto")
+        for chave, nome, _ in ESCUTAS:
+            item(escuta, nome, lambda x=chave: self._trocar_escuta(x), self.config.escuta == chave)
         item(a, "Só atender pelo nome", lambda: self._trocar("chamar_pelo_nome"), self.config.chamar_pelo_nome)
         item(a, "Responder em voz alta", lambda: self._trocar("falar"), self.config.falar)
         item(a, "Pode olhar a tela", lambda: self._trocar("ver_tela"), self.config.ver_tela)
@@ -857,7 +1039,7 @@ class Assistente(QObject):
     def copiar_diagnostico(self) -> None:
         extra = {
             "endereço": "outro" if self.config.url else "Claude",
-            "microfone": bool(self.ouvido and self.ouvido.vivo),
+            "microfone": f"{self.config.escuta or 'não escolhido'}, {'ligado' if self._acordado() else 'desligado'}",
             "eco": bool(self.ouvido and self.ouvido.eco and self.ouvido.eco.ativo),
             "atalho": self.atalho or "nenhum",
         }
@@ -868,8 +1050,10 @@ class Assistente(QObject):
 
     def _trocar(self, nome: str) -> None:
         setattr(self.config, nome, not getattr(self.config, nome))
-        self.atencao.exigir_nome = self.config.chamar_pelo_nome
+        self._ajustar_atencao()
         self.config.salvar()
+        if nome == "falar" and self.config.falar and self.ouvido and not self.voz:
+            threading.Thread(target=self._baixar_a_voz, daemon=True).start()
 
     def sair(self) -> None:
         if not self.conector:

@@ -188,6 +188,8 @@ class Pastas:
             titulo = "Executar este programa?" if extensao in PROGRAMAS else "Abrir este arquivo?"
             if not self.autorizar(titulo, [("Arquivo", caminho.name), ("Fica em", str(caminho.parent))]):
                 raise NaoDeu("a pessoa não autorizou abrir")
+        if extensao and not arquivos.tem_programa(extensao):
+            raise NaoDeu(f"este computador não tem programa para abrir {extensao}")
         self.avisar(f"Abrindo {caminho.name}")
         try:
             self.abrir_caminho(str(caminho))

@@ -24,9 +24,14 @@ _REGRAS: list[tuple[str, str, str]] = [
     (r"(maximiza|maximize|maximizar)( (a|essa|esta) (janela|tela))?", "janela", "maximizar"),
     (r"(poe|coloca|joga)( (a|essa) janela)? (na|pra|para a) (esquerda)", "janela", "metade_esquerda"),
     (r"(poe|coloca|joga)( (a|essa) janela)? (na|pra|para a) (direita)", "janela", "metade_direita"),
-    (r"(aumenta|aumente|sobe) o (volume|som)( mais)?( um pouco)?", "volume", "aumentar"),
-    (r"(abaixa|abaixe|baixa|diminui|diminua) o (volume|som)( mais)?( um pouco)?", "volume", "abaixar"),
-    (r"(tira|corta|desliga|liga|volta) o som|muta|mudo", "volume", "mudo"),
+    (r"(aumenta|aumente|sobe) o (volume|som)( mais)?( um pouco)?", "som", "aumentar"),
+    (r"(abaixa|abaixe|baixa|diminui|diminua) o (volume|som)( mais)?( um pouco)?", "som", "abaixar"),
+    (r"(tira|corta|desliga|liga|volta) o som|muta|mudo", "som", "mudo"),
+    (r"(pausa|pause|pausar|para|continua|continue|solta|da play n)( ?[oa]| ess[ea])? (video|musica|aula|audio|filme|podcast)", "som", "pausar"),
+    (r"(pula|passa)( a| essa)? (musica|faixa)|proxima( musica| faixa)", "som", "proxima"),
+    (r"(volta a |musica|faixa)( ?musica)?( anterior)", "som", "anterior"),
+    (r"(cancela|cancele|apaga|esquece)( todos)?( os| o| meus)* (avisos?|lembretes?)", "avisos", "todos"),
+    (r"(quais( sao)?|mostra|lista|tem)( os| algum| meus)* (avisos?|lembretes?)( combinados?)?", "avisos", ""),
     (r"(desfaz|desfaca|desfazer)( isso)?", "teclas", "ctrl+z"),
     (r"(desfaz|desfaca|volta)( a| os)? (ultima )?(arrumacao|organizacao|arquivos)", "arrumacao", ""),
     (r"que horas sao|que hora e|me diz as horas", "hora", ""),
@@ -36,6 +41,19 @@ _REGRAS: list[tuple[str, str, str]] = [
     (r"(faz|mostra|me mostra)( a| uma)? (demonstracao|apresentacao)|se apresenta|(o )?que voce (faz|sabe fazer)", "tour", ""),
 ]  # fmt: skip
 REGRAS = [(re.compile(p), acao, valor) for p, acao, valor in _REGRAS]
+_LEMBRAR = re.compile(
+    r"me (?:avisa|avise|lembra|lembre|chama|chame|acorda) (?:daqui a|daqui|em|dentro de) (meia|\w+) ?(minutos?|horas?)?( e meia)?"
+    r"(?: (?:de|para|pra|que) (.+))?"
+)
+_NUMEROS = "zero um dois tres quatro cinco seis sete oito nove dez onze doze treze quatorze quinze".split()
+_NUMEROS = {n: i for i, n in enumerate(_NUMEROS)} | {
+    "uma": 1,
+    "duas": 2,
+    "vinte": 20,
+    "trinta": 30,
+    "quarenta": 40,
+    "meia": 30,
+}
 _ABRIR = re.compile(r"(abre|abra|abrir|inicia|liga)( o| a| os| as| meu| minha)? (.+)")
 
 
@@ -46,6 +64,22 @@ def interpretar(texto: str) -> tuple[str, str] | None:
     for padrao, acao, valor in REGRAS:
         if padrao.fullmatch(limpo):
             return acao, valor
+    if m := _LEMBRAR.fullmatch(limpo):
+        return _lembrar(texto, *m.groups())
     if (m := _ABRIR.fullmatch(limpo)) and (m[3] in PROGRAMAS or m[3] in SITES):
         return "abrir", m[3]
     return None
+
+
+def _lembrar(texto: str, numero: str, unidade: str | None, e_meia: str | None, recado: str | None):
+    """“Me lembra em 10 minutos de ligar pra Ana” -> ("lembrar", "10|ligar pra Ana"). Na dúvida, fica com a IA."""
+    n = int(numero) if numero.isdigit() else _NUMEROS.get(numero)
+    if n is None or (numero == "meia") != (unidade == "hora" and not e_meia and n == 30) or (n != 30 and not unidade):
+        return None
+    minutos = n if numero == "meia" or unidade.startswith("minuto") else n * 60
+    minutos += 30 if e_meia and unidade.startswith("hora") else 0
+    if not 0 < minutos <= 24 * 60:
+        return None
+    # O recado volta com os acentos de quem falou: são as últimas palavras da frase.
+    palavras = texto.split()[-len(recado.split()) :] if recado else []
+    return "lembrar", f"{minutos}|{' '.join(palavras).rstrip('.!?')}"
