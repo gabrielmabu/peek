@@ -4,112 +4,129 @@ on:
     branches: [noite]
 permissions:
   contents: read
+env:
+  PYTHONUTF8: "1"
+  PYTHONUNBUFFERED: "1"
 jobs:
-  janelas:
-    runs-on: windows-latest
-    env: { PYTHONUTF8: "1", PYTHONUNBUFFERED: "1" }
+  testes:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with: { python-version: "3.13" }
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -yq libegl1 libportaudio2
       - run: pip install -e ".[assistente,dev]"
-      - run: npm install -g agent-desktop@1.4.1
-      - shell: pwsh
-        run: |
-          $env:FOTOS = "$env:RUNNER_TEMP\fotos"; mkdir $env:FOTOS | Out-Null
-          $env:PEEK_PASTA = "$env:RUNNER_TEMP\peek"; mkdir $env:PEEK_PASTA | Out-Null
-          $falhou = @()
-          pytest -q; if ($LASTEXITCODE) { $falhou += 'pytest' }
-          Get-Command iscc -ErrorAction SilentlyContinue | Format-List Source
-          Get-ChildItem "C:\Program Files (x86)\Inno Setup 6" -ErrorAction SilentlyContinue | Select-Object Name | Format-Table
-          New-Item -Path HKLM:\SOFTWARE\Policies\Microsoft\Edge -Force | New-ItemProperty -Name HideFirstRunExperience -Value 1 -PropertyType DWORD | Out-Null
-          Write-Output "=== GERAL"
-          python tests/e2e/geral_windows.py; if ($LASTEXITCODE) { $falhou += 'geral' }
-          Write-Output "=== GRADE"
-          $env:SAIDA = "$env:RUNNER_TEMP\grade.json"
-          python tests/e2e/grade.py; if ($LASTEXITCODE) { $falhou += 'grade' }
-          Write-Output "=== MASCOTE"
-          $env:SAIDA = "$env:RUNNER_TEMP\mascote.jsonl"
-          python tests/e2e/mascote_windows.py; if ($LASTEXITCODE) { $falhou += 'mascote' }
-          Write-Output "=== CHROME"
-          python tests/e2e/navegador.py "C:\Program Files\Google\Chrome\Application\chrome.exe"; if ($LASTEXITCODE) { $falhou += 'chrome' }
-          if (Test-Path "$env:FOTOS\navegador.jpg") { Move-Item "$env:FOTOS\navegador.jpg" "$env:FOTOS\chrome.jpg" }
-          Write-Output "=== EDGE"
-          python tests/e2e/navegador.py "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"; if ($LASTEXITCODE) { $falhou += 'edge' }
-          Write-Output "=== FOTOS"
-          python -c "import base64,pathlib,os; [print(f'@@{p.name}@@{i:05d}@@{t[i:i+3000]}') for p in sorted(pathlib.Path(os.environ['FOTOS']).glob('*.jpg')) for t in [base64.b64encode(p.read_bytes()).decode()] for i in range(0,len(t),3000)]"
-          Write-Output "FALHOU: $falhou"
-          if ($falhou) { exit 1 }
-  escala:
+      - run: ruff check src tests docs
+      - run: pytest
+
+  programas:
+    name: Programas de verdade, tela em ${{ matrix.escala }}%
+    strategy:
+      fail-fast: false
+      matrix:
+        escala: [100, 150]
     runs-on: windows-latest
-    env: { PYTHONUTF8: "1", PYTHONUNBUFFERED: "1" }
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
-        with: { python-version: "3.13" }
-      - run: pip install -e ".[assistente,dev]"
-      - run: npm install -g agent-desktop@1.4.1
-      - shell: pwsh
-        run: |
-          $env:FOTOS = "$env:RUNNER_TEMP\fotos"; mkdir $env:FOTOS | Out-Null
-          $env:PEEK_PASTA = "$env:RUNNER_TEMP\peek"; mkdir $env:PEEK_PASTA | Out-Null
-          $falhou = @()
-          Set-DisplayResolution -Width 1920 -Height 1080 -Force
-          Start-Sleep 2
-          python tests/e2e/escala_windows.py 150; if ($LASTEXITCODE) { $falhou += 'escala' }
-          Start-Sleep 2
-          Write-Output "=== GRADE"
-          $env:SAIDA = "$env:RUNNER_TEMP\grade.json"
-          python tests/e2e/grade.py; if ($LASTEXITCODE) { $falhou += 'grade' }
-          Write-Output "=== MASCOTE"
-          $env:SAIDA = "$env:RUNNER_TEMP\mascote.jsonl"
-          python tests/e2e/mascote_windows.py; if ($LASTEXITCODE) { $falhou += 'mascote' }
-          Write-Output "=== CHROME"
-          python tests/e2e/navegador.py "C:\Program Files\Google\Chrome\Application\chrome.exe"; if ($LASTEXITCODE) { $falhou += 'chrome' }
-          python -c "import base64,pathlib,os; [print(f'@@{p.name}@@{i:05d}@@{t[i:i+3000]}') for p in sorted(pathlib.Path(os.environ['FOTOS']).glob('*.jpg')) for t in [base64.b64encode(p.read_bytes()).decode()] for i in range(0,len(t),3000)]"
-          Write-Output "FALHOU: $falhou"
-          if ($falhou) { exit 1 }
-  voz:
-    runs-on: windows-latest
-    env: { PYTHONUTF8: "1", PYTHONUNBUFFERED: "1" }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with: { python-version: "3.13" }
       - run: pip install -e ".[assistente]"
-      - shell: pwsh
+      - run: npm install -g agent-desktop@1.4.1
+      - name: Planilha, Bloco de Notas, grade, mascote, Chrome e Edge
+        shell: pwsh
         run: |
-          $env:PEEK_PASTA = "$env:RUNNER_TEMP\peek"; mkdir $env:PEEK_PASTA | Out-Null
-          python tests/e2e/voz_windows.py
-  instalador:
+          # Sem a tela de boas-vindas do Edge, que tapa a página.
+          New-Item -Path HKLM:\SOFTWARE\Policies\Microsoft\Edge -Force |
+            New-ItemProperty -Name HideFirstRunExperience -Value 1 -PropertyType DWORD | Out-Null
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force; Start-Sleep 2
+          python tests/e2e/escala_windows.py ${{ matrix.escala }}; if ($LASTEXITCODE) { exit 1 }
+          Start-Sleep 2
+          $env:FOTOS = "$env:RUNNER_TEMP\fotos"; mkdir $env:FOTOS | Out-Null
+          $falhou = @()
+          function Testar($nome, $argumentos) {
+            Write-Output "::group::$nome"
+            $env:PEEK_PASTA = "$env:RUNNER_TEMP\$nome"; mkdir $env:PEEK_PASTA | Out-Null
+            $env:SAIDA = "$env:PEEK_PASTA\saida.jsonl"
+            python @argumentos | Out-Host
+            if ($LASTEXITCODE) { $script:falhou += $nome }
+            Write-Output "::endgroup::"
+          }
+          Testar 'lote-direto' @('tests/e2e/lote.py', 'direto')
+          Testar 'lote-teclado' @('tests/e2e/lote.py', 'teclado')
+          Testar 'geral' @('tests/e2e/geral_windows.py')
+          Testar 'grade' @('tests/e2e/grade.py')
+          Testar 'mascote' @('tests/e2e/mascote_windows.py')
+          Testar 'chrome' @('tests/e2e/navegador.py', 'C:\Program Files\Google\Chrome\Application\chrome.exe')
+          Testar 'edge' @('tests/e2e/navegador.py', 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe')
+          if ($falhou) { Write-Error "Falhou: $falhou"; exit 1 }
+          Write-Output "Tudo certo"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "fotos-${{ matrix.escala }}", path: "${{ runner.temp }}/fotos", if-no-files-found: ignore }
+
+  voz:
     runs-on: windows-latest
-    env: { PYTHONUTF8: "1", PYTHONUNBUFFERED: "1" }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.13" }
+      - run: pip install -e ".[assistente]"
+      - uses: actions/cache@v4
+        with: { path: voz, key: "voz-${{ hashFiles('src/peek/assistente/modelos.py') }}" }
+      - run: python tests/e2e/voz_windows.py
+        env: { PEEK_PASTA: "${{ github.workspace }}/voz" }
+
+  instalador:
+    needs: [testes, programas, voz]
+    runs-on: windows-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with: { python-version: "3.13" }
       - run: pip install -e ".[assistente]" pyinstaller
       - run: npm install agent-desktop@1.4.1 --prefix ferramenta
-      - shell: pwsh
+      - name: Monta o programa e o instalador
+        shell: pwsh
         run: |
           $env:AGENT_DESKTOP = "$PWD\ferramenta\node_modules\agent-desktop\bin"
-          pyinstaller instalador/peek.spec --noconfirm --log-level ERROR
-          $env:VERSAO = python -c "import peek; print(peek.__version__)"
+          pyinstaller instalador/peek.spec --noconfirm --log-level WARN; if ($LASTEXITCODE) { exit 1 }
           Copy-Item LICENSE, LICENCAS.md dist\Peek
+          $env:VERSAO = python -c "import peek; print(peek.__version__)"
           iscc /Q instalador\peek.iss; if ($LASTEXITCODE) { exit 1 }
-          Get-Item Peek-instalador.exe | Format-List Length
-          "{0:N0} MB na pasta" -f ((Get-ChildItem dist\Peek -Recurse | Measure-Object Length -Sum).Sum / 1MB)
-          Get-ChildItem dist\Peek -Recurse -File | Sort-Object Length -Descending | Select-Object -First 14 Length, Name | Format-Table
-          Start-Process .\Peek-instalador.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/TASKS=mesa' -Wait
+          Compress-Archive dist\Peek Peek-portatil.zip
+          Get-FileHash Peek-instalador.exe, Peek-portatil.zip | Format-List
+      - name: Instala, abre, conversa com o conector e desinstala
+        shell: pwsh
+        run: |
+          Start-Process .\Peek-instalador.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
           $casa = "$env:LOCALAPPDATA\Programs\Peek"
           & "$casa\peek-terminal.exe" diagnostico; if ($LASTEXITCODE) { exit 1 }
-          Test-Path "$([Environment]::GetFolderPath('Desktop'))\Peek.lnk"
-          $env:FOTOS = "$env:RUNNER_TEMP\fotos"; mkdir $env:FOTOS | Out-Null
-          $app = Start-Process "$casa\Peek.exe" -PassThru; Start-Sleep 12
+          pip install -q mcp
+          $env:PEEK_CONECTOR = "$casa\peek-terminal.exe conector".Replace('\', '/')
+          $env:PEEK_RELATORIOS = "$env:RUNNER_TEMP\relatorios"
+          python tests/e2e/conector.py; if ($LASTEXITCODE) { exit 1 }
+          $app = Start-Process "$casa\Peek.exe" -PassThru
+          Start-Sleep 12
           if ($app.HasExited) { Write-Error "O Peek fechou sozinho"; exit 1 }
-          $env:PEEK_AGENT_DESKTOP = "$env:AGENT_DESKTOP\agent-desktop-win32-x64.exe"
-          python -c "import os,pathlib; from PIL import Image; from peek.mao import Mao; p=os.environ['FOTOS']+'\\t.png'; Mao().foto_do_monitor(0,p); Image.open(p).convert('RGB').save(os.environ['FOTOS']+'\\primeira.jpg',quality=70); print([j['title'] for j in Mao().janelas()])"
-          Get-Content "$env:APPDATA\peek\peek.log" -ErrorAction SilentlyContinue
-          Start-Process "$casa\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait; Start-Sleep 3
-          "sobrou programa: $(Test-Path "$casa\Peek.exe"); ainda aberto: $(-not $app.HasExited)"
-          python -c "import base64,pathlib,os; [print(f'@@{p.name}@@{i:05d}@@{t[i:i+3000]}') for p in sorted(pathlib.Path(os.environ['FOTOS']).glob('*.jpg')) for t in [base64.b64encode(p.read_bytes()).decode()] for i in range(0,len(t),3000)]"
+          Start-Process "$casa\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
+          Start-Sleep 4
+          if (Test-Path "$casa\Peek.exe") { Write-Error "A desinstalação deixou o programa"; exit 1 }
+      - uses: actions/upload-artifact@v4
+        with: { name: Peek-instalador, path: Peek-instalador.exe }
+      - uses: actions/upload-artifact@v4
+        with: { name: Peek-portatil, path: Peek-portatil.zip }
+      - if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          gh release view $env:GITHUB_REF_NAME
+          if ($LASTEXITCODE) { gh release create $env:GITHUB_REF_NAME --generate-notes }
+          gh release upload $env:GITHUB_REF_NAME Peek-instalador.exe Peek-portatil.zip --clobber
+          exit $LASTEXITCODE
+        env: { GH_TOKEN: "${{ github.token }}" }

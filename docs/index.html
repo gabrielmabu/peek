@@ -82,6 +82,9 @@ section { padding: 104px 0 0; }
 .balao button + button { background: var(--limao); color: var(--noite); }
 .balao :focus-visible { outline-color: var(--limao); }
 
+.filme { margin-top: 40px; } .filme video { display: block; width: 100%; height: auto; border-radius: 28px; background: #CFC6FF; }
+.filme figcaption { margin-top: 12px; color: var(--apagado); font-size: 1rem; max-width: 46em; }
+
 /* O que dá para pedir */
 .pedidos { margin-top: 30px; padding: 0; list-style: none; }
 .pedidos li { display: grid; grid-template-columns: 200px minmax(0, 1.25fr) minmax(0, 1fr); gap: 8px 32px; padding: 24px 0; border-top: 2px solid #CFC6FF; align-items: baseline; }
@@ -90,11 +93,11 @@ section { padding: 104px 0 0; }
 
 /* Quem manda */
 .mando { background: var(--papel); margin-top: 104px; padding: 88px 0; }
-.mando .largo { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 40px 80px; align-items: center; }
+.mando .largo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 500px); gap: 40px 64px; align-items: center; }
 .mando ul { margin-top: 26px; padding: 0; list-style: none; display: grid; gap: 15px; max-width: 37em; }
 .mando li { padding-left: 26px; position: relative; }
 .mando li::before { content: ""; position: absolute; left: 0; top: .5em; width: 13px; height: 11px; background: var(--limao); border-radius: 50% 50% 50% 12%; box-shadow: 0 0 0 2px var(--noite); }
-.mando figure { border-radius: 24px; overflow: hidden; background: #CFD9F5; }
+.mando figure { border-radius: 24px; overflow: hidden; background: #CFC6FF; }
 .mando img { display: block; width: 100%; height: auto; }
 
 table { border-collapse: collapse; width: 100%; margin-top: 28px; }
@@ -188,6 +191,10 @@ footer :focus-visible { outline-color: var(--limao); }
       <div class="balao" id="balao" aria-live="polite"></div>
     </div>
   </div>
+  <figure class="filme">
+    <video src="imagens/demo.mp4" poster="imagens/demo.jpg" width="1200" height="620" controls muted playsinline preload="none"></video>
+    <figcaption>O programa num Windows de verdade. O pedido falado e as respostas da IA foram simulados. A leitura da tela, o preenchimento e os cliques são reais.</figcaption>
+  </figure>
 </div></section>
 
 <section id="pedir"><div class="largo">
@@ -213,7 +220,7 @@ footer :focus-visible { outline-color: var(--limao); }
       <li>Para a IA vão o pedido, o texto da janela em uso e, se você deixar, uma imagem dela.</li>
     </ul>
   </div>
-  <figure><img src="imagens/cartao.png" width="760" height="760" alt="O mascote aponta o botão Salvar de um pedido preenchido e um cartão pergunta se pode clicar" loading="lazy"></figure>
+  <figure><img src="imagens/cartao.png" width="580" height="384" alt="O mascote aponta o botão Salvar de um pedido preenchido e um cartão pergunta se pode clicar" loading="lazy"></figure>
 </div></div>
 
 <section><div class="largo">

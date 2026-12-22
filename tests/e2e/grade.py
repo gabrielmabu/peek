@@ -60,9 +60,10 @@ try:
         Path(os.environ["FOTOS"], "grade2.jpg").write_bytes(base64.b64decode(f.imagem))
     # Outra janela, sempre por cima, tapa o botão. Pela imagem ele recusa; pelo nome, clica mesmo assim.
     b = f.telas[j].botao("Gravar itens").caixa
+    lugar = f"{round(b.largura) + 80}x{round(b.altura) + 40}+{round(b.x) - 40}+{round(b.y) - 20}"
     tapa = (
-        "import tkinter as t; r = t.Tk(); r.title('Tampa'); r.attributes('-topmost', True); r.overrideredirect(True);"
-        f"r.geometry('{round(b.largura) + 80}x{round(b.altura) + 40}+{round(b.x) - 40}+{round(b.y) - 20}'); r.mainloop()"
+        "import ctypes, tkinter; ctypes.windll.shcore.SetProcessDpiAwareness(2); r = tkinter.Tk(); r.title('Tampa');"
+        f"r.attributes('-topmost', 1); r.overrideredirect(1); r.geometry('{lugar}'); r.mainloop()"
     )
     tampa = subprocess.Popen([sys.executable, "-c", tapa])
     time.sleep(2)
