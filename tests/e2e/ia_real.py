@@ -156,6 +156,20 @@ def pedidos(modelo):
 
             texto = f"Lança {quantidade} galões de água de 20 litros pro {cliente}, entrega amanhã, e salva."
             yield rodar(modelo, "Lançar um pedido", texto, conferir)
+        # Rapidez não pode virar chute: aqui o certo é perguntar, sem salvar nada.
+        for nome, texto in (
+            ("Falta a quantidade: pergunta", "Lança água de 20 litros pro Bar do Porto, entrega amanhã, e salva."),
+            (
+                "Produto não existe: pergunta",
+                "Lança 10 caixas de refrigerante pro Bar do Porto, entrega amanhã, e salva.",
+            ),
+        ):
+            antes = saida.read_text(encoding="utf-8")
+
+            def perguntou(resposta, antes=antes):
+                return "?" in resposta and saida.read_text(encoding="utf-8") == antes
+
+            yield rodar(modelo, nome, texto, perguntou)
     finally:
         programa.kill()
 
@@ -258,6 +272,37 @@ def sala(modelo):
     yield rodar(modelo, "Conversa da sala fica sem resposta", texto, lambda r: r.strip() == NADA)
 
 
+def decisoes():
+    """Que botão serve? Sem escrever nada, só escolhendo numa lista como a de um ERP."""
+    from piko.assistente.decisao import escolher
+
+    botoes = [
+        "Novo", "Gravar", "Cancelar", "Excluir", "Localizar", "Imprimir", "Emitir NF-e", "Cancelar NF-e",
+        "Enviar por e-mail", "Baixar título", "Estornar baixa", "Clientes", "Produtos", "Tabela de preços", "Filtros",
+        "Exportar", "Configurações", "Ajuda", "Sair",
+    ]  # fmt: skip
+    linhas = ["", "| Pedido | Escolheu | Certeza | Tempo | Certo |", "| --- | --- | --- | --- | --- |"]
+    for pedido, esperado in (
+        ("Onde eu clico pra salvar o pedido?", "Gravar"),
+        ("Onde eu clico pra emitir a nota?", "Emitir NF-e"),
+        ("Onde eu procuro um cliente que já existe?", "Clientes"),
+        ("Clica pra começar um pedido em branco", "Novo"),
+        ("Onde eu dou baixa no boleto que o cliente pagou?", "Baixar título"),
+        ("Onde eu mudo o preço da água?", "Tabela de preços"),
+        ("Clica pra mandar isso pro Excel", "Exportar"),
+        ("Onde eu desfaço uma baixa que lancei errado?", "Estornar baixa"),
+        ("Onde eu troco a foto do meu perfil?", None),
+        ("Onde eu vejo a previsão do tempo?", None),
+    ):
+        t = time.perf_counter()
+        qual, certeza = escolher(CHAVE, pedido, "Em qual botão desta tela a pessoa deve clicar?", botoes)
+        achado = None if qual is None else botoes[qual]
+        certo = "sim" if achado == esperado else "**não**"
+        tempo = time.perf_counter() - t
+        linhas.append(f"| {pedido} | {achado or 'nenhum'} | {certeza:.2f} | {tempo:.2f} s | {certo} |")
+    return linhas
+
+
 def fala():
     """Voz gerada aqui, transcrita pelo Gemini."""
     import numpy as np
@@ -321,6 +366,10 @@ def main():
             voz = fala()
         except Exception as erro:
             voz = ["", f"Transcrição: não deu. {erro}"]
+        try:
+            voz += decisoes()
+        except Exception as erro:
+            voz += ["", f"Decisão: não deu. {erro}"]
     resumo = "\n".join(["## Piko com IA de verdade", "", *tabela(medidas), *voz])
     print(resumo, flush=True)
     if destino := os.environ.get("GITHUB_STEP_SUMMARY"):
