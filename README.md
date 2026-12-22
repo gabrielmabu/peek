@@ -32,6 +32,27 @@ estão no computador. Antes de salvar, enviar, comprar ou apagar, ele mostra um 
 
 Ele também guarda preferências ("lembra que o Mercado Bom é o cliente 1050") e aceita correção no meio do trabalho.
 
+## Ensinar
+
+Ele não nasce sabendo usar o seu sistema. Quando errar ou não achar, mostre uma vez:
+
+| Situação | O que fazer |
+| --- | --- |
+| Não achou um botão, ou clicou no lugar errado | Diga "errou" ou "deixa eu te mostrar onde fica a baixa" e clique em cima. Nada é apertado |
+| Tarefa do seu sistema | "Vou te ensinar a dar baixa no boleto". Você faz uma vez, e ele repete com outros valores |
+| Valor errado no cartão | **Corrigir e me ensinar**: você arruma na tela, e da próxima vez ele acerta |
+| Regra da empresa | "Lembra que cliente novo é sempre à vista" |
+
+Cada lição é um arquivo de texto em `%APPDATA%\piko\licoes`, e quem segue os passos é o programa, não a IA. Salvar,
+enviar e apagar continuam com o cartão. Uma lição que serve para mais gente pode
+[entrar no código](src/piko/licoes_prontas/LEIA-ME.md).
+
+No menu **Me ensinar**, "Contar o meu dia" faz quatro perguntas sobre a sua função, os seus programas e as tarefas que
+você repete. E, se você ligar **Observar e oferecer ajuda**, ele percebe quando uma sequência de cliques se repete e se oferece
+para aprender.
+
+Ainda não aprende o que é feito dentro de uma grade, com o botão direito ou arrastando.
+
 ## Instalar
 
 1. Baixe o **Piko-instalador.exe** em [Releases](https://github.com/gabrielmabu/piko/releases/latest) e abra.
@@ -99,7 +120,9 @@ usar o seu plano, feche o aplicativo do Claude por completo, escolha essa opçã
 | O que for dito sem chamar o Piko | O texto das janelas que ele ler para atender, e os títulos das abertas. Em "lança", "preenche" e "cadastra", a janela da frente já vai junto do pedido |
 | A chave, no cofre do Windows | Uma imagem da janela, só se você autorizar |
 | O conteúdo das notas em XML: as contas são feitas aqui | Nome, pasta e data dos arquivos que ele procurar. O conteúdo, só se você autorizar |
-| O que os avisos vigiam | |
+| O que os avisos vigiam | O que você contou no tour e as anotações, no começo de cada conversa |
+| Os cliques que ele observa para oferecer ajuda, só na memória | O nome das tarefas ensinadas parecidas com o pedido e os valores que nelas são sempre iguais |
+| As lições, com a aparência dos botões sem nome | |
 
 Numa empresa, combine antes com a TI e avise quem trabalha perto do microfone.
 
@@ -107,7 +130,7 @@ Numa empresa, combine antes com a TI e avise quem trabalha perto do microfone.
 
 A maior parte do trabalho não usa imagem. O Piko lê os botões e campos pela acessibilidade do Windows, a mesma usada
 por leitores de tela, com o [agent-desktop](https://github.com/vercel-labs/agent-desktop). A IA escolhe o que fazer
-entre 38 ferramentas, e o código confere data, número, CPF e CNPJ, escreve e relê cada campo. Quando a tela é só
+entre 40 ferramentas, e o código confere data, número, CPF e CNPJ, escreve e relê cada campo. Quando a tela é só
 desenho, ele pede uma imagem dela.
 
 ```
@@ -140,7 +163,7 @@ piko-terminal planilha pedidos pedidos.xlsx
 
 A cada mudança, o GitHub roda o Piko num Windows de verdade: formulário e grade de Windows Forms, Bloco de Notas,
 pastas e arquivos, avisos, Chrome e Edge com uma página que imita ERP, conversa e planilha, janela de confirmação, tela
-em 150% e instalador. As respostas da IA e a transcrição do Gemini são simuladas nesses testes.
+em 150%, uma pessoa de mentira ensinando uma tarefa e instalador. As respostas da IA e a transcrição do Gemini são simuladas nesses testes.
 Com o Gemini de verdade, a medição é à parte, só quando alguém manda (`tests/e2e/ia_real.py`), e gasta a chave.
 
 Ainda não foi testado com contas reais de WhatsApp, Instagram, Gmail e Outlook, com o Excel de verdade nem com ERPs do

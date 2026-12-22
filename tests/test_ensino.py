@@ -341,3 +341,26 @@ def test_menu_que_so_abre_uma_tela_nao_pede_cartao():
     assert [p.alvo for p in marcados if p.abre] == ["Baixar título"]  # Excluir e Salvar continuam com o cartão
     licao = L("como", ("x",), "erp", "Contas", tuple(marcados))
     assert interpretar(escrever(licao), "x") == licao
+
+
+def test_menu_que_some_com_o_clique_nao_se_perde(sala):
+    """Aconteceu no Windows de verdade: a janelinha do menu fechou antes de dar para ler."""
+    erp, f, cartoes, ensinar, _ = sala
+
+    def gestos(p):
+        p.ver(Gesto("clique", "w-99", 40, 90, "&Baixar título\tCtrl+B", "menuitem", hora=1.0))
+        time.sleep(0.1)
+        p.clica("Vendedor")
+        p.ver(Gesto("clique", "w-98", 150, 260, "Ana", "listitem", hora=5.0))  # escolheu na lista aberta
+        erp.escrever("@s:Vendedor", "Ana")
+        time.sleep(0.1)
+        p.ver(Gesto("clique", "w-97", 700, 500, "", "", hora=9.0))  # não deu para saber o que era
+        time.sleep(0.05)
+
+    licao = ensinar("baixar título", gestos)
+    assert [(p.acao, p.alvo, p.valor) for p in licao.passos] == [
+        ("clicar", "Baixar título", ""),
+        ("escrever", "Vendedor", "Ana"),
+    ]
+    assert licao.passos[0].janela == "Contas a Receber"
+    assert any("perdi um clique" in texto for _, texto in cartoes[-1][1])

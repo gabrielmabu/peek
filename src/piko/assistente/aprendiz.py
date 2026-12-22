@@ -68,6 +68,8 @@ class Olheiro:
         self.fotos: dict[str, object] = {}
         self.frente = ""
         self.ultimo_clique = -10.0
+        self.em_lista = False  # o último clique abriu uma lista: o seguinte escolhe nela
+        self.perdidos = 0  # cliques que não deu para entender. A pessoa fica sabendo
         self.fios: list[threading.Thread] = []
 
     def comecar(self) -> None:
@@ -131,19 +133,41 @@ class Olheiro:
                 if isinstance(alvo, Campo):
                     self._tocou(g.janela, _chave(alvo))
             return
-        if g.janela not in self.janelas:
+        do_menu = g.papel == "menuitem" and g.janela != self.frente
+        if g.janela not in self.vistas and not do_menu:
             self._conhecer(g.janela)
         if g.tipo == "teclas":
             self._teclas(g)
+        elif do_menu or g.janela not in self.vistas:
+            self._clique_solto(g)
         else:
             self._clique(g)
 
     def _conhecer(self, id_: str) -> None:
         j = next((j for j in self.mao.janelas() if j["id"] == id_), None)
-        if j and self.pode(j):
-            self.janelas[id_] = j
-            self.vistas[id_] = self.ler(id_)
-            self.base.setdefault(id_, _valores(self.vistas[id_]))
+        if not j or not self.pode(j):
+            return
+        try:
+            tela = self.ler(id_)
+        except Exception:  # fechou com o próprio clique. O nome que o Windows deu na hora ainda vale
+            return
+        self.janelas[id_], self.vistas[id_] = j, tela
+        self.base.setdefault(id_, _valores(tela))
+
+    def _clique_solto(self, g: Gesto) -> None:
+        """Menu e lista aberta são janelas soltas, que somem com o clique. O passo é da janela de onde saíram."""
+        na_lista, self.em_lista = self.em_lista, False
+        if not self.frente or na_lista or g.papel == "listitem":
+            return  # o que foi escolhido na lista aparece no campo
+        nome = _sem_atalho(g.nome) if g.papel in CLICAVEIS else ""
+        if not nome and isinstance(alvo := controle_em(self.vistas[self.frente], g.x, g.y), Botao):
+            nome = alvo.rotulo
+        if not nome:
+            self.perdidos += 1
+            return
+        self._juntar_campos(self.frente)
+        self._somar(Passo("clicar", nome, self.janelas[self.frente].get("title", "")))
+        self._assentar(self.frente)
 
     def _teclas(self, g: Gesto) -> None:
         if g.teclas in SEM_INTERESSE or g.janela not in self.vistas:
@@ -157,15 +181,10 @@ class Olheiro:
         self._assentar(g.janela)
 
     def _clique(self, g: Gesto) -> None:
-        tela = self.vistas.get(g.janela)
-        if tela is None:
-            # Menu e lista aberta são janelas soltas, sem título. Da lista, o campo já mostra o que foi escolhido.
-            if g.papel == "menuitem" and g.nome and self.frente:
-                self._somar(Passo("clicar", _sem_atalho(g.nome), self.janelas[self.frente].get("title", "")))
-                self._assentar(self.frente)
-            return
+        tela = self.vistas[g.janela]
         self._juntar_campos(g.janela)
         j, alvo = self.janelas[g.janela], controle_em(tela, g.x, g.y)
+        self.em_lista = isinstance(alvo, Campo) and alvo.tipo == "lista"
         if isinstance(alvo, Campo):
             self._tocou(g.janela, _chave(alvo))
             self._assentar(g.janela, _chave(alvo))

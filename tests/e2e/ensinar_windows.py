@@ -199,6 +199,53 @@ def pessoa():
         conferir(
             "clicou no lugar certo", esperar(lambda: gravados()[-1].get("botao") == "Gerar remessa"), str(gravados())
         )
+        a.pergunta.disconnect(cartao)
+        esperar(lambda: not a.ocupado)
+
+        print("4. O tour, por escrito", flush=True)
+        na_janela(a.comecar_tour)
+        conferir("a caixa abriu com o cursor", esperar(lambda: a.escrever.isVisible() and a.escrever.isActiveWindow()))
+        respostas = (
+            "Coordenador comercial",
+            "ERP, Excel",
+            "baixar os títulos",
+            "Contas a Receber, todo dia",
+            "não",
+            "não",
+        )
+        for i, resposta in enumerate(respostas):
+            time.sleep(0.5)
+            teclado.digitar(resposta, os.getpid())
+            if i == 1:
+                foto("tour")
+            teclado.tecla("enter", os.getpid())
+        conferir("guardou o que ela contou", esperar(lambda: a.tour is None and a.config.rotina.get("tarefas")))
+        print("  ", a.config.pessoal().replace("\n", " | "), flush=True)
+        time.sleep(0.5)
+        no_balao("nao")
+        conferir("ofereceu observar", esperar(lambda: "observar" in a.balao.texto.text()))
+        foto("observar")
+        no_balao("sim")
+        conferir("está observando", esperar(lambda: bool(a.observador and a.observador.ligado)))
+        esperar(lambda: not a.ocupado)
+
+        print("5. Oferece ajuda sozinho", flush=True)
+        ofertas = []
+        a.sugestao.connect(lambda s: (ofertas.append(s), print("  SUGESTÃO:", s, flush=True)))
+        na_janela(a.balao.hide)
+        na_janela(a.escrever.hide)
+        mao.trazer_para_frente(janela("Contas a Receber")["id"])
+        a.observador.senso.feitas["sei:baixar o titulo"] = time.monotonic()  # aqui interessa a repetição
+        for _ in range(3):
+            tela = f._ler(janela("Contas a Receber")["id"])
+            clicar(*meio(tela, "Movimento"))
+            clicar(*meio(f._ler(janela("Contas a Receber")["id"]), "Incluir"))
+            clicar(*meio(tela, "Cadastros"))
+        conferir("percebeu a repetição", esperar(lambda: any(s.tipo == "repetiu" for s in ofertas)), str(ofertas))
+        conferir(
+            "e ofereceu no balão", esperar(lambda: "Quer me ensinar" in a.balao.texto.text()), a.balao.texto.text()
+        )
+        foto("oferta")
     except Exception as erro:
         import traceback
 

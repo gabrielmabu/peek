@@ -208,6 +208,8 @@ class Ensino:
         programa = next((self._programa(j) for j in olheiro.janelas.values()), "")
         licao = Licao("como", (nome,), programa, passos[0].janela, tuple(passos))
         linhas = [(f"{i}.", p.descrever()) for i, p in enumerate(passos, 1)]
+        if olheiro.perdidos:
+            linhas.append(("Atenção", "perdi um clique. Se faltar um passo, responda Não e faça de novo, mais devagar"))
         if not self.autorizar(f"Aprendi a {nome}. Guardo assim?", linhas):
             return None
         return self.licoes.guardar(licao)

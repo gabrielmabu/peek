@@ -202,11 +202,13 @@ class Escuta(_Escolha):
 
 
 class Ajustes(Janela):
-    """Instruções da pessoa e o que ele anotou."""
+    """Tudo o que ele sabe da pessoa, num lugar só: dá para ler, corrigir e apagar."""
 
-    def __init__(self, instrucoes: str, notas: list[str]):
+    def __init__(self, instrucoes: str, notas: list[str], rotina: str = "", licoes: list | None = None, projeto=None):
         super().__init__("Piko: o que eu sei de você")
-        self.setMinimumSize(520, 480)
+        self.setMinimumWidth(620)
+        self.licoes = list(licoes or [])
+        self.apagadas: list = []
         fora = QVBoxLayout(self)
         fora.setContentsMargins(24, 20, 24, 20)
         fora.setSpacing(8)
@@ -215,19 +217,46 @@ class Ajustes(Janela):
         self.texto = QPlainTextEdit(instrucoes)
         self.texto.setPlaceholderText("Exemplo: meu e-mail é o Gmail. Assine as mensagens como Ana, do Comercial.")
         fora.addWidget(self.texto, 2)
+        if rotina:
+            fora.addWidget(_linha("O que você me contou", "grande"))
+            contado = QPlainTextEdit(rotina, readOnly=True)
+            contado.setMinimumHeight(80)
+            fora.addWidget(contado, 2)
         fora.addWidget(_linha("O que eu anotei", "grande"))
         self.lista = QListWidget()
         self.lista.addItems(notas)
         fora.addWidget(self.lista, 2)
+        fora.addWidget(_linha("O que você me ensinou", "grande"))
+        self.ensinadas = QListWidget()
+        self.ensinadas.setWordWrap(True)
+        self.ensinadas.addItems([x.descrever() for x in self.licoes])
+        fora.addWidget(self.ensinadas, 3)
+        for caixa in (self.texto, self.lista, self.ensinadas):
+            caixa.setMinimumHeight(80)
         fila = self.fila("Guardar")
-        apagar = QPushButton("Apagar a anotação escolhida")
+        apagar = QPushButton("Apagar o que escolhi")
+        apagar.setAutoDefault(False)
         apagar.clicked.connect(self._apagar)
         fila.insertWidget(0, apagar)
+        if projeto and self.licoes:
+            copiar = QPushButton("Copiar para o projeto")
+            copiar.setToolTip("Copia as lições sem os valores de exemplo, para fazerem parte do programa")
+            copiar.setAutoDefault(False)
+            copiar.clicked.connect(lambda: (projeto(), copiar.setText("Copiei")))
+            fila.insertWidget(1, copiar)
         fora.addLayout(fila)
+        self.resize(620, 660 if rotina else 560)  # cabe num notebook
+
+    def showEvent(self, evento) -> None:
+        QDialog.showEvent(self, evento)  # as listas rolam: não precisa crescer até caber tudo
 
     def _apagar(self) -> None:
         for item in self.lista.selectedItems():
             self.lista.takeItem(self.lista.row(item))
+        for item in self.ensinadas.selectedItems():
+            linha = self.ensinadas.row(item)
+            self.ensinadas.takeItem(linha)
+            self.apagadas.append(self.licoes.pop(linha))
 
     def resultado(self) -> tuple[str, list[str]]:
         notas = [self.lista.item(i).text() for i in range(self.lista.count())]

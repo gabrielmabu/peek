@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 
 from ..avisos import Avisos
 from ..executor import NaoDeu
+from ..licoes import Licoes
 from ..mao import ErroMao, Mao
 from ..perfil import PERIGOSOS, pasta_de_dados
 from ..teclado import PessoaNoComando, parada_ha, som
@@ -1447,8 +1448,13 @@ class Assistente(QObject):
         menu.activateWindow()  # sem isso, no Windows, o menu não fecha ao clicar fora
 
     def abrir_ajustes(self) -> None:
-        janela = Ajustes(self.config.instrucoes, self.config.notas)
+        licoes = self.ferramentas.licoes if self.ferramentas else Licoes()
+        copiar = lambda: QGuiApplication.clipboard().setText(licoes.para_o_projeto())  # noqa: E731
+        rotina = Rotina.de(self.config.rotina).texto()
+        janela = Ajustes(self.config.instrucoes, self.config.notas, rotina, licoes.lista, copiar)
         if janela.exec():
+            for licao in janela.apagadas:
+                licoes.apagar(licao)
             self.config.instrucoes, self.config.notas = janela.resultado()
             self.config.salvar()
             if self.agente and not self.ocupado:
@@ -1458,6 +1464,7 @@ class Assistente(QObject):
         extra = {
             "endereço": "outro" if self.config.url else "Claude",
             "gasto por dia": self.gastos.por_dia(),
+            "lições": len((self.ferramentas.licoes if self.ferramentas else Licoes()).lista),
             "microfone": f"{self.config.escuta or 'não escolhido'}, {'ligado' if self._acordado() else 'desligado'}",
             "eco": bool(self.ouvido and self.ouvido.eco and self.ouvido.eco.ativo),
             "atalho": self.atalho or "nenhum",
