@@ -40,7 +40,7 @@ def pasta(tmp_path, monkeypatch):
 def preparar(resposta_da_pessoa=False):
     pedidos = []
 
-    def autorizar(titulo, detalhes):
+    def autorizar(titulo, detalhes, sempre=""):
         pedidos.append((titulo, detalhes))
         return resposta_da_pessoa
 
