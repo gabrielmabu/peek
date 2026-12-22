@@ -355,3 +355,80 @@ def test_conexao_fica_aberta_e_se_refaz():
     conexoes[0].shutdown(2)  # o servidor desligou a conexão parada
     assert compativel.pedir(f"{base}/a", "", {}) == {} and len(conexoes) == 2
     servidor.shutdown()
+
+
+def test_nao_salva_lancamento_com_quantidade_vazia():
+    mao, f, pedidos = preparar(True)
+    f.novo_pedido("Lança pro Ana e salva")
+    dados = {"janela": "j1", "campos": [{"campo": "c1", "valor": "Ana"}]}
+    mao.valores["Quantidade"] = ""
+    f.usar("ler_tela", {"janela": "j1", "procurar": ""})
+    f.usar("preencher", dados)
+    saida, erro = f.usar("clicar", {"janela": "j1", "botao": "Salvar"})
+    assert erro and "Quantidade" in saida and not mao.cliques and not pedidos
+    f.usar("clicar", {"janela": "j1", "botao": "Salvar"})  # insistiu: a pessoa decide, vendo o que falta
+    assert mao.cliques == ["Salvar"] and ("Em branco", "Quantidade") in pedidos[0][1]
+
+
+def test_acha_o_botao_sem_a_ia_grande():
+    from piko.assistente.rapido import alvo_na_tela
+
+    assert alvo_na_tela("Onde eu clico pra emitir a nota?") == ("apontar", "emitir a nota")
+    assert alvo_na_tela("Onde fica o botão de salvar?") == ("apontar", "salvar")
+    assert alvo_na_tela("Clica em Faturar") == ("clicar", "faturar")
+    assert alvo_na_tela("Clica no botão novo") == ("clicar", "novo")
+    for outro in (
+        "Onde está o arquivo do contrato?",
+        "Clica em salvar e depois fecha",
+        "Abre o Excel",
+        "Onde você mora?",
+    ):
+        assert alvo_na_tela(outro) is None, outro
+    mao, f, pedidos = preparar(False)
+    janelas = mao.janelas
+    mao.janelas = lambda: [{**j, "is_focused": True} for j in janelas()]
+    vistos = []
+
+    def decidir(resposta):
+        return lambda pergunta, opcoes: vistos.append(opcoes) or (opcoes.index(resposta[0]), resposta[1])
+
+    assert f.no_alvo("x", "apontar", "emitir a nota", decidir(("Faturar", 0.97))) == "É aqui: Faturar."
+    assert "Quantidade" in vistos[0] and "Salvar" in vistos[0]
+    assert f.no_alvo("x", "apontar", "emitir a nota", decidir(("Faturar", 0.6))) == ""  # na dúvida, a IA lê a tela
+    assert f.no_alvo("x", "apontar", "emitir a nota", None) == ""
+    assert f.no_alvo("x", "clicar", "novo", None).startswith(("Cliquei em Novo.", "Tudo bem"))
+    mao.cliques.clear()
+    assert f.no_alvo("x", "clicar", "salvar", None) == "Tudo bem, não cliquei."  # o cartão vale aqui também
+    assert mao.cliques == [] and "Salvar" in pedidos[-1][0]
+
+
+def test_gemini_escolhe_o_modelo_pela_tarefa(monkeypatch):
+    from piko.assistente import compativel
+    from piko.assistente.compativel import AUTOMATICO, AgenteCompativel, Ocupado, Recusado
+
+    _, f, _ = preparar()
+    nada = lambda *_: None  # noqa: E731
+    a = AgenteCompativel(
+        "https://generativelanguage.googleapis.com/v1beta/openai", "k", f, nada, nada, nada, AUTOMATICO
+    )
+    usados, erros = [], {}
+
+    def pedir(url, chave, corpo):
+        usados.append((corpo["model"], corpo["reasoning_effort"]))
+        if corpo["model"] in erros:
+            raise erros[corpo["model"]]
+        return {"choices": [{"message": {"role": "assistant", "content": "Pronto."}}]}
+
+    monkeypatch.setattr(compativel, "pedir", pedir)
+    a.conversar("Lança 50 galões")
+    a.conversar("Compara as vendas dos dois meses")
+    assert usados == [("gemini-3.6-flash", "minimal"), ("gemini-3.8-flash", "low")]
+    assert len(a.historico) == 2  # trocou de modelo: conversa nova, sem as assinaturas do outro
+    usados.clear()
+    erros["gemini-3.6-flash"] = Recusado("não achei", 404)
+    assert a.conversar("Abre o cadastro") == "Pronto."
+    a.conversar("Abre o cadastro")
+    assert [m for m, _ in usados] == ["gemini-3.6-flash", "gemini-3.8-flash", "gemini-3.8-flash"]
+    usados.clear()
+    erros["gemini-3.8-flash"] = Ocupado("cheio", 30)
+    assert a.conversar("Abre o cadastro") == "Pronto." and usados[-1][0] == "gemini-helium"

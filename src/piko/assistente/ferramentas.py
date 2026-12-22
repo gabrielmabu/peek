@@ -13,6 +13,7 @@ import logging
 import os
 import re
 import time
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -192,6 +193,9 @@ for _e in ESQUEMAS:
 NOMES = {e["name"] for e in ESQUEMAS}
 
 
+# Campo que não costuma ficar vazio num lançamento. CNPJ, observação e desconto ficam de fora: é comum não ter.
+IMPORTANTE = re.compile(r"\b(quantidade|qtde?|quant|valor|preco|produto|item|cliente|fornecedor|vencimento|data)\b")
+CERTEZA = {"apontar": 0.8, "clicar": 0.9}  # abaixo disso, quem decide é a IA que lê a tela toda
 LANCAR = re.compile(r"\b(?:lanc|preench|cadastr|registr)(?:a|ar|e|er|o|ue)\b")  # pedidos que começam pela tela
 
 
@@ -212,6 +216,7 @@ class Ferramentas(Mesa, Pastas):
         self.excel = Excel
         self.avisos = avisos.Avisos(avisar, self._escrito_em)
         self.pendentes: dict[str, tuple[set[str], bool]] = {}  # janela -> (campos que não ficaram certos, a IA releu?)
+        self.preenchidas: dict[str, bool] = {}  # janela em que a IA preencheu -> já foi avisada do que falta?
         self.iniciar_mesa()
         self.iniciar_pastas()
 
@@ -219,6 +224,42 @@ class Ferramentas(Mesa, Pastas):
         super().novo_pedido(texto)
         self.leituras.clear()
         self.pendentes.clear()
+        self.preenchidas.clear()
+
+    def no_alvo(self, pedido: str, acao: str, nome: str, decidir: Callable | None) -> str:
+        """Aponta ou clica num botão da janela da frente. `decidir` escolhe pelo sentido; sem ele, só o nome exato."""
+        self.novo_pedido(pedido)
+        try:
+            frente = next((j for j in self._listar_janelas()["janelas"] if j["em_uso"]), None)
+            tela = self._ler(self._real(frente["id"])) if frente else None
+        except Exception:  # janela protegida ou que não responde: a IA explica melhor
+            return ""
+        if not tela or tela.escondida:
+            return ""
+        nomes = [b.rotulo for b in tela.botoes if b.caixa and not b.travado and b.rotulo.strip()]
+        if acao == "apontar":
+            nomes += [c.rotulo for c in tela.campos if c.caixa and c.rotulo.strip()]
+        iguais = Counter(normalizar(n) for n in nomes)
+        nomes = [n for n in nomes if iguais[normalizar(n)] == 1]  # com dois iguais, não dá para saber qual
+        achado = next((n for n in nomes if normalizar(n) == nome), "")
+        if not achado and decidir and 2 <= len(nomes) <= 200:
+            try:
+                pergunta = f"Na tela “{tela.titulo[:80]}”, qual destes faz o que a pessoa quer?"
+                qual, certeza = decidir(pergunta, nomes)
+            except RuntimeError:
+                return ""
+            if qual is not None and certeza >= CERTEZA[acao]:
+                achado = nomes[qual]
+        if not achado:
+            return ""
+        if acao == "apontar":
+            dados = {"janela": frente["id"], "alvo": achado, "x": 0, "y": 0, "texto": ""}
+            return "" if self.usar("apontar", dados)[1] else f"É aqui: {achado}."
+        saida, erro = self.usar("clicar", {"janela": frente["id"], "botao": achado})
+        if erro:
+            return "Tudo bem, não cliquei." if "não autorizou" in saida else ""
+        novos = (json.loads(saida).get("conteudo_da_tela") or {}).get("textos_novos") or []
+        return f"Cliquei em {achado}." + (f" Apareceu: {novos[0]}." if len(novos) == 1 and len(novos[0]) < 80 else "")
 
     def adiantar(self, pedido: str) -> str:
         """A leitura da janela da frente, quando o pedido é de preencher: a IA pediria isso na primeira volta."""
@@ -537,6 +578,7 @@ class Ferramentas(Mesa, Pastas):
         else:
             depois, resultados = preencher(self.mao, tela, itens, perfil)
         self.telas[janela] = depois
+        self.preenchidas.setdefault(tela.janela, False)
         faltou = set(self.pendentes.pop(tela.janela, (set(), False))[0])
         faltou -= {r.rotulo for r in resultados if r.ok}
         if faltou := faltou | {r.rotulo for r in resultados if not r.ok}:
@@ -621,8 +663,17 @@ class Ferramentas(Mesa, Pastas):
             nomes = ", ".join(sorted(n or "campo sem nome" for n in faltou))
             if not releu:
                 raise NaoDeu(f"não cliquei em {alvo.rotulo}: não confirmei {nomes}. Leia a tela e corrija antes")
+            vazios = [c.rotulo for c in tela.campos if c.rotulo and not c.travado and not c.valor.strip()]
+            vazios = [v for v in vazios if j["id"] in self.preenchidas and IMPORTANTE.search(normalizar(v))]
+            if set(vazios) - faltou and not self.preenchidas[j["id"]]:
+                self.preenchidas[j["id"]] = True
+                raise NaoDeu(
+                    f"não cliquei em {alvo.rotulo}: ficou vazio {', '.join(vazios)}. Se a pessoa não disse, ou se a "
+                    "opção que ela pediu não existe, pergunte a ela. Só clique de novo se ela quis deixar assim"
+                )
             # O que aparece no cartão vem da tela agora, não do que a IA contou.
             resumo = ([("Não confirmei", nomes)] if faltou else []) + self._resumo(j["id"], tela)
+            resumo += [("Em branco", ", ".join(vazios))] if vazios else []
             if not self.autorizar(f"Clicar em “{alvo.rotulo}” em {tela.titulo}?", resumo):
                 raise NaoDeu("a pessoa não autorizou. Não tente de novo sem ela pedir")
             nova = self._ler(j["id"])

@@ -14,10 +14,18 @@ import urllib.request
 from functools import cache
 from urllib.parse import urlsplit
 
+from ..texto import normalizar
 from .agente import INSTRUCAO, Agente, separar_frases
 from .ferramentas import ESQUEMAS
 
 ESPERA_MAXIMA = 45  # segundos
+
+# Com o Gemini, quem escolhe o modelo é o Piko. Medido em tests/e2e/ia_real.py: o primeiro responde na metade do tempo
+# do segundo e acerta igual o que é mexer na tela. Os outros da fila entram quando um não existe na conta ou está cheio.
+AUTOMATICO = "Gemini"
+LIGEIROS = (("gemini-3.6-flash", "minimal"), ("gemini-3.8-flash", "low"), ("gemini-helium", "low"))
+CUIDADOSOS = (("gemini-3.8-flash", "low"), ("gemini-helium", "low"), ("gemini-3.6-flash", "low"))
+PENSAR = re.compile(r"\b(relatorio|analis|compar|explic|por ?que|calcul|confer|diferenca|resum|plano|planej|contrato)")
 
 
 def _simples(esquema):
@@ -196,20 +204,65 @@ class AgenteCompativel(Agente):
         self.funcoes = _para_o_gemini(FERRAMENTAS) if gemini else FERRAMENTAS
         # O Gemini pensa bastante por padrão. Aqui a pessoa está esperando na frente da tela.
         self.extras = {"reasoning_effort": "low"} if gemini else {}
+        self.trabalhando = False  # já usou alguma ferramenta neste pedido
+        self.automatico = gemini and modelo == AUTOMATICO
+        self.sem_acesso: set[str] = set()  # modelos que esta conta não tem
+        self.fila: list[tuple[str, str]] = []
+        if self.automatico:
+            self._escolher("")
+
+    def conversar(self, pedido: str) -> str:
+        self.trabalhando = False
+        if self.automatico:
+            self._escolher(pedido)
+        return super().conversar(pedido)
+
+    def _escolher(self, pedido: str) -> None:
+        """Mexer na tela pede rapidez. Relatório, conta e comparação pedem calma."""
+        fila = CUIDADOSOS if PENSAR.search(normalizar(pedido)) else LIGEIROS
+        self.fila = [m for m in fila if m[0] not in self.sem_acesso] or list(fila)
+        self._trocar()
+
+    def _trocar(self) -> None:
+        modelo, raciocinio = self.fila.pop(0)
+        if modelo != self.modelo and self.historico:
+            self.recomecar()  # o que um modelo pensou vem assinado, e o outro não aceita
+        self.modelo, self.extras = modelo, {"reasoning_effort": raciocinio}
+
+    def _outro_modelo(self, erro: RuntimeError) -> bool:
+        """Este não está disponível. No começo do pedido dá para passar para o próximo da fila sem perder nada."""
+        no_meio = not self.historico or self.historico[-1]["role"] != "user" or self.trabalhando
+        if isinstance(erro, Recusado) and erro.codigo in (403, 404):
+            self.sem_acesso.add(self.modelo)
+        elif not isinstance(erro, Ocupado):
+            return False
+        if no_meio or not self.fila:
+            return False
+        self.modelo, raciocinio = self.fila.pop(0)
+        self.extras = {"reasoning_effort": raciocinio}
+        self.historico = self.historico[-1:]  # o resto da conversa está assinado pelo outro modelo
+        return True
 
     def _pedir(self, corpo: dict) -> dict | None:
         """None quando a pessoa cancelou durante a espera."""
-        for tentativa in range(3):
+        for tentativa in range(6):
             try:
-                return pedir(self.url, self.chave, {**corpo, **self.extras})
+                mensagens = [corpo["messages"][0], *self.historico]
+                return pedir(
+                    self.url, self.chave, {**corpo, "messages": mensagens, "model": self.modelo, **self.extras}
+                )
             except Ocupado as erro:
+                if self._outro_modelo(erro):
+                    continue
                 # Parar no meio de um preenchimento é pior do que esperar alguns segundos.
-                if tentativa == 2 or erro.espera > ESPERA_MAXIMA:
+                if tentativa >= 2 + self.automatico * 2 or erro.espera > ESPERA_MAXIMA:
                     raise
                 self.ferramentas.avisar(f"O modelo pediu para esperar {round(erro.espera)} segundos")
                 if self.cancelado.wait(erro.espera):
                     return None
             except RuntimeError as erro:
+                if self._outro_modelo(erro):
+                    continue
                 if not (self.extras and "recusou" in str(erro)):
                     raise
                 self.extras = {}  # esse modelo não aceita o ajuste: segue sem ele
@@ -251,6 +304,7 @@ class AgenteCompativel(Agente):
 
     def _usar_ferramentas(self, mensagem) -> None:
         falhou, imagens = False, []
+        self.trabalhando = True
         for chamada in mensagem.chamadas:
             nome = chamada["function"]["name"]
             try:

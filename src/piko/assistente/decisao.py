@@ -1,4 +1,4 @@
-"""Escolha rápida entre opções prontas, pelo Gemini Decision: ele não escreve nada, só diz qual serve e com que certeza."""
+"""Escolha rápida entre opções prontas, pelo Gemini Decision: não escreve nada, só diz qual serve e com que certeza."""
 
 from __future__ import annotations
 

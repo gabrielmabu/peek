@@ -32,19 +32,20 @@ from .agente import NADA, SEM_NOME, Agente
 from .atalho import DoisEsc, escutar_atalho
 from .atencao import HA_FALA, PARAR, Atencao, resposta, tirar_nome
 from .avatar import Avatar, Balao, Escrever, atravessar, desenhar
-from .compativel import AgenteCompativel, Recusado, pedir
+from .compativel import AUTOMATICO, AgenteCompativel, Recusado, pedir
 from .config import Config, abrir_com_o_windows, apagar_chave, guardar_chave, ler_chave, ligar_ao_claude
+from .decisao import escolher
 from .ferramentas import Ferramentas
 from .janelas import ESCUTAS, Ajustes, BoasVindas, Escuta, aviso, pedir_texto, sim_ou_nao
 from .quadro import Quadro
-from .rapido import interpretar
+from .rapido import alvo_na_tela, interpretar
 
 MODELOS = {
     "Claude Sonnet 5.6": "claude-sonnet-5-6",
     "Claude Haiku 5.5, econômico": "claude-haiku-5-5",
     "Claude Opus 5.6, mais caro": "claude-opus-5-6",
 }
-GEMINI = ("gemini-3.8-flash", "https://generativelanguage.googleapis.com/v1beta/openai")
+GEMINI = (AUTOMATICO, "https://generativelanguage.googleapis.com/v1beta/openai")
 OLLAMA = "http://localhost:11434/v1"
 CHAVE_DO_GEMINI = (
     "Cole sua chave da API do Gemini (aistudio.google.com).\n"
@@ -316,7 +317,7 @@ class Assistente(QObject):
                 if url:
                     lista = pedir(url.rstrip("/") + "/models", ler_chave(conta), prazo=30).get("data") or []
                     nomes = [str(m.get("id", "")).removeprefix("models/") for m in lista]
-                    if nomes and modelo not in nomes:
+                    if nomes and modelo not in (*nomes, AUTOMATICO):
                         raise RuntimeError(f"A chave funciona, mas não achei o modelo {modelo}")
                 else:
                     cliente_do_claude(ler_chave(), 30).models.retrieve(modelo)
@@ -762,12 +763,23 @@ class Assistente(QObject):
             try:
                 if rapido := interpretar(pedido):
                     self.respondeu.emit(self._na_hora(*rapido))
+                elif com_ele and (alvo := alvo_na_tela(pedido)) and (dito := self._no_alvo(pedido, *alvo)):
+                    self.respondeu.emit(dito)
                 else:
                     self.respondeu.emit(self._agente().conversar(pedido if com_ele else f"{pedido}\n{SEM_NOME}"))
                 self.registro.info("pedido atendido em %.1f s", time.monotonic() - inicio)
             except Exception as erro:
                 self.registro.exception("pedido")
                 self.falhou.emit(explicar(erro))
+
+    def _no_alvo(self, pedido: str, acao: str, nome: str) -> str:
+        """“Onde eu clico?” e “clica em…”: acha o botão sem a IA grande. Vazio quando não dá para ter certeza."""
+        decidir = None
+        if self.config.url == GEMINI[1] and self.config.modelo == AUTOMATICO:
+            chave = ler_chave(self._conta())
+            decidir = lambda pergunta, opcoes: escolher(chave, pedido, pergunta, opcoes, self.gastos.somar)  # noqa: E731
+        dito = self._ferramentas().no_alvo(pedido, acao, nome, decidir)
+        return self._dizer(dito) if dito else ""
 
     def _na_hora(self, acao: str, valor: str) -> str:
         """Comando simples, sem IA. O que age na tela passa pelas mesmas regras."""

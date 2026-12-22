@@ -61,6 +61,30 @@ _PASTA = re.compile(
 _ABRIR = re.compile(r"(abre|abra|abrir|inicia|liga)( o| a| os| as| meu| minha)? (.+)")
 
 
+_ONDE = re.compile(
+    r"(?:me mostra |me diz )?(?:onde|em que botao|qual botao)(?: e que| que)?(?: eu| a gente)? "
+    r"(?:clico|aperto|clica|fica|esta|acho|vou)(?: o| a)?(?: botao)?(?: de| do| da)?(?: pra| para)? ?(.+)"
+)
+_CLICA = re.compile(
+    r"(?:clica|clique|clicar|aperta|aperte)(?: no| na| em| o| a| nesse| ai)*(?: botao| menu| aba| link)?(?: de| do| da)? (.+)"
+)
+# Isso é procurar arquivo, tecla ou assunto do mundo, ou é mais de um passo.
+_NAO_E_BOTAO = re.compile(
+    r"\b(arquivo|pasta|planilha|documento|foto|enter|esc|tab|ctrl|alt|e|depois|duas vezes|direito|site|link)\b"
+)
+
+
+def alvo_na_tela(texto: str) -> tuple[str, str] | None:
+    """("apontar" ou "clicar", o que a pessoa disse), quando o pedido inteiro é achar um botão na tela."""
+    limpo = normalizar(texto)
+    while (menor := _ENFEITE.sub("", limpo).strip()) != limpo:
+        limpo = menor
+    for padrao, acao in ((_ONDE, "apontar"), (_CLICA, "clicar")):
+        if (m := padrao.fullmatch(limpo)) and not _NAO_E_BOTAO.search(m[1]):
+            return acao, m[1]
+    return None
+
+
 def interpretar(texto: str) -> tuple[str, str] | None:
     limpo = normalizar(texto)
     while (menor := _ENFEITE.sub("", limpo).strip()) != limpo:

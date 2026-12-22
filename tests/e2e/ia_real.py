@@ -1,6 +1,7 @@
 """Mede o Piko com uma IA de verdade, em programas de verdade e com dados inventados. Gasta a chave: só roda à mão.
 
 Uso: GEMINI_API_KEY=... python tests/e2e/ia_real.py MODELO [MODELO...]
+"Gemini" mede a escolha automática. "gemini-x@minimal" mede um modelo num nível de raciocínio.
 """
 
 import datetime as dt
@@ -21,7 +22,9 @@ from test_documento import pdf_de_texto  # noqa: E402
 
 from piko.assistente import compativel  # noqa: E402
 from piko.assistente.agente import NADA, SEM_NOME  # noqa: E402
+from piko.assistente.decisao import escolher  # noqa: E402
 from piko.assistente.ferramentas import Ferramentas  # noqa: E402
+from piko.assistente.rapido import alvo_na_tela  # noqa: E402
 from piko.mao import Mao  # noqa: E402
 
 CHAVE = os.environ.get("GEMINI_API_KEY", "").strip()
@@ -95,7 +98,11 @@ def rodar(modelo, nome, pedido, conferir, alvo=None):
     print(f"::group::{modelo}: {nome}\n{pedido}", flush=True)
     falha = ""
     try:
-        resposta = agente.conversar(pedido)
+        resposta = ""
+        if agente.automatico and (rapido := alvo_na_tela(pedido)):  # o mesmo atalho que o aplicativo usa
+            resposta = f.no_alvo(pedido, *rapido, lambda p, o: escolher(CHAVE, pedido, p, o, gasto))
+        resposta = resposta or agente.conversar(pedido)
+        print("MODELO:", agente.modelo)
     except Exception as erro:
         resposta, falha = "", f"{type(erro).__name__}: {erro}"
     limite.cancel()
@@ -274,8 +281,6 @@ def sala(modelo):
 
 def decisoes():
     """Que botão serve? Sem escrever nada, só escolhendo numa lista como a de um ERP."""
-    from piko.assistente.decisao import escolher
-
     botoes = [
         "Novo", "Gravar", "Cancelar", "Excluir", "Localizar", "Imprimir", "Emitir NF-e", "Cancelar NF-e",
         "Enviar por e-mail", "Baixar título", "Estornar baixa", "Clientes", "Produtos", "Tabela de preços", "Filtros",

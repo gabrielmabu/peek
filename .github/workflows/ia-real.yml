@@ -5,7 +5,7 @@ on:
     inputs:
       modelos:
         description: Modelos do Gemini, separados por espaço
-        default: gemini-3.8-flash
+        default: Gemini
 permissions:
   contents: read
 env:
