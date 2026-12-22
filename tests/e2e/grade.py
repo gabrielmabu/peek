@@ -11,6 +11,7 @@ AQUI = Path(__file__).parent
 sys.path.insert(0, str(AQUI.parent.parent / "src"))
 from peek.assistente.ferramentas import Ferramentas  # noqa: E402
 from peek.mao import Mao  # noqa: E402
+from peek.teclado import ponto_livre  # noqa: E402
 
 saida = Path(os.environ["SAIDA"])
 programa = subprocess.Popen(
@@ -42,6 +43,7 @@ def achar(titulo):
     raise AssertionError("a janela não abriu")
 
 
+tampa = None
 try:
     j = achar("Itens do Pedido")
     usar("ler_tela", janela=j)
@@ -66,14 +68,16 @@ try:
         f"r.attributes('-topmost', 1); r.overrideredirect(1); r.geometry('{lugar}'); r.mainloop()"
     )
     tampa = subprocess.Popen([sys.executable, "-c", tapa])
-    time.sleep(2)
+    limite = time.time() + 20
+    while ponto_livre(b.x + b.largura / 2, b.meio, f._real(j)):
+        assert time.time() < limite, "a janela que tapa o botão não abriu"
+        time.sleep(0.3)
     x, y = (b.x + b.largura / 2 - foto.x) * foto.escala, (b.meio - foto.y) * foto.escala
     pedido = {"janela": j, "x": x, "y": y, "descricao": "gravar", "tipo": "simples"}
     resposta, erro = f.usar("clicar_em", pedido)
     print("clicar_em coberto:", resposta[:200])
     assert erro and "outra janela por cima" in resposta
     usar("clicar", janela=j, botao="Gravar itens")
-    tampa.kill()
     time.sleep(1)
     gravado = json.loads(saida.read_text(encoding="utf-8"))["itens"]
     print("GRAVADO:", gravado)
@@ -90,4 +94,6 @@ try:
     assert "Tudo excluído" in json.dumps(usar("ler_tela", janela=j), ensure_ascii=False)
     print("GRADE OK")
 finally:
+    if tampa:
+        tampa.kill()  # aberta, ela prenderia a saída do teste
     subprocess.run(["taskkill", "/F", "/T", "/PID", str(programa.pid)], check=False, capture_output=True)

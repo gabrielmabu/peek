@@ -14,6 +14,8 @@ for pacote in ("sherpa_onnx", "livekit", "sounddevice"):
     d, b, o = collect_all(pacote)
     dados, binarios, ocultos = dados + d, binarios + b, ocultos + o
 ocultos += collect_submodules("keyring.backends") + collect_submodules("peek")
+if sys.platform == "win32":
+    ocultos += ["win32gui", "win32timezone"]  # o segundo só é pedido quando o Excel devolve uma data
 
 a = Analysis(["iniciar.py"], pathex=["../src"], binaries=binarios, datas=dados, hiddenimports=ocultos)
 # Com janela preta: o aplicativo do Claude conversa com este pela entrada e saída padrão.

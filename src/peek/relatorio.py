@@ -107,8 +107,9 @@ def _celula(valor, converter: bool):
     if valor is None or isinstance(valor, bool | int | float | dt.date):
         return valor
     texto = str(valor)[:32000]
-    if converter and re.fullmatch(r"-?\d{1,15}([.,]\d+)?|-?\d{1,3}(\.\d{3})+(,\d+)?", texto):
-        if not re.match(r"-?0\d", texto):  # 007 é código, não número
+    # 007 é código, e dez algarismos ou mais sem vírgula costumam ser telefone, CPF ou CNPJ.
+    if converter and re.fullmatch(r"-?\d{1,9}|-?\d{1,15}[.,]\d+|-?\d{1,3}(\.\d{3})+(,\d+)?", texto):
+        if not re.match(r"-?0\d", texto):
             return float(numero(texto))
     return texto
 
