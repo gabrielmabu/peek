@@ -101,10 +101,34 @@ def fotografar(mao: Mao, janela: dict | None) -> Foto:
     )
 
 
-def mudou(antes: Foto | None, agora: Foto, ponto: tuple[float, float] | None = None, fora: bool = False) -> bool:
+def ja_mudava(antes: Foto | None, agora: Foto | None, area=None):
+    """O que mudou sozinho de uma foto para a outra, com uma folga em volta: o relógio do sistema, um vídeo.
+
+    Com `area`, uma Caixa da tela, também o que está fora dela. Devolve uma máscara para o `menos` de `mudou`."""
+    from PIL import Image, ImageChops, ImageFilter
+
+    if not antes or not agora or antes.imagem is None or agora.imagem is None or antes.imagem.size != agora.imagem.size:
+        return None
+    diferenca = ImageChops.difference(antes.imagem.convert("L"), agora.imagem.convert("L"))
+    quadros = diferenca.point(lambda tom: 255 * (tom >= TOM)).reduce(8).point(lambda tom: 255 * (tom > 0))
+    folga = quadros.filter(ImageFilter.MaxFilter(7))  # três quadros de 8 pixels: cabe o algarismo do lado
+    mascara = folga.resize(diferenca.size, Image.Resampling.NEAREST)
+    if not area:
+        return mascara
+    cantos = (area.x - agora.x, area.y - agora.y, area.direita - agora.x, area.base - agora.y)
+    dentro = tuple(round(c * agora.escala) for c in cantos)
+    tudo = Image.new("L", mascara.size, 255)
+    tudo.paste(mascara.crop(dentro), dentro[:2])
+    return tudo
+
+
+def mudou(
+    antes: Foto | None, agora: Foto, ponto: tuple[float, float] | None = None, fora: bool = False, menos=None
+) -> bool:
     """A tela ficou diferente de uma foto para a outra?
 
-    Com `ponto`, em pixels da imagem, só o que há em volta dele. Com `fora`, só o resto da tela.
+    Com `ponto`, em pixels da imagem, só o que há em volta dele. Com `fora`, só o resto da tela. `menos`: o que já
+    mudava sozinho, e não conta.
     """
     from PIL import ImageChops
 
@@ -113,6 +137,8 @@ def mudou(antes: Foto | None, agora: Foto, ponto: tuple[float, float] | None = N
     if antes.imagem.size != agora.imagem.size:
         return True
     diferenca = ImageChops.difference(antes.imagem.convert("L"), agora.imagem.convert("L"))
+    if menos and menos.size == diferenca.size:
+        diferenca.paste(0, None, menos)
     if ponto:
         (largura, altura), (lado, cima) = agora.imagem.size, DO_BOTAO if fora else EM_VOLTA
         x, y = round(ponto[0]), round(ponto[1])

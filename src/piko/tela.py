@@ -99,6 +99,7 @@ class Tela:
     celulas: tuple[str, ...] = ()  # conteúdo das tabelas, só para leitura
     tabelas: tuple[Caixa, ...] = ()  # onde ficam as grades de um programa instalado
     pagina: bool = False  # é um site: os campos são da página, não do navegador
+    area: Caixa | None = None  # onde a página está, sem as barras do navegador
     endereco: str = ""
     abas: tuple[Botao, ...] = ()
     foco_na_barra: bool = False
@@ -383,6 +384,7 @@ def ler(dados: dict, rotulos: list[str] | None = None, escritos: Sequence[tuple[
         ]
 
     janela = dados.get("window") or {}
+    areas = [c for p in moldura.paginas if _e_pagina(p) and (c := _caixa(p))]
     return Tela(
         janela=janela.get("id", ""),
         titulo=janela.get("title", ""),
@@ -399,6 +401,7 @@ def ler(dados: dict, rotulos: list[str] | None = None, escritos: Sequence[tuple[
         celulas=tuple(celulas),
         tabelas=() if moldura.paginas else tuple(tabelas),  # site usa tabela também para arrumar os campos
         pagina=bool(moldura.paginas),
+        area=max(areas, key=lambda c: c.largura * c.altura, default=None),
         endereco=moldura.endereco,
         abas=tuple(moldura.abas),
         foco_na_barra=bool(moldura.foco),

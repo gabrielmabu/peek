@@ -24,6 +24,7 @@ sys.path.insert(0, str(AQUI.parent.parent / "src"))
 from piko.assistente.ferramentas import Ferramentas  # noqa: E402
 from piko.mao import Mao  # noqa: E402
 from piko.teclado import bloqueada, dona  # noqa: E402
+from piko.visao import mudou  # noqa: E402
 
 recebidos, cartoes, problemas = [], [], []
 
@@ -191,20 +192,24 @@ def exportar(demora):
     print(f"\n== “Salvar como” abre em {demora / 1000:.1f} s", flush=True)
     f.novo_pedido(f"exporta o relatório em Excel, troca o nome para {nome} e salva")
     cartoes.clear()
-    endereco = f"http://127.0.0.1:{servidor.server_port}/?demora={demora}"
+    endereco = f"http://127.0.0.1:{servidor.server_port}/?demora={demora}&resposta=1200"
     abertos.append(subprocess.Popen([sys.argv[1], *opcoes, endereco]))
     j = esperar(lambda: pagina_pronta(f"Piko Relatório {demora}"), 60)
     assert j, "a página não abriu"
 
     usar("olhar", janela=j)
     antes = ponto(j, "Exportar")
+    time.sleep(1.5)  # a IA pensa, e o relógio da página anda
     f.nova_volta()  # a IA viu essa imagem e mandou dois cliques de uma vez
     usar("clicar_em", janela=j, **antes, descricao="botão Exportar", tipo="simples")
+    resposta = f.fotos[j]
     segundo = usar("clicar_em", janela=j, **antes, descricao="tipo do relatório", tipo="simples")
     conferir("não repetiu o clique no lugar de antes", "a tela mudou" in segundo.get("erro", ""))
     f.nova_volta()
     usar("ler_tela", janela=j, procurar="")
-    conferir("a resposta do primeiro clique já era a tela nova", bool(f.telas[j].botao("Excel")))
+    conferir("a tela nova apareceu", bool(f.telas[j].botao("Excel")))
+    agora = f._fotografar(j)
+    conferir("a imagem do primeiro clique já era a da tela nova", not mudou(resposta, agora, (antes["x"], antes["y"])))
     r = usar("clicar_em", janela=j, **ponto(j, "Excel"), descricao="Excel", tipo="simples")
     foto(f"{demora}-depois-do-excel")
     if "janela_nova" not in r:
