@@ -26,7 +26,7 @@ GRAVAM = set(PERIGOSOS) | {
     "salvar", "gravar", "confirmar", "ok", "sim", "finalizar", "concluir", "aprovar", "faturar", "comprar",
     "assinar", "publicar", "compartilhar", "postar", "responder", "encaminhar", "instalar", "desinstalar",
     "aceitar", "aceito", "concordo", "autorizar", "permitir", "processar", "lancar", "reservar", "agendar",
-    "send", "delete", "pay", "buy", "submit", "post", "share", "publish", "accept", "allow", "confirm", "save",
+    "send", "delete", "pay", "buy", "submit", "post", "share", "publish", "accept", "allow", "confirm", "save", "yes",
 }  # fmt: skip
 COFRES = {"1password", "bitwarden", "keepass", "keepassxc", "lastpass", "dashlane", "credentialuibroker"}
 TERMINAIS = {"cmd", "powershell", "pwsh", "windowsterminal", "conhost", "wt", "bash", "regedit", "mmc", "ssh"}

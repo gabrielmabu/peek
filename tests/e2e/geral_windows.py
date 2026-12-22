@@ -28,7 +28,7 @@ f.pode_ver = lambda: True
 f.novo_pedido("abre o bloco de notas e o example.com")
 
 
-def usar(nome, **dados):
+def usar(nome, /, **dados):
     t = time.perf_counter()
     texto, erro = f.usar(nome, dados)
     print(f"{nome} {time.perf_counter() - t:.2f}s {'ERRO ' if erro else ''}{texto[:900]}", flush=True)

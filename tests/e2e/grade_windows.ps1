@@ -13,5 +13,10 @@ $gravar.Add_Click({
   [IO.File]::WriteAllText($Saida, (ConvertTo-Json @{ itens = $linhas } -Depth 4 -Compress), (New-Object Text.UTF8Encoding $false))
   $aviso.Text = "$($linhas.Count) itens gravados"
 })
-$janela.Controls.AddRange(@($grade, $gravar, $aviso))
+$excluir = New-Object Windows.Forms.Button -Property @{ Text = 'Excluir tudo'; Left = 16; Top = 340; Width = 120 }
+$excluir.Add_Click({
+  $r = [Windows.Forms.MessageBox]::Show("Excluir todos os itens?", 'Confirme', 'YesNo')
+  if ($r -eq 'Yes') { $grade.Rows.Clear(); $aviso.Text = "Tudo exclu$([char]0xED)do" }
+})
+$janela.Controls.AddRange(@($grade, $gravar, $excluir, $aviso))
 [void]$janela.ShowDialog()

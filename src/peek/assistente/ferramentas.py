@@ -457,16 +457,21 @@ class Ferramentas(Mesa):
         if self.devagar:
             time.sleep(0.6)
         ids = {k["id"] for k in self.mao.janelas()}
+        aviso = {}
         try:
             self.mao.clicar(alvo.ref)
         except ErroMao as erro:
-            # Alguns controles só reagem ao mouse. Repete só se nada tiver sido enviado.
-            if not (erro.pode_repetir and alvo.caixa):
+            if erro.codigo == "TIMEOUT":
+                # Botão que abre um “Tem certeza?” só responde quando a pergunta fecha. O clique foi.
+                aviso = {"aviso": "o programa demorou a responder ao clique. Olhe a tela antes de clicar de novo"}
+            elif erro.pode_repetir and alvo.caixa:
+                # Alguns controles só reagem ao mouse. Repete porque nada tinha sido enviado.
+                self._preparar(j)
+                self.mao.clicar_no_ponto(alvo.caixa.x + alvo.caixa.largura / 2, alvo.caixa.meio)
+            else:
                 raise
-            self._preparar(j)
-            self.mao.clicar_no_ponto(alvo.caixa.x + alvo.caixa.largura / 2, alvo.caixa.meio)
         self.vez.terminei()
-        return self._depois(janela, set(tela.textos), ids, tela)
+        return {**self._depois(janela, set(tela.textos), ids, tela), **aviso}
 
     def _apertar_teclas(self, janela: str, teclas: str) -> dict:
         j = self._janela(self._real(janela))

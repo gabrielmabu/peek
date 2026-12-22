@@ -24,7 +24,7 @@ f.pode_ver = lambda: True
 f.novo_pedido("teste")
 
 
-def usar(nome, **dados):
+def usar(nome, /, **dados):
     t = time.perf_counter()
     texto, erro = f.usar(nome, dados)
     print(f"{nome} {time.perf_counter() - t:.2f}s {'ERRO ' if erro else ''}{texto[:700]}", flush=True)
@@ -64,6 +64,15 @@ try:
     print("GRAVADO:", gravado)
     assert gravado == linhas, "a grade ficou diferente"
     assert any("Gravar itens" in c for c in cartoes)
+    # Pergunta de confirmação: o botão só responde quando ela fecha.
+    r = usar("clicar", janela=j, botao="Excluir tudo")
+    pergunta = next((x["id"] for x in r["janelas_novas"] if x["titulo"] == "Confirme"), None)
+    assert pergunta, "não viu a pergunta que abriu"
+    usar("ler_tela", janela=pergunta)
+    sim = next(b.rotulo for b in f.telas[pergunta].botoes if b.rotulo in ("Yes", "Sim"))
+    usar("clicar", janela=pergunta, botao=sim)
+    time.sleep(1)
+    assert "Tudo excluído" in json.dumps(usar("ler_tela", janela=j), ensure_ascii=False)
     print("GRADE OK")
 finally:
     subprocess.run(["taskkill", "/F", "/T", "/PID", str(programa.pid)], check=False, capture_output=True)
