@@ -193,7 +193,7 @@ def pedir(
             503: "o modelo está sobrecarregado agora",
         }
         detalhe = erro.read(6000).decode("utf-8", "replace")
-        achado = re.search(r'"message"\s*:\s*"((?:[^"\\]|\\.){1,200})', detalhe)
+        achado = re.search(r'"(?:message|detail)"\s*:\s*"((?:[^"\\]|\\.){1,200})', detalhe)
         complemento = f" ({achado[1]})" if achado else ""
         texto = f"{motivos.get(erro.code, f'o modelo respondeu com erro {erro.code}')}{complemento}"
         if erro.code in (429, 500, 502, 503, 504):

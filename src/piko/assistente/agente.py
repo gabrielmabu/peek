@@ -17,6 +17,10 @@ PROMETE = re.compile(
     r"(?:(?:certo|ok|claro|beleza|entendi|combinado|perfeito|pronto) )?(?:eu )?(?:ja |agora )?(?:vou|irei) "
     r"(?!(?:te |lhe )?(?:avis|lembr|esper|aguard|precis|fica|guard|anot))"
 )
+PEDE = re.compile(
+    r"\b(?:confirm[ea]|me (?:diga|diz|fala|fale|conta|conte|informe|passa|passe)|informe|preciso (?:saber|que))\b"
+)
+SE_QUISER = re.compile(r"\b(?:se (?:quiser|precisar|preferir|for|tiver)|qualquer coisa|quando (?:quiser|precisar))\b")
 COBRANCA = "Se ainda falta alguma coisa, faça agora. Se já acabou, conte em uma frase, no passado, o que ficou feito."
 
 INSTRUCAO = """Você é o Piko, um assistente que vive na tela do computador e usa os programas pela pessoa.
@@ -164,7 +168,7 @@ class Agente:
                     continue
                 if not resposta:
                     return self._dizer("Não consegui terminar a resposta. Pode repetir?")
-                if not cobrado and "?" not in resposta and PROMETE.match(normalizar(resposta)):
+                if not cobrado and not pergunta(resposta) and PROMETE.match(normalizar(resposta)):
                     cobrado = True
                     self._novo_recado(COBRANCA)
                     continue
@@ -300,6 +304,12 @@ class Agente:
         if recado := self._recados():
             resultados.append({"type": "text", "text": f"<agora>{recado}</agora>"})
         self.historico.append({"role": "user", "content": resultados})
+
+
+def pergunta(texto: str) -> bool:
+    """Ele está esperando uma resposta? “Confirme a quantidade para eu salvar.” também é pergunta."""
+    fim = re.split(r"(?<=[.!?])\s+", texto.strip())[-2:]  # às vezes ele pergunta e ainda explica por quê
+    return any("?" in f or PEDE.search(normalizar(f)) and not SE_QUISER.search(normalizar(f)) for f in fim)
 
 
 def separar_frases(texto: str) -> tuple[list[str], str]:

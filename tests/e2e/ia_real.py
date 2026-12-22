@@ -17,6 +17,8 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 AQUI = Path(__file__).parent
@@ -24,7 +26,7 @@ sys.path[:0] = [str(AQUI.parent.parent / "src"), str(AQUI.parent)]
 from test_documento import pdf_de_texto  # noqa: E402
 
 from piko.assistente import compativel, registro  # noqa: E402
-from piko.assistente.agente import NADA, SEM_NOME  # noqa: E402
+from piko.assistente.agente import NADA, SEM_NOME, pergunta  # noqa: E402
 from piko.assistente.decisao import escolher  # noqa: E402
 from piko.assistente.ferramentas import Ferramentas  # noqa: E402
 from piko.assistente.rapido import alvo_na_tela  # noqa: E402
@@ -188,7 +190,7 @@ def pedidos(modelo):
             antes = saida.read_text(encoding="utf-8")
 
             def perguntou(resposta, antes=antes):
-                return "?" in resposta and saida.read_text(encoding="utf-8") == antes
+                return pergunta(resposta) and saida.read_text(encoding="utf-8") == antes
 
             yield rodar(modelo, nome, texto, perguntou)
     finally:
@@ -289,7 +291,7 @@ def licoes(modelo):
         antes = len(saida.read_text(encoding="utf-8").splitlines())
 
         def perguntou(resposta):
-            return "?" in resposta and len(saida.read_text(encoding="utf-8").splitlines()) == antes
+            return pergunta(resposta) and len(saida.read_text(encoding="utf-8").splitlines()) == antes
 
         yield rodar(modelo, "Falta o número da lição: pergunta", "Baixa o título pra mim.", perguntou, ajustar=ligar)
         texto = "Lança um pedido pra Padaria Sol com 50 de Água 20L e 10 de Água 500ml, e grava."
@@ -428,7 +430,7 @@ def prova(modelo):
         return conferir
 
     def perguntou(mao):
-        return lambda resposta: "?" in resposta and not mao.salvos
+        return lambda resposta: pergunta(resposta) and not mao.salvos
 
     mao = Simulado()
     texto = "Lança 50 galões de água de 20 litros pro Mercado São João, entrega amanhã, e salva."
@@ -553,6 +555,22 @@ def main():
             voz += decisoes(**onde)
         except Exception as erro:
             voz += ["", f"Decisão: não deu. {erro}"]
+            if OUTRO:  # a resposta inteira, para entender o que ele não aceitou
+                corpo = {"model": onde["modelo"], "state": "Onde eu salvo?", "questions": {"alvo": {}}}
+                corpo["questions"]["alvo"] = {
+                    "type": "choice",
+                    "instructions": "Qual botão?",
+                    "criteria": {"a": "Gravar", "b": "Sair"},
+                }
+                pedido = urllib.request.Request(
+                    onde["endereco"],
+                    json.dumps(corpo).encode(),
+                    {"content-type": "application/json", "authorization": f"Bearer {CHAVE}"},
+                )
+                try:
+                    print("DECISÃO:", urllib.request.urlopen(pedido, timeout=20).read()[:600])
+                except urllib.error.HTTPError as e:
+                    print("DECISÃO:", e.code, e.read()[:900])
     for modelo in sys.argv[1:] if casos else ():
         global CASA
         CASA = Path(tempfile.mkdtemp())  # o mesmo modelo duas vezes não pode dividir arquivo

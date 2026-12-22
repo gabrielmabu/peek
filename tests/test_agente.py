@@ -152,6 +152,15 @@ def test_copia_recusada_nao_atrapalha():
     assert sum("cachedContents" in caminho for _, caminho, _ in recebidos) == 1
 
 
+def test_pergunta_sem_ponto_de_interrogacao():
+    assert agente.pergunta("Quantos galões?") and agente.pergunta(
+        "Preenchi tudo. Qual é o cliente? Tenho dois parecidos."
+    )
+    assert agente.pergunta("Deixei em 1 unidade. Por favor, confirme a quantidade para eu poder salvar.")
+    assert not agente.pergunta("Pronto, lancei 50 galões. Se precisar de mais alguma coisa, me diga.")
+    assert not agente.pergunta("Lancei 50 galões, e o sistema confirmou o pedido 1001.")
+
+
 def test_quem_promete_e_para_e_cobrado_uma_vez():
     """Aconteceu com a IA de verdade: ela gravou o pedido e terminou com “vou lançar”."""
     _, f, _ = preparar()

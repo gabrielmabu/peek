@@ -32,7 +32,7 @@ from ..perfil import PERIGOSOS, pasta_de_dados
 from ..teclado import PessoaNoComando, parada_ha, som
 from ..texto import normalizar
 from . import modelos, registro
-from .agente import NADA, SEM_NOME, Agente
+from .agente import NADA, SEM_NOME, Agente, pergunta
 from .atalho import DoisEsc, escutar_atalho
 from .atencao import HA_FALA, PARAR, Atencao, resposta, tirar_nome
 from .avatar import Avatar, Balao, Escrever, atravessar, desenhar
@@ -845,7 +845,7 @@ class Assistente(QObject):
         f = self._ferramentas()
         refazer = ""
         if tipo == "errou":
-            if self.resposta_anterior.endswith("?") or not self.ultimo_pedido:
+            if pergunta(self.resposta_anterior) or not self.ultimo_pedido:
                 return ""  # era resposta a uma pergunta dele, ou não há o que corrigir
             if f.ultimo_alvo:
                 tipo, (refazer, nome) = "onde", f.ultimo_alvo
@@ -1065,11 +1065,11 @@ class Assistente(QObject):
             self._descansar()
         if texto.strip() == NADA:
             self.atencao.prolongar(0)  # era conversa de outra pessoa: volta a exigir o nome
-        if texto.rstrip().endswith("?") and not self.conector and not self._parar.is_set():
+        if pergunta(texto) and not self.conector and not self._parar.is_set():
             self._abrir_caixa("Responda aqui, ou fale" if self._acordado() else "Responda aqui e aperte Enter")
             self.balao.some.start(90_000)  # uma pergunta espera a pessoa
         # Com o Gemini ouvindo, só uma pergunta reabre o microfone. Senão, cada resposta mandaria a sala para fora.
-        self.conversa = self.conversa and texto.rstrip().endswith("?")
+        self.conversa = self.conversa and pergunta(texto)
 
     def _falhou(self, texto: str) -> None:
         self._acabou()

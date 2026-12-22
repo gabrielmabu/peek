@@ -25,7 +25,7 @@ env:
 jobs:
   medir:
     # A prova usa uma tela simulada, e o Linux começa mais rápido.
-    runs-on: ${{ startsWith(inputs.casos, 'prova') && 'ubuntu-24.04' || 'windows-latest' }}
+    runs-on: ${{ (startsWith(inputs.casos, 'prova') || inputs.casos == 'decisao') && 'ubuntu-24.04' || 'windows-latest' }}
     environment: ${{ inputs.servico == 'nvidia' && 'NVIDIA_API_KEY' || 'GEMINI_API_KEY' }}  # onde está cada chave
     timeout-minutes: 40
     steps:
