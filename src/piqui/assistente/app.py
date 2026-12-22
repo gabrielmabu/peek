@@ -32,8 +32,8 @@ from .agente import NADA, SEM_NOME, Agente
 from .atalho import DoisEsc, escutar_atalho
 from .atencao import HA_FALA, PARAR, Atencao, resposta, tirar_nome
 from .avatar import Avatar, Balao, Escrever, atravessar, desenhar
-from .compativel import AgenteCompativel, pedir
-from .config import Config, abrir_com_o_windows, guardar_chave, ler_chave, ligar_ao_claude
+from .compativel import AgenteCompativel, Recusado, pedir
+from .config import Config, abrir_com_o_windows, apagar_chave, guardar_chave, ler_chave, ligar_ao_claude
 from .ferramentas import Ferramentas
 from .janelas import ESCUTAS, Ajustes, BoasVindas, Escuta, aviso, pedir_texto, sim_ou_nao
 from .quadro import Quadro
@@ -323,9 +323,20 @@ class Assistente(QObject):
                 self.chave_testada.emit("")
             except Exception as erro:
                 self.registro.warning("teste da chave: %s", type(erro).__name__)
-                self.chave_testada.emit(explicar(erro))
+                outra = conta == "gemini" and self._esquecer_chave_recusada(erro)
+                self.chave_testada.emit(
+                    explicar(erro) + (" Para colar outra, escolha Modelo > Gemini." if outra else "")
+                )
 
         threading.Thread(target=fio, daemon=True).start()
+
+    @staticmethod
+    def _esquecer_chave_recusada(erro: Exception) -> bool:
+        """O Gemini não aceitou a chave: apaga, para pedir outra na próxima vez em vez de insistir na errada."""
+        if isinstance(erro, Recusado) and erro.codigo in (400, 401, 403):
+            apagar_chave("gemini")
+            return True
+        return False
 
     def _chave_testada(self, erro: str) -> None:
         primeira = not self.config.apresentado
@@ -509,7 +520,7 @@ class Assistente(QObject):
             if self.conversa and not self.ocupado:
                 self.avatar.mudar("ouvindo")
         elif not vez_dela and self.ouvido.vivo:
-            self.ouvido.desligar()
+            self.ouvido.desligar(largar=False)
         if not (vez_dela or falando or self.ocupado):
             self.conversa = False
             self.porteiro.stop()
@@ -562,6 +573,8 @@ class Assistente(QObject):
         if self.preparando or (self.ouvido and self.ouvido.vivo):
             return
         if not self.config.escuta and not self.escolher_escuta():
+            return
+        if self.nuvem and not ler_chave("gemini") and not self._pedir_chave(CHAVE_DO_GEMINI, "gemini"):
             return
         self.config.microfone_ligado = True
         self.config.salvar()
@@ -632,8 +645,10 @@ class Assistente(QObject):
                 self.registro.exception("microfone")
                 erro = falha
         if erro:
+            outra = self.nuvem and self._esquecer_chave_recusada(erro)
             self.avatar.mudar("dormindo")
-            self.balao.mostrar("", f"Não consegui ligar a escuta: {erro}", 12)
+            texto = f"Não consegui ligar a escuta: {erro}."
+            self.balao.mostrar("", texto + (" Toque em mim para colar outra chave." if outra else ""), 12)
             return
         self._descansar()
         if self.nuvem:
@@ -1035,7 +1050,7 @@ class Assistente(QObject):
         item(a, "Pode olhar a tela", lambda: self._trocar("ver_tela"), self.config.ver_tela)
         item(a, "Clicar devagar, para eu acompanhar", lambda: self._trocar("devagar"), self.config.devagar)
         if self.config.liberados:
-            livres = a.addMenu("Programas com “sempre”")
+            livres = a.addMenu("Liberados com “sempre”")
             for p in self.config.liberados:
                 nome = f"ler a pasta {Path(p[4:]).name}" if p.startswith("ler ") else NOMES.get(p, p)
                 item(livres, nome, lambda x=p: self._proibir(x), True)

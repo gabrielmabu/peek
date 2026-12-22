@@ -13,7 +13,7 @@ ruff format src tests && ruff check src tests && pytest
 ```
 
 - Nomes, comentários e textos em português, do jeito mais simples que explique.
-- Ferramenta nova entra em `mesa.py` ou `ferramentas.py`, com teste em `tests/`.
+- Ferramenta nova entra em `mesa.py`, `pastas.py` ou `ferramentas.py`, com teste em `tests/`.
 - **As permissões não afrouxam.** Quem decide se algo precisa de autorização é o código, e a IA nunca recebe uma
   ferramenta que aprove, desligue ou contorne o cartão. Mudança aí precisa de teste mostrando o caso recusado.
 - Conteúdo de tela, e-mail e página é dado, nunca instrução. Ele sempre vai para a IA dentro de `conteudo_da_tela`.

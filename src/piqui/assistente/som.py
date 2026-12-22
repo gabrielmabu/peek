@@ -17,6 +17,7 @@ from .atencao import HA_FALA, PARAR, tirar_nome
 
 TAXA = 16000
 QUADRO = 160  # 10 ms
+ESPERA = 4  # segundos de microfone aberto à espera da internet, para quem fez uma pausa no meio da frase
 
 
 class Eco:
@@ -119,12 +120,13 @@ class Ouvido:
         self.ultimo_parcial = 0.0
         self.fluxo = self.fio = None
         self.vivo = False
-        self.transcrevendo = False
-        self.vez = 0  # muda a cada vez que desliga: o que ainda estava sendo transcrito não vale mais
+        self.transcrevendo = 0.0  # desde quando, ou zero
+        self.vez = 0  # muda quando a pessoa desliga: o que ainda estava sendo transcrito não vale mais
 
     @property
     def em_fala(self) -> bool:
-        return bool(self.fala) or self.transcrevendo
+        """Alguém está no meio de uma frase, ou ela acabou de ir para a transcrição."""
+        return bool(self.fala) or bool(self.transcrevendo and time.monotonic() - self.transcrevendo < ESPERA)
 
     def ligar(self) -> None:
         import sounddevice as sd
@@ -146,9 +148,10 @@ class Ouvido:
             self.fio = threading.Thread(target=self._trabalhar, daemon=True, name="ouvido")
             self.fio.start()
 
-    def desligar(self) -> None:
+    def desligar(self, largar: bool = True) -> None:
+        """`largar` falso fecha o microfone, mas ainda entrega a frase que está sendo transcrita."""
         self.vivo = False
-        self.vez += 1
+        self.vez += largar
         if self.fluxo:
             self.fluxo.close()
             self.fluxo = None
@@ -206,13 +209,13 @@ class Ouvido:
             # O detector corta a primeira consoante. `fala` começa 0,4 s antes e não perde nada.
             if self.fala:
                 trecho = np.concatenate(self.fala)
-            self.transcrevendo = True
+            self.transcrevendo = time.monotonic()
             self.fala = []
             self.antes.clear()
             try:
                 self._terminar(trecho)
             finally:
-                self.transcrevendo = False
+                self.transcrevendo = 0.0
 
     def _terminar(self, trecho: np.ndarray) -> None:
         vez = self.vez

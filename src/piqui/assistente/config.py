@@ -67,6 +67,13 @@ def guardar_chave(chave: str, conta: str = "anthropic") -> None:
     keyring.set_password(SERVICO, conta, chave.strip())
 
 
+def apagar_chave(conta: str) -> None:
+    with contextlib.suppress(Exception):  # não estava guardada
+        import keyring
+
+        keyring.delete_password(SERVICO, conta)
+
+
 def configs_do_claude() -> list[Path]:
     """Onde o aplicativo do Claude guarda a configuração. Pode haver mais de um lugar no mesmo computador.
 
