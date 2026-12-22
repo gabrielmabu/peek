@@ -1,0 +1,380 @@
+"""Ensinar e repetir: “me mostra onde está”, “faz pra eu ver” e a correção feita no cartão.
+
+O que a pessoa ensina vira um arquivo (piko.licoes), e quem repete é este código. A IA só escolhe a lição e diz os
+valores. As travas são as mesmas de sempre: gravar, enviar e apagar abrem o cartão, também dentro de uma lição.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+from dataclasses import replace
+
+from ..executor import NaoDeu
+from ..licoes import Licao, Licoes, Lugar, Passo, generalizar, mesma_janela
+from ..mao import ErroMao
+from ..tela import Botao, Campo, Tela
+from ..texto import normalizar, numeros
+from .aprendiz import Olheiro, controle_em
+
+ABRE = 10  # segundos para a janela do passo seguinte aparecer
+
+
+def esquemas(objeto, texto) -> list[dict]:
+    def f(nome: str, descricao: str, /, **p) -> dict:
+        return {"name": nome, "description": descricao, "input_schema": objeto(**p)}
+
+    return [
+        f(
+            "pedir_para_mostrar",
+            "Pede para a pessoa ensinar, e guarda para as próximas vezes. tipo onde: ela clica em cima do botão ou "
+            "campo que você não achou ou errou; nada é apertado. tipo como: ela faz a tarefa uma vez, e você aprende "
+            "os passos; ao voltar, a tarefa já está feita, não repita.",
+            janela=texto("id da janela"),
+            o_que=texto("o botão, campo ou tarefa, com as palavras da pessoa e sem os valores que mudam"),
+            tipo={"type": "string", "enum": ["onde", "como"]},
+        ),
+        f(
+            "seguir_licao",
+            "Faz uma tarefa que a pessoa ensinou, com os passos dela. Em valores vai só o que muda desta vez. Faltou "
+            "algum que ela não disse? Pergunte antes. Se parar no meio, resolva o passo e continue do seguinte.",
+            licao=texto("código, como l1"),
+            valores={"type": "array", "items": objeto(campo=texto("nome do campo"), valor=texto("o que escrever"))},
+            do_passo={"type": "integer", "description": "1 para começar do início"},
+        ),
+    ]
+
+
+class Ensino:
+    """Parte das Ferramentas que aprende com a pessoa."""
+
+    def iniciar_ensino(self) -> None:
+        self.licoes = Licoes()
+        self.codigos: dict[str, Licao] = {}  # l1 -> lição, como a IA as conhece neste pedido
+        self.ultimo_alvo: tuple[str, str] | None = None  # (apontar ou clicar, o que a pessoa disse)
+        self.trocados: set[tuple[str, str]] = set()  # (campo, valor) já corrigido neste pedido
+        # Quem tem janela liga estes três. Sem eles, não há como mostrar.
+        self.falar: Callable[[str], None] = lambda texto: None
+        self.mostrar_lugar: Callable[[str, list], tuple[float, float] | None] = lambda fala, alvos: None
+        self.acompanhar: Callable[[str, Olheiro | None], bool] = lambda titulo, olheiro: False
+
+    # --- o que a IA fica sabendo ---
+
+    def tarefas_ensinadas(self, pedido: str) -> list[dict]:
+        """As tarefas parecidas com o pedido, resumidas: o que muda e o que é sempre igual."""
+        self.codigos = {f"l{i}": licao for i, licao in enumerate(self.licoes.tarefas(pedido), 1)}
+        return [
+            {
+                "licao": codigo,
+                "tarefa": licao.nome,
+                "janela": licao.janela,
+                "muda": [p.alvo for p in licao.passos if p.acao == "escrever" and p.muda],
+                "sempre": {p.alvo: p.valor for p in licao.passos if p.acao == "escrever" and not p.muda},
+                "passos": len(licao.passos),
+            }
+            for codigo, licao in self.codigos.items()
+        ]
+
+    def aprendido(self, j: dict, titulo: str) -> list[str]:
+        """O que vai junto da leitura de uma janela."""
+        programa = self._programa(j)
+        achadas = (*self.licoes.lugares(programa, titulo), *self.licoes.valores(programa, titulo))
+        return [x.descrever() for x in achadas][:20]
+
+    # --- “me mostra onde está” ---
+
+    def _janela_em_uso(self) -> dict:
+        abertas = [j for j in self.mao.janelas() if j.get("title") and not j.get("minimized") and not self._nossa(j)]
+        j = next((j for j in abertas if j.get("is_focused")), None) or (abertas[0] if abertas else None)
+        if not j:
+            raise NaoDeu("não há janela aberta")
+        self._impedir(j)
+        return j
+
+    def _titulo_fixo(self, titulo: str, tela: Tela) -> str:
+        """Sem o número e o nome do cliente que o programa põe no título: na próxima vez são outros."""
+        return generalizar(titulo, (c.valor for c in tela.campos if len(c.valor.strip()) > 3))
+
+    def ensinar_onde(self, nome: str, id_: str = "") -> Licao | None:
+        """A pessoa clica em cima, e nada é apertado. None se ela desistir."""
+        j = self._janela(id_) if id_ else self._janela_em_uso()
+        self.mao.trazer_para_frente(j["id"])
+        tela = self._ler(j["id"])
+        alvos = [(c.caixa, c.rotulo) for c in (*tela.botoes, *tela.abas, *tela.campos) if c.caixa]
+        ponto = self.mostrar_lugar(f"Me mostra onde fica “{nome}”? É só clicar em cima. Eu não aperto nada.", alvos)
+        self.vez.terminei()
+        if not ponto:
+            return None
+        b = j["bounds"]
+        if not (b["x"] <= ponto[0] <= b["x"] + b["width"] and b["y"] <= ponto[1] <= b["y"] + b["height"]):
+            j = self._janela_no_ponto(*ponto)
+            tela = self._ler(j["id"])
+        alvo = controle_em(tela, *ponto)
+        rotulo = alvo.rotulo if alvo else ""
+        acao = "escrever" if isinstance(alvo, Campo) else "clicar"
+        unico = rotulo and (acao == "escrever" or tela.botao(rotulo))
+        lugar = None if unico else self._lugar_de(j, *ponto)
+        titulo = self._titulo_fixo(j.get("title", ""), tela)
+        passo = Passo(acao, rotulo, titulo, lugar=lugar)
+        return self.licoes.guardar(Licao("onde", (nome,), self._programa(j), titulo, (passo,)))
+
+    def _pedir_para_mostrar(self, janela: str, o_que: str, tipo: str) -> dict:
+        nome = " ".join(o_que.split())[:80]
+        if not nome:
+            raise NaoDeu("diga o que a pessoa deve mostrar")
+        licao = self.ensinar_onde(nome, self._real(janela)) if tipo == "onde" else self.ensinar_como(nome, self.pedido)
+        if not licao:
+            raise NaoDeu("a pessoa não quis mostrar agora. Não insista: pergunte como ela prefere seguir")
+        saida = {"aprendi": licao.descrever(), "guardado": True}
+        if tipo == "como":
+            return {**saida, "aviso": "a pessoa acabou de fazer a tarefa. Não faça de novo"}
+        return {**saida, "proximo": f"use “{nome}” como nome em clicar ou apontar"}
+
+    def _lugar_de(self, j: dict, x: float, y: float) -> Lugar:
+        from .. import figura
+
+        try:
+            cinza = figura.da_janela(self.mao, j)
+            pedaco = figura.recortar(cinza, x - j["bounds"]["x"], y - j["bounds"]["y"])
+        except (ErroMao, OSError):
+            pedaco = ""
+        return Lugar.de(x, y, j["bounds"], pedaco)
+
+    def _achar_ensinado(self, j: dict, tela: Tela, nome: str) -> tuple[Passo, Botao | Campo | None] | None:
+        """(o que foi ensinado para esse nome, o controle dele agora). O controle é None quando só há o lugar."""
+        licao = self.licoes.onde(nome, self._programa(j), tela.titulo)
+        if not licao:
+            return None
+        passo = licao.alvo
+        if passo.alvo and not passo.lugar:
+            campo = next((c for c in tela.campos if normalizar(c.rotulo) == normalizar(passo.alvo)), None)
+            achado = campo if passo.acao == "escrever" else tela.botao(passo.alvo)
+            return (passo, achado) if achado else None
+        return passo, None
+
+    def _ponto_do_lugar(self, j: dict, lugar: Lugar) -> tuple[float, float]:
+        """Onde o lugar está agora, conferido pela aparência."""
+        x, y = lugar.na_tela(j["bounds"])
+        if not lugar.figura:
+            return x, y
+        from .. import figura
+
+        canto = j["bounds"]
+        achado = figura.procurar(lugar.figura, figura.da_janela(self.mao, j), x - canto["x"], y - canto["y"])
+        if not achado:
+            raise NaoDeu("esse lugar não está mais como a pessoa mostrou. Use pedir_para_mostrar com tipo onde")
+        return canto["x"] + achado[0], canto["y"] + achado[1]
+
+    def _clicar_no_lugar(self, j: dict, passo: Passo, nome: str) -> dict:
+        """Clica no que não tem nome. Sem aparência para conferir, ou se o nome diz que grava, a pessoa autoriza."""
+        self._preparar(j)
+        x, y = self._ponto_do_lugar(j, passo.lugar)
+        self.quadro.pulso(x, y)
+        if not passo.lugar.figura or self._grava(nome):
+            if not self.autorizar(f"Clicar em “{nome}” em {j['title']}?", self._resumo(j["id"])):
+                raise NaoDeu("a pessoa não autorizou. Não tente de novo sem ela pedir")
+            self.mao.trazer_para_frente(j["id"])
+        tela, antes = self._ler(j["id"]), {k["id"] for k in self.mao.janelas()}
+        self._clique(j, x, y, vezes=2 if passo.duplo else 1)
+        self.vez.terminei()
+        return self._depois(self._apelido(j["id"]), set(tela.textos), antes, tela)
+
+    # --- “faz pra eu ver” ---
+
+    def ensinar_como(self, nome: str, pedido: str = "") -> Licao | None:
+        """A pessoa faz a tarefa uma vez. None se ela desistir ou não quiser guardar."""
+        from .. import figura
+
+        olheiro = Olheiro(
+            self.mao,
+            self._ler,
+            lambda j: not self._nossa(j) and self._pode_olhar(j),
+            lambda j: figura.da_janela(self.mao, j),
+            figura.recortar,
+        )
+        terminou = self.acompanhar(f"Faz pra eu ver: {nome}", olheiro)
+        self.vez.terminei()
+        passos = [self._decidir_o_que_muda(p, pedido or nome) for p in olheiro.passos] if terminou else []
+        if not passos:
+            return None
+        titulos = {p.janela: self._titulo_da_aula(p.janela, passos) for p in passos}
+        passos = [replace(p, janela=titulos[p.janela]) for p in passos]
+        nome = generalizar(nome, (p.valor for p in passos if p.muda))
+        programa = next((self._programa(j) for j in olheiro.janelas.values()), "")
+        licao = Licao("como", (nome,), programa, passos[0].janela, tuple(passos))
+        linhas = [(f"{i}.", p.descrever()) for i, p in enumerate(passos, 1)]
+        if not self.autorizar(f"Aprendi a {nome}. Guardo assim?", linhas):
+            return None
+        return self.licoes.guardar(licao)
+
+    @staticmethod
+    def _titulo_da_aula(titulo: str, passos: list[Passo]) -> str:
+        return generalizar(titulo, (p.valor for p in passos if p.acao == "escrever" and len(p.valor) > 3))
+
+    def _pode_olhar(self, j: dict) -> bool:
+        try:
+            self._impedir(j)
+        except NaoDeu:
+            return False
+        return True
+
+    @staticmethod
+    def _decidir_o_que_muda(passo: Passo, pedido: str) -> Passo:
+        """Muda a cada vez: o que a pessoa citou, número, data e o que é próprio de cada lançamento."""
+        from .ferramentas import AVISAR, IMPORTANTE, NUMERICO
+
+        if passo.acao != "escrever" or passo.valor in ("sim", "não"):
+            return passo
+        nome, valor, dito = normalizar(passo.alvo), normalizar(passo.valor), normalizar(pedido)
+        proprio = IMPORTANTE.search(nome) or NUMERICO.search(nome) or AVISAR.search(nome)
+        citado = valor and (f" {valor} " in f" {dito} " or numeros(passo.valor) & numeros(pedido))
+        comprido = sum(c.isdigit() for c in valor) >= 4 or len(valor.split()) >= 4
+        return replace(passo, muda=bool(proprio or citado or comprido))
+
+    # --- repetir ---
+
+    def _seguir_licao(self, licao: str, valores: list, do_passo: int = 1) -> dict:
+        ensinada = self.codigos.get(licao.strip().lower())
+        if not ensinada:
+            raise NaoDeu("não conheço essa lição. As que servem para o pedido vêm em <licoes>")
+        return self.repetir(ensinada, {normalizar(v["campo"]): str(v["valor"]) for v in valores}, int(do_passo))
+
+    def repetir(self, licao: Licao, valores: dict[str, str], do_passo: int = 1) -> dict:
+        passos, total = licao.passos, len(licao.passos)
+        i = max(1, min(total, do_passo)) - 1
+        faltam = [
+            p.alvo or "um campo sem nome"
+            for p in passos[i:]
+            if p.acao == "escrever" and p.muda and normalizar(p.alvo) not in valores
+        ]
+        if faltam:
+            raise NaoDeu(f"falta o valor de {', '.join(dict.fromkeys(faltam))}. Pergunte à pessoa e mande em valores")
+        saida: dict = {}
+        while i < total:
+            if self.parou():
+                raise NaoDeu(f"parei antes do passo {i + 1} de {total}, a pedido da pessoa")
+            passo, feitos = passos[i], 1
+            self.avisar(f"Passo {i + 1} de {total}: {passo.descrever()}")
+            try:
+                if passo.acao == "escrever":
+                    juntos = []
+                    for p in passos[i:]:
+                        if p.acao != "escrever" or p.janela != passo.janela:
+                            break
+                        juntos.append(p)
+                    self._escrever_da_licao(licao, juntos, valores)
+                    feitos = len(juntos)
+                    for feito in self.lancamentos.values():
+                        feito.avisada = not feito.palpites  # campo que a pessoa deixou vazio ao ensinar é assim mesmo
+                else:
+                    saida = self._agir_da_licao(licao, passo)
+            except (NaoDeu, ErroMao) as erro:
+                raise NaoDeu(
+                    f"parei no passo {i + 1} de {total} ({passo.descrever()}): {erro}. Resolva esse passo e continue "
+                    f"com do_passo {i + 2}, ou use pedir_para_mostrar se a tela mudou"
+                ) from None
+            i += feitos
+        return {**saida, "feito": True, "passos": total}
+
+    def _janela_do_passo(self, licao: Licao, passo: Passo, serve: Callable[[Tela], bool]) -> tuple[dict, Tela]:
+        """Espera a janela do passo aparecer, já com o que ele usa."""
+        limite, vista = time.monotonic() + ABRE, False
+        while True:
+            achadas = [
+                j
+                for j in self.mao.janelas()
+                if self._programa(j) == licao.programa
+                and not j.get("minimized")
+                and mesma_janela(passo.janela, j.get("title", ""))
+            ]
+            achadas.sort(key=lambda j: (not j.get("is_focused"), len(j.get("title", ""))))
+            for j in achadas:
+                self._impedir(j)
+                vista = True
+                tela = self._ler(j["id"])
+                if serve(tela):
+                    return j, tela
+            if time.monotonic() > limite or self.parou():
+                break
+            time.sleep(0.4)
+        if vista:
+            raise NaoDeu(f"não achei {passo.alvo or 'esse ponto'} em {passo.janela}")
+        raise NaoDeu(f"a janela “{passo.janela or licao.programa}” não está aberta")
+
+    def _campo_do_passo(self, j: dict | None, tela: Tela, passo: Passo) -> Campo | None:
+        if passo.alvo:
+            return next((c for c in tela.campos if normalizar(c.rotulo) == normalizar(passo.alvo)), None)
+        if not j or not passo.lugar:
+            return None
+        achado = controle_em(tela, *passo.lugar.na_tela(j["bounds"]))
+        return achado if isinstance(achado, Campo) else None
+
+    def _escrever_da_licao(self, licao: Licao, passos: list[Passo], valores: dict[str, str]) -> None:
+        com_nome = [p for p in passos if p.alvo]
+        j, tela = self._janela_do_passo(
+            licao, passos[0], lambda t: bool(t.campos) and all(self._campo_do_passo(None, t, p) for p in com_nome)
+        )
+        campos = []
+        for p in passos:
+            campo = self._campo_do_passo(j, tela, p)
+            if not campo:
+                raise NaoDeu(f"não achei o campo {p.alvo or 'sem nome'}")
+            campos.append({"campo": campo.id, "valor": valores.get(normalizar(p.alvo), p.valor) if p.alvo else p.valor})
+        self.telas[self._apelido(j["id"])] = tela
+        feito = self._preencher(self._apelido(j["id"]), campos)
+        if tortos := [
+            f"{c['nome']}: {c['motivo'] or 'ficou ' + c['ficou']}" for c in feito["campos"] if not c["conferido"]
+        ]:
+            raise NaoDeu("; ".join(tortos))
+
+    def _agir_da_licao(self, licao: Licao, passo: Passo) -> dict:
+        if passo.acao == "teclas":
+            j, _ = self._janela_do_passo(licao, passo, lambda t: True)
+            return self._apertar_teclas(self._apelido(j["id"]), passo.alvo)
+        if passo.lugar:
+            j, _ = self._janela_do_passo(licao, passo, lambda t: True)
+            return self._clicar_no_lugar(j, passo, passo.alvo or licao.nome)
+        j, tela = self._janela_do_passo(licao, passo, lambda t: bool((b := t.botao(passo.alvo)) and not b.travado))
+        if passo.duplo and (caixa := tela.botao(passo.alvo).caixa):
+            self._preparar(j)
+            antes = {k["id"] for k in self.mao.janelas()}
+            self._clique(j, caixa.x + caixa.largura / 2, caixa.meio, vezes=2)
+            self.vez.terminei()
+            return self._depois(self._apelido(j["id"]), set(tela.textos), antes, tela)
+        return self._clicar(self._apelido(j["id"]), passo.alvo)
+
+    # --- a correção no cartão ---
+
+    def corrigir_na_tela(self, j: dict, tela: Tela) -> list[Licao]:
+        """A pessoa arruma os campos, e a diferença vira lição. Número e data são só daquele caso."""
+        if not self.acompanhar("Arrume na tela, que eu aprendo. Toque em Pronto quando acabar.", None):
+            raise NaoDeu("a pessoa desistiu de corrigir. Pergunte o que mudar")
+        self.vez.terminei()
+        depois = self._ler(j["id"])
+        novos = {c.rotulo: c.valor.strip() for c in depois.campos if c.rotulo}
+        titulo, licoes = self._titulo_fixo(tela.titulo, depois), []
+        for c in tela.campos:
+            de, para = c.valor.strip(), novos.get(c.rotulo, "")
+            if not c.rotulo or not de or not para or normalizar(de) == normalizar(para):
+                continue
+            if c.tipo in ("marcar", "opcao") or not any(x.isalpha() for x in para) or _e_numero(de):
+                continue
+            licao = Licao("valor", (), self._programa(j), titulo, campo=c.rotulo, de=de, para=para)
+            licoes.append(self.licoes.guardar(licao))
+        return licoes
+
+    def _como_ensinado(self, j: dict, titulo: str, campo: Campo, valor: str) -> str:
+        """O valor certo, se a pessoa já corrigiu este. Insistir no mesmo pedido vale: ela pode querer o outro."""
+        chave = (normalizar(campo.rotulo), normalizar(valor))
+        if chave in self.trocados:
+            return valor
+        for x in self.licoes.valores(self._programa(j), titulo):
+            if (normalizar(x.campo), normalizar(x.de)) == chave:
+                self.trocados.add(chave)
+                return x.para
+        return valor
+
+
+def _e_numero(texto: str) -> bool:
+    limpo = texto.replace("R$", "").strip()
+    return bool(limpo) and all(c.isdigit() or c in ".,/-: " for c in limpo)

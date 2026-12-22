@@ -85,6 +85,49 @@ def alvo_na_tela(texto: str) -> tuple[str, str] | None:
     return None
 
 
+# Ensinar. “Aprende”, “vou te ensinar a…”, “olha como eu faço…”, “deixa eu te mostrar onde fica…”
+_QUERO = r"(?:(?:eu )?(?:vou|quero|posso|deixa eu|deixe eu|deixa que eu) )?"
+_AULA_ONDE = re.compile(
+    rf"{_QUERO}(?:te )?(?:mostrar|mostro|ensinar|ensino)(?: pra voce)? (?:onde|aonde)(?: e que| que)?"
+    r" (?:fica|esta|e|eu clico)(?: pra| para)?(?: o| a| os| as)?(?: botao)?(?: de| do| da)?(?: (.+))?"
+    r"|aprende onde (?:fica|esta)(?: o| a)?(?: (.+))?"
+)
+_AULA_COMO = re.compile(
+    rf"{_QUERO}te (?:mostrar|ensinar)(?: como)?(?: e que)?(?: eu| se| a gente)?(?: a)?(?: faz| faco| fazer)?(?: a| o| isso)?"
+    r"(?: (.+))?"
+    r"|(?:olha|veja|ve|presta atencao em|observa) como (?:eu |se |a gente )?(?:faz|faco|fazer)(?: a| o)?(?: (.+))?"
+    r"|aprende(?: a| como| isso| ai)*(?: (.+))?|presta atencao|(?:eu )?faco (?:pra|para) voce ver"
+)
+_ERROU = re.compile(
+    r"(?:voce |piko |pico )?errou(?: de novo| feio)?|(?:isso )?(?:ta|esta|ficou) errado"
+    r"|nao (?:e|era|foi) (?:isso|assim|esse|essa|ai|aqui)(?: nao)?|(?:voce )?clicou (?:errado|no lugar errado)"
+    r"|(?:o )?lugar errado"
+)
+
+
+def aula_pedida(texto: str) -> tuple[str, str] | None:
+    """("onde", "como" ou "errou", o nome dito), quando a pessoa quer ensinar ou diz só que ele errou."""
+    limpo = normalizar(texto)
+    if _ERROU.fullmatch(limpo):
+        return "errou", ""
+    while (menor := _ENFEITE.sub("", limpo).strip()) != limpo:
+        limpo = menor
+    for padrao, tipo in ((_AULA_ONDE, "onde"), (_AULA_COMO, "como")):
+        if m := padrao.fullmatch(limpo):
+            nome = next((g for g in m.groups() if g), "")
+            return tipo, "" if nome in ("uma tarefa", "uma coisa", "isso", "uma coisa nova") else _com_acento(
+                texto, nome
+            )
+    return None
+
+
+def _com_acento(original: str, limpo: str) -> str:
+    """O fim da frase como a pessoa disse, que é o trecho de onde `limpo` saiu."""
+    palavras = original.strip(" .,!?;:").split()
+    fim = " ".join(palavras[-len(limpo.split()) :]) if limpo else ""
+    return fim if normalizar(fim) == limpo else limpo
+
+
 def interpretar(texto: str) -> tuple[str, str] | None:
     limpo = normalizar(texto)
     while (menor := _ENFEITE.sub("", limpo).strip()) != limpo:

@@ -8,10 +8,15 @@ está com o foco. Aqui a janela é conferida antes de cada pedaço de texto.
 from __future__ import annotations
 
 import contextlib
+import os
 import re
 import subprocess
 import sys
+import threading
 import time
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 
 NO_WINDOWS = sys.platform == "win32"
 
@@ -21,6 +26,20 @@ class PessoaNoComando(Exception):
 
     def __init__(self):
         super().__init__("a pessoa está usando o mouse ou o teclado. Olhe a tela de novo antes de continuar")
+
+
+@dataclass(frozen=True)
+class Gesto:
+    """O que a pessoa fez enquanto ensina: clique, teclas ou foco (entrou num campo)."""
+
+    tipo: str
+    janela: str  # id da janela, como no agent-desktop
+    x: int = 0
+    y: int = 0
+    nome: str = ""  # do controle sob o clique, quando o Windows sabe
+    papel: str = ""
+    teclas: str = ""
+    hora: float = 0.0
 
 
 if NO_WINDOWS:
@@ -174,6 +193,108 @@ if NO_WINDOWS:
     def esc_apertado() -> bool:
         return bool(_u.GetAsyncKeyState(0x1B) & 0x8000)
 
+    # --- acompanhar a pessoa enquanto ela ensina ---
+
+    PAPEIS = {
+        12: "menuitem", 29: "cell", 30: "link", 34: "listitem", 36: "treeitem", 37: "tab", 42: "textfield",
+        43: "button", 44: "checkbox", 45: "radiobutton", 46: "combobox", 56: "button", 57: "button", 62: "button",
+    }  # fmt: skip
+    # Só atalhos e teclas de comando. Letra solta nunca é consultada: o que a pessoa digita não passa por aqui.
+    COMANDOS = {0x70 + i: f"f{i + 1}" for i in range(12)} | {0x0D: "enter", 0x1B: "esc", 0x2D: "insert", 0x2E: "delete"}
+    LETRAS = {codigo: chr(codigo).lower() for codigo in (*range(0x30, 0x3A), *range(0x41, 0x5B))}
+
+    class _Foco(ctypes.Structure):
+        _fields_ = [
+            ("tamanho", wintypes.DWORD),
+            ("marcas", wintypes.DWORD),
+            *((n, ctypes.c_void_p) for n in ("ativa", "foco", "captura", "menu", "movendo", "cursor")),
+            ("caixa", wintypes.RECT),
+        ]
+
+    def _nome_no_ponto(x: int, y: int) -> tuple[str, str]:
+        """(nome, papel) pela acessibilidade antiga do Windows, que enxerga até item de menu aberto."""
+        import pythoncom
+
+        pythoncom.CoInitialize()
+        objeto, filho = ctypes.c_void_p(), (ctypes.c_byte * 24)()
+        ler = ctypes.oledll.oleacc.AccessibleObjectFromPoint
+        ler.argtypes = [wintypes.POINT, ctypes.c_void_p, ctypes.c_void_p]
+        with _pixels_reais():
+            ler(wintypes.POINT(x, y), ctypes.byref(objeto), ctypes.byref(filho))
+        if not objeto.value:
+            return "", ""
+        controle = pythoncom.ObjectFromAddress(objeto.value, pythoncom.IID_IDispatch)
+        qual = ctypes.c_long.from_buffer(filho, 8).value if ctypes.c_ushort.from_buffer(filho).value == 3 else 0
+        nome = controle.Invoke(-5003, 0, pythoncom.DISPATCH_PROPERTYGET, True, qual)  # accName
+        papel = controle.Invoke(-5006, 0, pythoncom.DISPATCH_PROPERTYGET, True, qual)  # accRole
+        return str(nome or ""), PAPEIS.get(papel, "") if isinstance(papel, int) else ""
+
+    class _Leitor:
+        """Pergunta o nome com prazo: um programa travado não pode travar quem está olhando."""
+
+        def __init__(self):
+            self.fila = ThreadPoolExecutor(1)
+
+        def nome(self, x: int, y: int) -> tuple[str, str]:
+            try:
+                return self.fila.submit(_nome_no_ponto, x, y).result(0.4)
+            except Exception:  # sem nome, o Piko guarda o lugar e a aparência
+                self.fila.shutdown(wait=False)
+                self.fila = ThreadPoolExecutor(1)
+                return "", ""
+
+    def _campo_com_foco() -> tuple[int, int, int] | None:
+        """(controle, x, y) de onde o teclado está escrevendo, com o ponto no meio dele."""
+        dados = _Foco(tamanho=ctypes.sizeof(_Foco))
+        if not _u.GetGUIThreadInfo(0, ctypes.byref(dados)) or not dados.foco:
+            return None
+        r = wintypes.RECT()
+        _u.GetWindowRect(dados.foco, ctypes.byref(r))
+        return dados.foco, (r.left + r.right) // 2, (r.top + r.bottom) // 2
+
+    def espiar(parar: threading.Event, ao_ver: Callable[[Gesto], None]) -> None:
+        """Avisa cada clique, atalho e campo em que a pessoa entra, até `parar`. Janelas do próprio Piko não contam."""
+        abaixo: dict[int, bool] = {}
+
+        def apertou(tecla: int, conta_o_que_perdeu: bool = True) -> bool:
+            estado = _u.GetAsyncKeyState(tecla)
+            agora, antes = bool(estado & 0x8000), abaixo.get(tecla, False)
+            abaixo[tecla] = agora
+            return not antes and (agora or bool(conta_o_que_perdeu and estado & 1))
+
+        def segura(tecla: int) -> bool:
+            return bool(_u.GetAsyncKeyState(tecla) & 0x8000)
+
+        leitor, foco = _Leitor(), None
+        esquerdo = 2 if _u.GetSystemMetrics(23) else 1  # botões trocados, para canhoto
+        for tecla in (esquerdo, *COMANDOS):
+            apertou(tecla)
+        with _pixels_reais():
+            while not parar.wait(0.008):
+                frente = _u.GetForegroundWindow()
+                if apertou(esquerdo):
+                    ponto = wintypes.POINT()
+                    _u.GetCursorPos(ctypes.byref(ponto))
+                    raiz = _u.GetAncestor(_u.WindowFromPoint(ponto) or frente, 2)
+                    if raiz and _dono(raiz) != os.getpid():
+                        nome, papel = leitor.nome(ponto.x, ponto.y)
+                        ao_ver(Gesto("clique", f"w-{raiz}", ponto.x, ponto.y, nome, papel, hora=time.monotonic()))
+                    continue
+                if not frente or _dono(frente) == os.getpid():
+                    continue
+                ctrl, alt, shift = segura(0x11), segura(0x12), segura(0x10)
+                antes_da_tecla = "ctrl+" * ctrl + "alt+" * alt + "shift+" * shift
+                achadas = [antes_da_tecla + nome for tecla, nome in COMANDOS.items() if apertou(tecla)]
+                if ctrl != alt:  # os dois juntos são o AltGr, que escreve / e °
+                    achadas += [antes_da_tecla + n for tecla, n in LETRAS.items() if apertou(tecla, False)]
+                for teclas in achadas:
+                    ao_ver(Gesto("teclas", f"w-{frente}", teclas=teclas, hora=time.monotonic()))
+                agora = _campo_com_foco()
+                if agora and agora != foco:
+                    ao_ver(Gesto("foco", f"w-{frente}", agora[1], agora[2], hora=time.monotonic()))
+                foco = agora
+        leitor.fila.shutdown(wait=False)
+
     def _clicou() -> bool:
         """Algum botão do mouse foi apertado desde a última vez que perguntamos?"""
         return any([_u.GetAsyncKeyState(b) & 0x8001 for b in (1, 2, 4)])  # lista: precisa zerar os três
@@ -229,6 +350,9 @@ else:
 
     def esc_apertado() -> bool:
         return False
+
+    def espiar(parar: threading.Event, ao_ver: Callable[[Gesto], None]) -> None:
+        parar.wait()
 
     def _clicou() -> bool:
         return False

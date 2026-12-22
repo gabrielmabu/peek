@@ -23,9 +23,10 @@ from PySide6.QtWidgets import (
 )
 
 from ..avisos import Avisos
+from ..executor import NaoDeu
 from ..mao import ErroMao, Mao
 from ..perfil import PERIGOSOS, pasta_de_dados
-from ..teclado import som
+from ..teclado import PessoaNoComando, som
 from ..texto import normalizar
 from . import modelos, registro
 from .agente import NADA, SEM_NOME, Agente
@@ -38,7 +39,7 @@ from .decisao import escolher
 from .ferramentas import Ferramentas
 from .janelas import ESCUTAS, Ajustes, BoasVindas, Escuta, aviso, pedir_texto, sim_ou_nao
 from .quadro import Quadro
-from .rapido import alvo_na_tela, interpretar
+from .rapido import alvo_na_tela, aula_pedida, interpretar
 
 MODELOS = {
     "Claude Sonnet 5.6": "claude-sonnet-5-6",
@@ -60,6 +61,8 @@ PASSOS = {
     "ler_tela": "Lendo a tela…",
     "preencher": "Preenchendo…",
     "clicar": "Clicando…",
+    "seguir_licao": "Fazendo como você me ensinou…",
+    "pedir_para_mostrar": "Me mostra?",
     "apertar_teclas": "Usando o teclado…",
     "olhar": "Olhando a tela…",
     "clicar_em": "Clicando…",
@@ -99,6 +102,8 @@ NOMES = {
     "chrome": "Chrome", "msedge": "Edge", "firefox": "Firefox", "excel": "Excel", "winword": "Word",
     "powerpnt": "PowerPoint", "outlook": "Outlook", "olk": "Outlook", "explorer": "Explorador de arquivos",
 }  # fmt: skip
+PRONTO = {"pronto", "acabei", "terminei", "ja acabei", "ja terminei", "e isso", "e so isso", "so isso", "pronto acabei"}
+LARGA_ISSO = {"cancela", "cancelar", "esquece", "deixa pra la", "desisto"}
 CONTINUACAO = 4  # segundos em que o Gemini ainda ouve depois de um pedido, para quem fez uma pausa no meio
 ENQUANTO_ISSO = ("Deixa comigo.", "Um instante.", "Já estou vendo.", "Tá, vou fazer.")
 MESES = "janeiro fevereiro março abril maio junho julho agosto setembro outubro novembro dezembro".split()
@@ -120,6 +125,9 @@ class Assistente(QObject):
     andamento = Signal(str)
     pergunta = Signal(str, list, str)
     fecha_pergunta = Signal()
+    pede_lugar = Signal(str, list)
+    pede_aula = Signal(str, bool)
+    passos_vistos = Signal(list)
     pede_arquivo = Signal()
     faz_na_janela = Signal(str)
     chamado = Signal()
@@ -151,6 +159,9 @@ class Assistente(QObject):
         self._decidiu = threading.Event()
         self._voz_vale = "sim"  # sim, enviar ou nada: o que a voz pode autorizar no cartão aberto
         self._arquivo = ""
+        self._ponto: tuple[float, float] | None = None  # o lugar que a pessoa mostrou
+        self.ensinando = False
+        self.ultimo_pedido = self.resposta_anterior = ""
         self._parar = threading.Event()
 
         self.avatar, self.balao, self.escrever, self.quadro = Avatar(), Balao(), Escrever(), Quadro()
@@ -177,7 +188,10 @@ class Assistente(QObject):
         self.voz_acabou.connect(self._descansar)
         self.voz_pronta.connect(self._voz_pronta)
         self.pergunta.connect(self._perguntar)
-        self.fecha_pergunta.connect(self.balao.fechar_pergunta)
+        self.fecha_pergunta.connect(self._fechar_pergunta)
+        self.pede_lugar.connect(self._abrir_mira)
+        self.pede_aula.connect(self._abrir_aula)
+        self.passos_vistos.connect(lambda passos: self.ensinando and self.balao.detalhar(passos[-7:]))
         self.pede_arquivo.connect(self._escolher)
         self.faz_na_janela.connect(self._na_janela)
         self.chamado.connect(self._atalho)
@@ -380,6 +394,7 @@ class Assistente(QObject):
             guardar_em = None if self.conector else self._arquivo_de_avisos()
             f.avisos = Avisos(self.aviso.emit, f._escrito_em, guardar_em, lambda: self.ocupado)
             f.liberados, f.liberar = set(self.config.liberados), self._liberar
+            f.falar, f.mostrar_lugar, f.acompanhar = self._falar, self.mostrar_lugar, self.acompanhar
             self.ferramentas = f
         self.ferramentas.devagar = self.config.devagar
         return self.ferramentas
@@ -484,6 +499,9 @@ class Assistente(QObject):
 
     def tocar(self) -> None:
         """Um toque: manda parar se estiver trabalhando ou falando; senão, liga ou desliga o microfone."""
+        if self.ensinando:
+            self.decidir("sim")  # “pronto”
+            return
         if self.ocupado or (self.voz and self.voz.falando):
             self.interromper()
         elif self.nuvem and self._acordado():
@@ -509,7 +527,7 @@ class Assistente(QObject):
             return
         falando = bool(self.voz and self.voz.falando)
         vez_dela = self.conversa and self.atencao.aberta and not falando
-        if self.balao.perguntando and self._voz_vale == "nada":
+        if self.ensinando or (self.balao.perguntando and self._voz_vale == "nada"):
             vez_dela = False  # esse cartão só aceita clique
         if vez_dela and not self.ouvido.vivo:
             try:
@@ -681,6 +699,10 @@ class Assistente(QObject):
             self.balao.mostrar(texto, "", 15)
 
     def _final(self, texto: str, chamou: bool = False) -> None:
+        if self.ensinando:
+            if (dito := normalizar(texto)) in PRONTO or dito in LARGA_ISSO:
+                self.decidir("sim" if dito in PRONTO else "nao")
+            return
         if self.balao.perguntando:
             decisao = resposta(texto, para_enviar=self._voz_vale == "enviar")
             # Ação perigosa só com clique: a voz pode ser de outra pessoa.
@@ -715,6 +737,9 @@ class Assistente(QObject):
 
     def _atalho(self) -> None:
         """O atalho do teclado: a pessoa fala ou escreve, o que for melhor na hora."""
+        if self.ensinando:
+            self.decidir("sim")
+            return
         if self.ocupado:
             self.interromper()
             return
@@ -761,8 +786,14 @@ class Assistente(QObject):
             pedido, com_ele = self.fila.get()
             inicio = time.monotonic()
             try:
+                if com_ele and (aula := aula_pedida(pedido)) and (dito := self._aula(*aula, pedido)):
+                    self.respondeu.emit(dito)
+                    continue
+                self.ultimo_pedido = pedido
                 if rapido := interpretar(pedido):
                     self.respondeu.emit(self._na_hora(*rapido))
+                elif com_ele and (licao := self._ferramentas().licoes.igual(pedido)) and not licao.muda:
+                    self.respondeu.emit(self._repetir(pedido, licao))
                 elif com_ele and (alvo := alvo_na_tela(pedido)) and (dito := self._no_alvo(pedido, *alvo)):
                     self.respondeu.emit(dito)
                 else:
@@ -772,6 +803,107 @@ class Assistente(QObject):
             except Exception as erro:
                 self.registro.exception("pedido")
                 self.falhou.emit(explicar(erro))
+
+    # --- ensinar: a thread do agente espera a pessoa mostrar ---
+
+    def _aula(self, tipo: str, nome: str, pedido: str) -> str:
+        """“Vou te ensinar a…”, “deixa eu te mostrar onde fica…” ou só “errou”. Vazio: a IA responde."""
+        f = self._ferramentas()
+        refazer = ""
+        if tipo == "errou":
+            if self.resposta_anterior.endswith("?") or not self.ultimo_pedido:
+                return ""  # era resposta a uma pergunta dele, ou não há o que corrigir
+            if f.ultimo_alvo:
+                tipo, (refazer, nome) = "onde", f.ultimo_alvo
+            else:
+                tipo, nome = "como", self.ultimo_pedido
+        if not nome:
+            nome = self.ultimo_pedido if tipo == "como" and "ver" in pedido else ""
+        if not nome:
+            falta = "onde fica o botão de dar baixa" if tipo == "onde" else "a dar baixa no boleto"
+            verbo = "te mostrar" if tipo == "onde" else "te ensinar"
+            return self._dizer(f"Quero aprender! Diga o nome, assim: “vou {verbo} {falta}”.")
+        f.novo_pedido(pedido)
+        if tipo == "como":
+            licao = f.ensinar_como(nome)
+            if not licao:
+                return self._dizer("Tudo bem, não guardei nada.")
+            return self._dizer(f"Aprendi! Da próxima vez, é só pedir: {licao.nome}.")
+        licao = f.ensinar_onde(nome)
+        if not licao:
+            return self._dizer("Tudo bem. Se quiser mostrar depois, é só falar.")
+        dito = f"Aprendi: {licao.descrever()}."
+        if refazer == "clicar" and (feito := f.no_alvo(pedido, "clicar", normalizar(nome), None)):
+            dito = f"Aprendi. {feito}"
+        return self._dizer(dito)
+
+    def _repetir(self, pedido: str, licao) -> str:
+        """Uma tarefa ensinada em que nada muda: o programa faz sozinho, sem a IA."""
+        f = self._ferramentas()
+        f.novo_pedido(pedido)
+        try:
+            f.repetir(licao, {})
+        except (NaoDeu, ErroMao, PessoaNoComando) as erro:
+            return self._dizer(f"Não consegui terminar: {erro}.".split(". Resolva esse passo")[0] + ".")
+        return self._dizer("Pronto, fiz como você me ensinou.")
+
+    def mostrar_lugar(self, fala: str, alvos: list) -> tuple[float, float] | None:
+        self._ponto = None
+        self._decidiu.clear()
+        self.pede_lugar.emit(fala, alvos)
+        self._falar(fala)
+        self._esperar_a_pessoa()
+        return self._ponto
+
+    def _abrir_mira(self, fala: str, alvos: list) -> None:
+        self.avatar.mudar("ouvindo")
+        self.balao.mostrar("", fala)
+        self.quadro.abrir_mira(alvos, lambda x, y: self._mostrou((x, y)), lambda: self._mostrou(None))
+
+    def _mostrou(self, ponto: tuple[float, float] | None) -> None:
+        self.quadro.fechar_mira()
+        self._ponto = ponto
+        self.avatar.mudar("pensando")
+        self._decidiu.set()
+
+    def acompanhar(self, titulo: str, olheiro) -> bool:
+        """A pessoa mexe no programa até tocar em Pronto. Falso se ela desistir."""
+        self._sim = False
+        self._decidiu.clear()
+        self.ensinando = True
+        self.pede_aula.emit(titulo, bool(olheiro))
+        try:
+            if olheiro:
+                olheiro.contar = lambda passos: self.passos_vistos.emit(
+                    [(f"{i}.", p.descrever_agora()) for i, p in enumerate(passos, 1)]
+                )
+                self._falar("Estou olhando. Faz do seu jeito, e no fim toque em Pronto.")
+                olheiro.comecar()
+            else:
+                self._falar(titulo)
+            self._esperar_a_pessoa()
+        finally:
+            if olheiro:
+                olheiro.terminar()
+            self.ensinando = False
+        return bool(self._sim)
+
+    def _abrir_aula(self, titulo: str, com_passos: bool) -> None:
+        self.avatar.mudar("ouvindo")
+        dica = "Ou diga “pronto”" if self.ouvido and self.ouvido.vivo and not self.nuvem else ""
+        passos = [("", "Os passos aparecem aqui enquanto você faz.")] if com_passos else []
+        self.balao.perguntar(titulo, passos, "", dica, ("Cancelar", "Pronto"))
+
+    def _esperar_a_pessoa(self) -> None:
+        while not self._decidiu.wait(0.1):
+            if self._parar.is_set():
+                self._sim = False
+                self.fecha_pergunta.emit()
+                break
+
+    def _fechar_pergunta(self) -> None:
+        self.quadro.fechar_mira()
+        self.balao.fechar_pergunta()
 
     def _no_alvo(self, pedido: str, acao: str, nome: str) -> str:
         """“Onde eu clico?” e “clica em…”: acha o botão sem a IA grande. Vazio quando não dá para ter certeza."""
@@ -881,6 +1013,7 @@ class Assistente(QObject):
 
     def _respondeu(self, texto: str) -> None:
         self._acabou()
+        self.resposta_anterior = texto.strip()
         self.atencao.prolongar()
         if self._parar.is_set():
             self.balao.mostrar("", "Parei.", 4)
@@ -909,7 +1042,7 @@ class Assistente(QObject):
         self.balao.some.start(9000)
 
     def _vigiar(self) -> None:
-        if self.dois_esc.olhar():
+        if self.dois_esc.olhar() and not self.ensinando:  # ensinando, o Esc pode ser parte da tarefa
             self.interromper()
 
     def calar(self) -> None:
@@ -940,11 +1073,7 @@ class Assistente(QObject):
         self._decidiu.clear()
         self._sim = False
         self.pergunta.emit(titulo, list(detalhes), NOMES.get(sempre, sempre))
-        while not self._decidiu.wait(0.1):
-            if self._parar.is_set():
-                self._sim = False
-                self.fecha_pergunta.emit()
-                break
+        self._esperar_a_pessoa()
         self.registro.info("cartão: %s", self._sim or "não")
         return self._sim
 

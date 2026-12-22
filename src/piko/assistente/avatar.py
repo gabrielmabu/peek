@@ -323,6 +323,7 @@ class Balao(QWidget):
         fila = QGridLayout(self.botoes)
         fila.setContentsMargins(0, 4, 0, 0)
         nao, sim = QPushButton("Não"), QPushButton("Sim, pode", objectName="sim")
+        self.nao, self.sim = nao, sim
         self.sempre = QPushButton(objectName="sempre")
         for i, (botao, valor) in enumerate(((nao, "nao"), (sim, "sim"), (self.sempre, "sempre"))):
             botao.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -360,11 +361,31 @@ class Balao(QWidget):
         if segundos:
             self.some.start(int(segundos * 1000))
 
-    def perguntar(self, titulo: str, detalhes: list[tuple[str, str]], sempre: str = "", dica: str = "") -> None:
+    def perguntar(
+        self,
+        titulo: str,
+        detalhes: list[tuple[str, str]],
+        sempre: str = "",
+        dica: str = "",
+        botoes: tuple[str, str] = ("Não", "Sim, pode"),
+    ) -> None:
         self.some.stop()
-        proprio = {"abrir": "Sempre abrir", "ler": "Sempre nesta pasta"}.get(sempre.split(" ")[0])
-        self.sempre.setText(proprio or f"Sempre no {sempre}")
+        self.nao.setText(botoes[0])
+        self.sim.setText(botoes[1])
+        proprios = {"abrir": "Sempre abrir", "ler": "Sempre nesta pasta", "corrigir": "Corrigir e me ensinar"}
+        self.sempre.setText(proprios.get(sempre.split(" ")[0]) or f"Sempre no {sempre}")
         self.sempre.setVisible(bool(sempre))
+        self.ouvido.hide()
+        self.texto.setText(titulo)
+        self.texto.show()
+        self._cartao(True)
+        self.dica.setText(dica)
+        self.dica.setVisible(bool(dica))
+        self.detalhar(detalhes)
+
+    def detalhar(self, detalhes: list[tuple[str, str]]) -> None:
+        """Troca as linhas do cartão. Enquanto a pessoa ensina, elas vão chegando uma a uma."""
+        self.grade.hide()  # com ela à vista, o Qt só contaria as linhas novas na próxima volta, e o cartão sairia cortado
         while self.linhas.count():
             item = self.linhas.takeAt(0).widget()
             item.hide()
@@ -375,13 +396,7 @@ class Balao(QWidget):
             b = QLabel(valor, wordWrap=True, textFormat=Qt.TextFormat.PlainText)
             self.linhas.addWidget(a, i, 0, Qt.AlignmentFlag.AlignTop)
             self.linhas.addWidget(b, i, 1)
-        self.ouvido.hide()
-        self.texto.setText(titulo)
-        self.texto.show()
-        self._cartao(True)
         self.grade.setVisible(bool(detalhes))
-        self.dica.setText(dica)
-        self.dica.setVisible(bool(dica))
         self._abrir()
 
     def fechar_pergunta(self) -> None:

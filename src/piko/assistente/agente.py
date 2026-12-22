@@ -34,6 +34,11 @@ Como trabalhar
   curto que só apareça quando acontecer. Não fique esperando nem olhando de novo: o computador vigia sozinho.
 - Para arrumar uma pasta, veja o que há nela e mande tudo num organizar_arquivos só, com poucas pastas de nome claro.
 - Quando a pessoa quer aprender ou não sabe onde fica algo, use apontar e explique um passo por vez.
+- O que a pessoa já ensinou vem em <licoes> e em aprendido, e vale mais do que o seu palpite. Para uma tarefa de
+  <licoes>, use seguir_licao.
+- Não achou um botão ou campo, ou ela disse que você errou o lugar? pedir_para_mostrar com tipo onde. Não sabe fazer
+  a tarefa naquele sistema, ou errou os passos? Com tipo como: ela faz uma vez, e você aprende.
+- Se ela corrigir um valor ou um jeito de fazer, corrija e use lembrar com a regra, para não errar de novo.
 - Salvar, enviar, comprar e excluir abrem um cartão para a pessoa autorizar. Se ela negar, pare e pergunte o
   que mudar. Se a janela pedir licença para mouse e teclado e ela negar, não insista.
 - Só diga que salvou ou enviou se a tela mostrar isso depois do clique. Se não der para saber, diga.
@@ -180,6 +185,8 @@ class Agente:
             partes.append(f"<situacao>{situacao}</situacao>")
         except Exception:  # sem a lista de janelas, a conversa continua
             pass
+        if SEM_NOME not in pedido and (licoes := self.ferramentas.tarefas_ensinadas(pedido)):
+            partes.append(f"<licoes>{json.dumps(licoes, ensure_ascii=False)}</licoes>")
         if SEM_NOME not in pedido and (leitura := self.ferramentas.adiantar(pedido)):
             partes.append(f"<leitura>{leitura}</leitura>")
         return "\n\n".join(partes)

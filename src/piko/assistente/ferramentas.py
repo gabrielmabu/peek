@@ -33,7 +33,8 @@ from ..relatorio import OPERACOES, abrir_arquivo, coluna, criar, resumir
 from ..teclado import NO_WINDOWS, PessoaNoComando, digitar, opcoes_das_listas
 from ..tela import Botao, Campo, Tela, TelaMudou
 from ..texto import normalizar, numeros
-from . import mesa, pastas, receitas
+from . import ensino, mesa, pastas, receitas
+from .ensino import Ensino
 from .mesa import TECLAS_COM_LICENCA, TECLAS_F, TERMINAIS, Coberto, Mesa
 from .pastas import Pastas
 
@@ -110,6 +111,7 @@ ESQUEMAS = [
         janela=_texto("id da janela"),
         teclas=_texto("atalho, com + entre as teclas"),
     ),
+    *ensino.esquemas(_objeto, _texto),
     *mesa.esquemas(_objeto, _texto),
     *pastas.esquemas(_objeto, _texto),
     _ferramenta(
@@ -216,7 +218,7 @@ class Lancamento:
     avisada: bool = False  # a IA já foi mandada perguntar
 
 
-class Ferramentas(Mesa, Pastas):
+class Ferramentas(Mesa, Pastas, Ensino):
     def __init__(
         self,
         mao: Mao,
@@ -238,12 +240,15 @@ class Ferramentas(Mesa, Pastas):
         self.lancamentos: dict[str, Lancamento] = {}  # janela -> o que a IA escreveu nela neste pedido
         self.iniciar_mesa()
         self.iniciar_pastas()
+        self.iniciar_ensino()
 
     def novo_pedido(self, texto: str) -> None:
         super().novo_pedido(texto)
         self.leituras.clear()
         self.pendentes.clear()
         self.lancamentos.clear()
+        self.trocados.clear()
+        self.ultimo_alvo = None
         self.ouvir(texto, da_pessoa=True)
 
     def ouvir(self, texto: str, da_pessoa: bool = False) -> None:
@@ -271,6 +276,8 @@ class Ferramentas(Mesa, Pastas):
         iguais = Counter(normalizar(n) for n in nomes)
         nomes = [n for n in nomes if iguais[normalizar(n)] == 1]  # com dois iguais, não dá para saber qual
         achado = next((n for n in nomes if normalizar(n) == nome), "")
+        if not achado and self._achar_ensinado(self._janela(self._real(frente["id"])), tela, nome):
+            achado = nome  # apontar e clicar conhecem o nome que a pessoa ensinou
         if not achado and decidir and 2 <= len(nomes) <= 200:
             try:
                 pergunta = f"Na tela “{tela.titulo[:80]}”, qual destes faz o que a pessoa quer?"
@@ -281,6 +288,7 @@ class Ferramentas(Mesa, Pastas):
                 achado = nomes[qual]
         if not achado:
             return ""
+        self.ultimo_alvo = (acao, nome)  # se estiver errado, é isto que a pessoa vai mostrar
         if acao == "apontar":
             dados = {"janela": frente["id"], "alvo": achado, "x": 0, "y": 0, "texto": ""}
             return "" if self.usar("apontar", dados)[1] else f"É aqui: {achado}."
@@ -568,6 +576,8 @@ class Ferramentas(Mesa, Pastas):
             self.pendentes[j["id"]] = (self.pendentes[j["id"]][0], True)
         self.vez.terminei()  # a IA está vendo a tela de agora
         tela = self.telas[janela]
+        if coisas := self.aprendido(j, tela.titulo):
+            saida["aprendido"] = coisas
         self._anotar_leitura(self._lugar(j, tela), (*tela.textos, *tela.celulas, *(c.valor for c in tela.campos)))
         if ajuda := receitas.dica(j["title"], self._programa(j)):
             saida["dica"] = ajuda
@@ -582,16 +592,19 @@ class Ferramentas(Mesa, Pastas):
 
     def _preencher(self, janela: str, campos: list) -> dict:
         tela = self._utilizavel(self._tela_atual(janela))
-        perfil = self._perfil_da(tela.titulo)
+        perfil, j = self._perfil_da(tela.titulo), self._janela(tela.janela)
         por_id = {c.id: c for c in tela.campos if not c.travado}
-        itens, recusados = [], []
+        itens, recusados, trocas = [], [], []
         for pedido in campos:
             campo = por_id.get(str(pedido["campo"]).strip().lower())
             if not campo:
                 recusados.append(f"{pedido['campo']}: não existe ou está travado")
                 continue
+            valor = self._como_ensinado(j, tela.titulo, campo, str(pedido["valor"]))
+            if valor != str(pedido["valor"]):
+                trocas.append(f"{campo.rotulo}: {valor}, e não {pedido['valor']}, como a pessoa ensinou")
             try:
-                itens.append(Item(campo, *conferir_valor(campo, pedido["valor"], perfil)))
+                itens.append(Item(campo, *conferir_valor(campo, valor, perfil)))
             except ValorInvalido as erro:
                 recusados.append(f"{campo.rotulo or campo.id}: {erro}")
         if recusados:
@@ -624,6 +637,7 @@ class Ferramentas(Mesa, Pastas):
         return {
             "campos": [{"nome": r.rotulo, "conferido": r.ok, "ficou": r.lido, "motivo": r.motivo} for r in resultados],
             "salvo": False,
+            **({"troquei": trocas} if trocas else {}),
         }
 
     def _na_mao(self, tela: Tela, itens: list[Item]) -> dict[str, str]:
@@ -729,9 +743,14 @@ class Ferramentas(Mesa, Pastas):
         j = self._janela(self._real(janela))
         tela = self._ler(j["id"])
         alvo = tela.botao(botao)
-        if not alvo or alvo.travado:
+        if not alvo and (ensinado := self._achar_ensinado(j, tela, botao)):
+            passo, alvo = ensinado
+            if passo.lugar:
+                return self._clicar_no_lugar(j, passo, botao)
+        if not isinstance(alvo, Botao) or alvo.travado:
             iguais = sum(normalizar(b.rotulo) == normalizar(botao) for b in tela.botoes)
             motivo = f"há {iguais} iguais. Use olhar e clicar_em" if iguais > 1 else "leia a tela de novo"
+            motivo += ", ou use pedir_para_mostrar"
             raise NaoDeu(f"não há um único botão ativo chamado “{botao}”: {motivo}")
         if self._grava(alvo.rotulo):
             faltou, releu = self.pendentes.get(j["id"], (set(), True))
@@ -742,12 +761,19 @@ class Ferramentas(Mesa, Pastas):
             # O que aparece no cartão vem da tela agora, não do que a IA contou.
             resumo = ([("Não confirmei", nomes)] if faltou else []) + self._resumo(j["id"], tela)
             resumo += ressalvas
-            if not self.autorizar(f"Clicar em “{alvo.rotulo}” em {tela.titulo}?", resumo):
+            titulo = f"Clicar em “{alvo.rotulo}” em {tela.titulo}?"
+            decisao = self.autorizar(titulo, resumo, "corrigir" if j["id"] in self.lancamentos else "")
+            while decisao == "sempre":  # “Corrigir e ensinar”
+                for licao in self.corrigir_na_tela(j, tela):
+                    self.avisar(f"Aprendi. {licao.descrever()}")
+                tela = self._ler(j["id"])
+                decisao = self.autorizar(titulo, self._resumo(j["id"], tela), "corrigir")
+            if not decisao:
                 raise NaoDeu("a pessoa não autorizou. Não tente de novo sem ela pedir")
             nova = self._ler(j["id"])
             if [(c.rotulo, c.valor) for c in nova.campos] != [(c.rotulo, c.valor) for c in tela.campos]:
                 raise NaoDeu("os campos mudaram depois da autorização. Nada foi clicado")
-            alvo = nova.botao(botao)
+            alvo = nova.botao(alvo.rotulo)
             if not alvo:
                 raise NaoDeu("o botão sumiu antes do clique")
         elif normalizar(alvo.rotulo) not in LIVRES:

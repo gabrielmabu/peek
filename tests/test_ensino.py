@@ -1,0 +1,322 @@
+"""Ensinar e repetir, com um programa de mentira e uma pessoa de mentira."""
+
+import json
+import threading
+import time
+from types import SimpleNamespace
+
+import pytest
+from arvores import arvore, campo, no, texto
+
+pytest.importorskip("numpy")
+from piko.assistente import aprendiz, ensino  # noqa: E402
+from piko.assistente.agente import Agente  # noqa: E402
+from piko.assistente.ferramentas import Ferramentas  # noqa: E402
+from piko.licoes import Licoes, Lugar  # noqa: E402
+from piko.teclado import Gesto  # noqa: E402
+
+BOTOES = {"Novo": 10, "Localizar": 90, "Baixar": 170, "Salvar": 250}
+
+
+class Erp:
+    """Uma tela de contas a receber. O total é o programa que calcula, e Salvar ou F10 gravam."""
+
+    def __init__(self):
+        self.titulo, self.salvos, self.cliques, self.menu = "Contas a Receber", [], [], ""
+        self.sem_nome = None  # onde clicaram no desenho sem nome
+        self.limpar()
+
+    def limpar(self):
+        self.valores = {"Cliente": "", "Número": "", "Vendedor": "", "Total": ""}
+        self.foco = ""
+
+    # o que o agent-desktop faria
+
+    def janelas(self):
+        medidas = {"x": 0, "y": 0, "width": 800, "height": 600}
+        return [
+            {
+                "id": "w-1", "title": self.titulo, "pid": 1, "app_name": "erp.exe", "is_focused": True,
+                "bounds": medidas,
+            }
+        ]  # fmt: skip
+
+    def arvore(self, janela, prazo_ms=0):
+        campos = []
+        for i, (nome, valor) in enumerate(self.valores.items()):
+            estados = {"states": ["focused"]} if nome == self.foco else {}
+            papel = "combobox" if nome == "Vendedor" else "textfield"
+            campos.append(campo(nome, 100, 100 + 40 * i, f"@s:{nome}", valor, papel=papel, **estados))
+        botoes = [no("button", n, x, 20, 70, ref_id=f"@s:{n}") for n, x in BOTOES.items()]
+        return arvore(*campos, *botoes, texto(f"{len(self.salvos)} gravados", 10, 400), titulo=self.titulo)
+
+    def escrever(self, ref, valor):
+        self.valores[ref[3:]] = valor
+        self.valores["Total"] = "120,00" if self.valores["Número"] else ""
+
+    def escolher(self, ref, valor, com_teclado=False):
+        self.escrever(ref, valor)
+
+    def clicar(self, ref):
+        self.apertar(ref[3:])
+
+    def clicar_no_ponto(self, x, y, botao="left", vezes=1):
+        nome = next((n for n, bx in BOTOES.items() if bx <= x <= bx + 70 and 20 <= y <= 44), "")
+        if nome:
+            self.apertar(nome)
+        else:
+            self.sem_nome = (x, y, vezes)
+
+    def teclas(self, teclas, janela, trazer=True):
+        self.apertar(teclas)
+
+    def trazer_para_frente(self, janela):
+        pass
+
+    def apertar(self, nome):
+        self.cliques.append(nome)
+        if nome in ("Salvar", "f10"):
+            self.salvos.append(dict(self.valores))
+        if nome in ("Novo", "Salvar", "f10"):
+            self.limpar()
+
+
+class Pessoa:
+    """Faz os gestos no programa e avisa quem está olhando, como o Windows avisaria."""
+
+    def __init__(self, erp):
+        self.erp, self.ver = erp, None
+
+    def clica(self, nome, vezes=1):
+        x, y = (BOTOES[nome] + 30, 32) if nome in BOTOES else (150, 112 + 40 * list(self.erp.valores).index(nome))
+        for _ in range(vezes):
+            self.ver(Gesto("clique", "w-1", x, y, nome, "button", hora=time.monotonic()))
+        time.sleep(0.005)
+        if nome in BOTOES:
+            self.erp.apertar(nome)
+        else:
+            self.erp.foco = nome
+        time.sleep(0.12)
+
+    def digita(self, campo, valor):
+        for i in range(1, len(valor) + 1):
+            self.erp.escrever(f"@s:{campo}", valor[:i])
+            time.sleep(0.004)
+        time.sleep(0.08)
+
+    def aperta(self, teclas):
+        self.ver(Gesto("teclas", "w-1", teclas=teclas, hora=time.monotonic()))
+        self.erp.apertar(teclas)
+        time.sleep(0.1)
+
+
+@pytest.fixture
+def sala(tmp_path, monkeypatch):
+    """(erp, ferramentas, cartões, ensinar), onde `ensinar(nome, gestos)` faz uma aula inteira."""
+    monkeypatch.setenv("PIKO_PASTA", str(tmp_path))
+    monkeypatch.setattr(aprendiz, "ASSENTA", 0.02)
+    monkeypatch.setattr(aprendiz, "PAUSA", 0.02)
+    monkeypatch.setattr(ensino, "ABRE", 0.3)
+    erp, cartoes = Erp(), []
+
+    def autorizar(titulo, detalhes, sempre=""):
+        cartoes.append((titulo, detalhes, sempre))
+        return autorizar.resposta(titulo) if callable(autorizar.resposta) else autorizar.resposta
+
+    autorizar.resposta = True
+    f = Ferramentas(erp, autorizar)
+    f.vez.esperar = lambda *_: None
+    f.licoes = Licoes(tmp_path / "licoes", prontas=None)
+    monkeypatch.setattr("piko.assistente.ferramentas.NO_WINDOWS", False)
+    rapido = SimpleNamespace(sleep=lambda s: None, monotonic=time.monotonic)
+    monkeypatch.setattr("piko.assistente.ferramentas.time", rapido)
+
+    def ensinar(nome, gestos, pedido=""):
+        pessoa, pronta = Pessoa(erp), threading.Event()
+
+        def espiar(parar, ao_ver):
+            pessoa.ver = ao_ver
+            pronta.set()
+            parar.wait()
+
+        def acompanhar(titulo, olheiro):
+            olheiro.espiar, olheiro.foto = espiar, None
+            olheiro.comecar()
+            pronta.wait()
+            gestos(pessoa)
+            olheiro.terminar()
+            return True
+
+        f.acompanhar = acompanhar
+        return f.ensinar_como(nome, pedido)
+
+    return erp, f, cartoes, ensinar, autorizar
+
+
+def baixa(p):
+    p.clica("Novo")
+    p.clica("Número")
+    p.digita("Número", "4512")
+    p.clica("Vendedor")
+    p.digita("Vendedor", "Ana")
+    p.aperta("f10")
+
+
+def test_aprende_os_passos_e_so_o_que_a_pessoa_fez(sala):
+    erp, f, cartoes, ensinar, _ = sala
+    licao = ensinar("dar baixa no boleto 4512", baixa)
+    assert [(p.acao, p.alvo) for p in licao.passos] == [
+        ("clicar", "Novo"),
+        ("escrever", "Número"),
+        ("escrever", "Vendedor"),
+        ("teclas", "f10"),
+    ]  # o Total foi o programa que calculou
+    assert licao.nome == "dar baixa no boleto" and licao.programa == "erp"
+    numero, vendedor = licao.passos[1:3]
+    assert numero.muda and not vendedor.muda and vendedor.valor == "Ana"
+    titulo, linhas, _ = cartoes[-1]
+    assert "Guardo assim?" in titulo and ("3.", "Vendedor: sempre “Ana”") in linhas
+    assert len(erp.salvos) == 1
+
+
+def test_repete_com_outro_valor_e_pede_o_cartao(sala):
+    erp, f, cartoes, ensinar, _ = sala
+    ensinar("dar baixa no boleto 4512", baixa)
+    cartoes.clear()
+    f.novo_pedido("Dá baixa no boleto 9981")
+    (dica,) = f.tarefas_ensinadas("Dá baixa no boleto 9981")
+    assert dica["muda"] == ["Número"] and dica["sempre"] == {"Vendedor": "Ana"}
+    saida, erro = f.usar("seguir_licao", {"licao": "l1", "valores": [], "do_passo": 1})
+    assert erro and "Número" in saida and len(erp.salvos) == 1  # sem o número, pergunta
+    valores = [{"campo": "Número", "valor": "9981"}]
+    saida, erro = f.usar("seguir_licao", {"licao": "l1", "valores": valores, "do_passo": 1})
+    assert not erro, saida
+    assert erp.salvos[-1]["Número"] == "9981" and erp.salvos[-1]["Vendedor"] == "Ana"
+    assert any("f10" in titulo for titulo, *_ in cartoes)  # gravar continua com a pessoa
+
+
+def test_para_onde_nao_da_e_diz_o_passo(sala):
+    erp, f, _, ensinar, autorizar = sala
+    ensinar("dar baixa no boleto 4512", baixa)
+    f.novo_pedido("Dá baixa no boleto 9981")
+    f.tarefas_ensinadas("Dá baixa no boleto 9981")
+    dados = {"licao": "l1", "valores": [{"campo": "Número", "valor": "9981"}], "do_passo": 1}
+    autorizar.resposta = lambda titulo: "f10" not in titulo
+    saida, erro = f.usar("seguir_licao", dados)
+    assert erro and "passo 4 de 4" in saida and len(erp.salvos) == 1
+    erp.titulo = "Contas a Pagar"
+    saida, erro = f.usar("seguir_licao", dados)
+    assert erro and "não está aberta" in saida and "passo 1 de 4" in saida
+
+
+def test_desistir_nao_guarda_nada(sala):
+    _, f, _, ensinar, autorizar = sala
+    autorizar.resposta = False
+    assert ensinar("dar baixa no boleto 4512", baixa) is None and f.licoes.lista == []
+    f.acompanhar = lambda titulo, olheiro: False
+    assert f.ensinar_como("fechar o caixa") is None
+
+
+def test_dois_cliques_e_volta_ao_campo(sala):
+    *_, ensinar, _ = sala
+
+    def gestos(p):
+        p.clica("Número")
+        p.digita("Número", "1")
+        p.clica("Vendedor")
+        p.digita("Vendedor", "Ana")
+        p.clica("Número")  # corrige antes de seguir
+        p.digita("Número", "25")
+        p.clica("Localizar", vezes=2)
+
+    licao = ensinar("abrir a conta", gestos)
+    assert [(p.acao, p.alvo, p.valor) for p in licao.passos[:2]] == [
+        ("escrever", "Número", "25"),
+        ("escrever", "Vendedor", "Ana"),
+    ]
+    assert licao.passos[2].alvo == "Localizar" and licao.passos[2].duplo
+
+
+def test_mostra_onde_fica_e_ele_usa_o_nome_da_pessoa(sala):
+    erp, f, cartoes, _, _ = sala
+    pedidos = []
+    f.mostrar_lugar = lambda fala, alvos: pedidos.append((fala, len(alvos))) or (200, 32)
+    f.novo_pedido("x")
+    f.usar("listar_janelas", {})
+    saida, erro = f.usar("pedir_para_mostrar", {"janela": "j1", "o_que": "quitar", "tipo": "onde"})
+    assert not erro and "Baixar" in saida and "quitar" in pedidos[0][0] and pedidos[0][1] == 8
+    assert erp.cliques == []  # mostrar não aperta
+    saida, _ = f.usar("ler_tela", {"janela": "j1", "procurar": ""})
+    assert "“quitar” fica em Baixar" in json.loads(saida)["aprendido"][0]
+    assert not f.usar("clicar", {"janela": "j1", "botao": "quitar"})[1] and erp.cliques == ["Baixar"]
+    assert f.no_alvo("onde eu quito", "apontar", "quitar", None) == "É aqui: quitar."
+    f.mostrar_lugar = lambda fala, alvos: None
+    saida, erro = f.usar("pedir_para_mostrar", {"janela": "j1", "o_que": "estornar", "tipo": "onde"})
+    assert erro and "não quis mostrar" in saida
+
+
+def test_lugar_sem_nome_so_se_ainda_parecer(sala, monkeypatch):
+    np = pytest.importorskip("numpy")
+    from piko import figura
+
+    erp, f, cartoes, _, _ = sala
+    desenho = np.full((600, 800), 240, np.float32)
+    desenho[305:320, 505:560:4] = 30
+    monkeypatch.setattr(figura, "da_janela", lambda mao, j: desenho)
+    f.mostrar_lugar = lambda fala, alvos: (530, 312)
+    licao = f.ensinar_onde("gerar remessa")
+    assert licao.alvo.alvo == "" and licao.alvo.lugar.figura
+    f.novo_pedido("x")
+    f.usar("listar_janelas", {})
+    f.usar("ler_tela", {"janela": "j1", "procurar": ""})
+    saida, erro = f.usar("clicar", {"janela": "j1", "botao": "gerar remessa"})
+    assert not erro and erp.sem_nome == (530, 312, 1), saida
+    erp.sem_nome = None
+    desenho[:] = 240
+    desenho[305:320:3, 505:560] = 30  # agora é outro botão
+    saida, erro = f.usar("clicar", {"janela": "j1", "botao": "gerar remessa"})
+    assert erro and "não está mais como a pessoa mostrou" in saida and erp.sem_nome is None
+
+
+def test_corrige_no_cartao_e_acerta_da_proxima(sala):
+    erp, f, cartoes, _, autorizar = sala
+    respostas = ["sempre", True]
+    autorizar.resposta = lambda titulo: respostas.pop(0) if "Salvar" in titulo else True
+
+    def arruma(titulo, olheiro):
+        assert olheiro is None
+        erp.escrever("@s:Cliente", "PADARIA SOL LTDA")
+        erp.escrever("@s:Número", "77")
+        return True
+
+    f.acompanhar = arruma
+    f.novo_pedido("Lança 50 pra Padaria do Sol e salva")
+    f.usar("listar_janelas", {})
+    f.usar("ler_tela", {"janela": "j1", "procurar": ""})
+    campos = [{"campo": "c1", "valor": "Padaria do Sol"}, {"campo": "c2", "valor": "50"}]
+    f.usar("preencher", {"janela": "j1", "campos": campos})
+    saida, erro = f.usar("clicar", {"janela": "j1", "botao": "Salvar"})
+    assert not erro, saida
+    assert cartoes[-2][2] == "corrigir" and erp.salvos[-1]["Cliente"] == "PADARIA SOL LTDA"
+    (licao,) = f.licoes.lista  # o número era só daquele caso
+    assert (licao.campo, licao.de, licao.para) == ("Cliente", "Padaria do Sol", "PADARIA SOL LTDA")
+    f.novo_pedido("Lança 10 pra Padaria do Sol")
+    f.usar("ler_tela", {"janela": "j1", "procurar": ""})
+    saida, _ = f.usar("preencher", {"janela": "j1", "campos": campos[:1]})
+    assert erp.valores["Cliente"] == "PADARIA SOL LTDA" and "como a pessoa ensinou" in saida
+    f.usar("preencher", {"janela": "j1", "campos": campos[:1]})
+    assert erp.valores["Cliente"] == "Padaria do Sol"  # insistiu no mesmo pedido: desta vez é o outro mesmo
+
+
+def test_a_ia_recebe_as_licoes_do_pedido(sala):
+    _, f, _, ensinar, _ = sala
+    ensinar("dar baixa no boleto 4512", baixa)
+    a = Agente(None, f, lambda _: None)
+    assert "<licoes>" in a._abertura("Dá baixa no boleto 9981") and '"licao": "l1"' in a._abertura(
+        "Baixa o boleto 1, dá"
+    )
+    assert "<licoes>" not in a._abertura("Que horas são?")
+
+
+def test_lugar_de_canto():
+    assert Lugar.de(790, 590, {"x": 0, "y": 0, "width": 800, "height": 600}).canto == "baixo-direita"

@@ -1,0 +1,355 @@
+"""Lições: o que a pessoa mostrou uma vez e o Piko passa a fazer do mesmo jeito.
+
+Cada lição é um arquivo de texto na pasta `licoes`. Dá para ler, corrigir à mão e levar para outro computador.
+Quem segue os passos é o programa, não a IA: ela só escolhe a lição e diz os valores que mudam.
+
+- onde: “dar baixa” é o botão “Baixar título” da janela Contas a Receber;
+- como: os passos de uma tarefa, na ordem em que a pessoa fez;
+- valor: em Produto, quando a IA põe “Água 20L”, o certo é “Água 20L Retornável”.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import logging
+import re
+import tomllib
+from collections.abc import Iterable
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+
+from .perfil import pasta_de_dados
+from .texto import normalizar
+
+ACOES = ("clicar", "escrever", "teclas")
+CANTOS = ("cima-esquerda", "cima-direita", "baixo-esquerda", "baixo-direita")
+PRONTAS = Path(__file__).parent / "licoes_prontas"  # as que já vêm com o programa
+VAZIAS = set(
+    "a o as os um uma de do da dos das no na nos nas em e pra para pro por com que eu me te se ai la aqui isso esse "
+    "essa este esta favor agora como faz fazer faco".split()
+)
+
+
+class LicaoInvalida(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Lugar:
+    """Onde fica o que o programa não dá nome: a distância até o canto mais próximo da janela, e a aparência."""
+
+    canto: str
+    x: int
+    y: int
+    figura: str = ""  # PNG pequeno em base64
+
+    @classmethod
+    def de(cls, x: float, y: float, janela: dict, figura: str = "") -> Lugar:
+        """`janela` são as medidas dela na tela: x, y, width e height."""
+        dx, dy = x - janela["x"], y - janela["y"]
+        direita, baixo = dx > janela["width"] / 2, dy > janela["height"] / 2
+        canto = f"{'baixo' if baixo else 'cima'}-{'direita' if direita else 'esquerda'}"
+        return cls(
+            canto, round(janela["width"] - dx if direita else dx), round(janela["height"] - dy if baixo else dy), figura
+        )
+
+    def na_tela(self, janela: dict) -> tuple[float, float]:
+        x = janela["width"] - self.x if self.canto.endswith("direita") else self.x
+        y = janela["height"] - self.y if self.canto.startswith("baixo") else self.y
+        return janela["x"] + x, janela["y"] + y
+
+
+@dataclass(frozen=True)
+class Passo:
+    acao: str  # clicar, escrever ou teclas
+    alvo: str  # nome do botão, nome do campo ou o atalho
+    janela: str = ""  # título da janela em que aconteceu
+    valor: str = ""  # em escrever: o que foi posto no campo
+    muda: bool = False  # o valor é outro a cada vez
+    duplo: bool = False
+    lugar: Lugar | None = None
+
+    def descrever(self) -> str:
+        if self.acao == "clicar":
+            return f"{'dois cliques' if self.duplo else 'clicar'} em {self.alvo or 'um ponto sem nome'}"
+        if self.acao == "teclas":
+            return f"apertar {self.alvo}"
+        return f"{self.alvo or 'campo sem nome'}: {'muda a cada vez' if self.muda else f'sempre “{self.valor}”'}"
+
+    def descrever_agora(self) -> str:
+        """Enquanto a pessoa faz: o que ela acabou de pôr no campo."""
+        return f"{self.alvo or 'campo sem nome'}: {self.valor}" if self.acao == "escrever" else self.descrever()
+
+
+@dataclass(frozen=True)
+class Licao:
+    tipo: str  # onde, como ou valor
+    quando: tuple[str, ...]  # o que a pessoa diz
+    programa: str = ""
+    janela: str = ""
+    passos: tuple[Passo, ...] = ()
+    campo: str = ""  # em valor
+    de: str = ""
+    para: str = ""
+    criada: str = ""
+    arquivo: str = field(default="", compare=False)
+
+    @property
+    def nome(self) -> str:
+        return self.quando[0] if self.quando else self.campo
+
+    @property
+    def alvo(self) -> Passo:
+        return self.passos[0]
+
+    @property
+    def muda(self) -> bool:
+        """Alguma coisa nela é diferente a cada vez?"""
+        return any(p.muda for p in self.passos)
+
+    def descrever(self) -> str:
+        onde = f" ({self.janela})" if self.janela else ""
+        if self.tipo == "onde":
+            alvo = self.alvo.alvo or "um lugar sem nome"
+            return f"“{self.nome}” fica em {alvo}{onde}"
+        if self.tipo == "valor":
+            return f"{self.campo}: “{self.para}”, e não “{self.de}”{onde}"
+        return f"{self.nome}: " + "; ".join(p.descrever() for p in self.passos)
+
+
+# --- comparar o que a pessoa diz com o que ela ensinou ---
+
+
+def radicais(frase: str) -> set[str]:
+    """As palavras que importam, só com o começo: “baixar”, “baixa” e “baixei” contam como a mesma."""
+    return {p[:4] for p in normalizar(frase).split() if p not in VAZIAS and not any(c.isdigit() for c in p)}
+
+
+def parecidas(ensinado: str, dito: str) -> float:
+    """De 0 a 1: quanto do que foi ensinado aparece no que foi dito."""
+    a, b = radicais(ensinado), radicais(dito)
+    return len(a & b) / len(a) if a else 0.0
+
+
+def mesma_janela(ensinada: str, titulo: str) -> bool:
+    """O título costuma trazer número de pedido, data e nome de cliente: valem só as palavras fixas.
+
+    Um título pode ter palavras a mais, mas não outras: “Contas a Pagar” não é “Contas a Receber”.
+    """
+    a, b = (
+        {p for p in normalizar(t).split() if p not in VAZIAS and not any(c.isdigit() for c in p)}
+        for t in (ensinada, titulo)
+    )
+    if not a or not b:
+        return normalizar(ensinada) == normalizar(titulo)
+    return a <= b or b <= a
+
+
+def generalizar(frase: str, valores: Iterable[str] = ()) -> str:
+    """“dar baixa no boleto 4512 da Padaria Sol” vira “dar baixa no boleto”: o que muda não faz parte do nome."""
+    limpa = " ".join(frase.split()).strip(" .,!?;:")
+    for v in sorted((v for v in valores if len(v.strip()) > 1), key=len, reverse=True):
+        limpa = re.sub(re.escape(v.strip()), " ", limpa, flags=re.IGNORECASE)
+    limpa = re.sub(r"\S*\d\S*", " ", limpa)
+    palavras = limpa.split()
+    while palavras and normalizar(palavras[-1]) in VAZIAS:
+        palavras.pop()
+    return " ".join(palavras)[:80] or " ".join(frase.split())[:80]
+
+
+# --- arquivo ---
+
+
+def _aspas(texto: str) -> str:
+    return json.dumps(texto, ensure_ascii=False)  # o texto entre aspas do JSON também é TOML
+
+
+def escrever(licao: Licao, com_exemplos: bool = True) -> str:
+    """O texto do arquivo. Sem exemplos, não leva valor que muda nem figura: serve para mostrar a outras pessoas."""
+    linhas = [
+        "# Lição do Piko. Pode corrigir à mão: ele lê de novo sozinho.",
+        f"tipo = {_aspas(licao.tipo)}",
+        f"quando = [{', '.join(map(_aspas, licao.quando))}]",
+    ]
+    for nome in ("programa", "janela", "campo", "de", "para", "criada"):
+        if valor := getattr(licao, nome):
+            linhas.append(f"{nome} = {_aspas(valor)}")
+    for p in licao.passos:
+        linhas += ["", "[[passos]]", f"janela = {_aspas(p.janela)}", f"{p.acao} = {_aspas(p.alvo)}"]
+        if p.acao == "escrever":
+            if com_exemplos or not p.muda:
+                linhas.append(f"valor = {_aspas(p.valor)}")
+            linhas.append(f"muda = {'true' if p.muda else 'false'}  # true: o valor é outro a cada vez")
+        if p.duplo:
+            linhas.append("duplo = true")
+        if p.lugar:
+            figura = f", figura = {_aspas(p.lugar.figura)}" if com_exemplos and p.lugar.figura else ""
+            linhas.append(f"lugar = {{ canto = {_aspas(p.lugar.canto)}, x = {p.lugar.x}, y = {p.lugar.y}{figura} }}")
+    return "\n".join(linhas) + "\n"
+
+
+def _texto(dados: dict, nome: str, onde: str) -> str:
+    valor = dados.get(nome, "")
+    if not isinstance(valor, str):
+        raise LicaoInvalida(f"{onde}: “{nome}” é um texto entre aspas")
+    return valor
+
+
+def _passo(dados: dict, onde: str) -> Passo:
+    acoes = [a for a in ACOES if a in dados]
+    if len(acoes) != 1:
+        raise LicaoInvalida(f"{onde}: use um destes: {', '.join(ACOES)}")
+    lugar = None
+    if bruto := dados.get("lugar"):
+        try:
+            lugar = Lugar(str(bruto["canto"]), int(bruto["x"]), int(bruto["y"]), str(bruto.get("figura", "")))
+        except (KeyError, TypeError, ValueError):
+            raise LicaoInvalida(f"{onde}: “lugar” precisa de canto, x e y") from None
+        if lugar.canto not in CANTOS:
+            raise LicaoInvalida(f"{onde}: “canto” é um destes: {', '.join(CANTOS)}")
+    return Passo(
+        acao=acoes[0],
+        alvo=_texto(dados, acoes[0], onde),
+        janela=_texto(dados, "janela", onde),
+        valor=_texto(dados, "valor", onde),
+        muda=dados.get("muda") is True,
+        duplo=dados.get("duplo") is True,
+        lugar=lugar,
+    )
+
+
+def interpretar(conteudo: str, nome: str) -> Licao:
+    try:
+        dados = tomllib.loads(conteudo)
+    except tomllib.TOMLDecodeError as erro:
+        raise LicaoInvalida(f"{nome}: {erro}") from None
+    tipo = dados.get("tipo")
+    quando = dados.get("quando", [])
+    if tipo not in ("onde", "como", "valor"):
+        raise LicaoInvalida(f"{nome}: “tipo” é onde, como ou valor")
+    if not isinstance(quando, list) or not all(isinstance(q, str) for q in quando):
+        raise LicaoInvalida(f"{nome}: “quando” é uma lista de textos")
+    passos = dados.get("passos", [])
+    if not isinstance(passos, list) or not all(isinstance(p, dict) for p in passos):
+        raise LicaoInvalida(f"{nome}: cada passo começa com [[passos]]")
+    licao = Licao(
+        tipo=tipo,
+        quando=tuple(q.strip() for q in quando if q.strip()),
+        passos=tuple(_passo(p, f"{nome}, passo {i}") for i, p in enumerate(passos, 1)),
+        arquivo=nome,
+        **{n: _texto(dados, n, nome) for n in ("programa", "janela", "campo", "de", "para", "criada")},
+    )
+    if tipo == "valor" and not (licao.campo and licao.de and licao.para):
+        raise LicaoInvalida(f"{nome}: faltam “campo”, “de” e “para”")
+    if tipo != "valor" and not (licao.quando and licao.passos):
+        raise LicaoInvalida(f"{nome}: faltam “quando” e os passos")
+    return licao
+
+
+class Licoes:
+    """As lições guardadas. Lê a pasta de novo quando um arquivo muda."""
+
+    def __init__(self, pasta: Path | None = None, prontas: Path | None = PRONTAS):
+        self.pasta = pasta or pasta_de_dados() / "licoes"
+        self.prontas = prontas
+        self._vistos: tuple = ()
+        self._lista: list[Licao] = []
+
+    def _arquivos(self) -> list[Path]:
+        pastas = [p for p in (self.pasta, self.prontas) if p and p.is_dir()]
+        return [a for p in pastas for a in sorted(p.glob("*.toml"))]
+
+    @property
+    def lista(self) -> list[Licao]:
+        """As da pessoa primeiro: se houver uma pronta sobre a mesma coisa, vale a dela."""
+        arquivos = self._arquivos()
+        vistos = tuple((str(a), a.stat().st_mtime_ns, a.stat().st_size) for a in arquivos)
+        if vistos != self._vistos:
+            self._lista = []
+            for a in arquivos:
+                try:
+                    licao = interpretar(a.read_text(encoding="utf-8-sig"), a.stem)
+                    self._lista.append(replace(licao, arquivo=str(a)))
+                except (LicaoInvalida, OSError, UnicodeDecodeError) as erro:
+                    logging.getLogger("piko").warning("lição com problema: %s", erro)
+            self._vistos = vistos
+        return self._lista
+
+    def guardar(self, licao: Licao) -> Licao:
+        """Ensinar de novo a mesma coisa troca a lição antiga: vale a última palavra da pessoa."""
+        for antiga in list(self.lista):
+            if not self._minha(antiga) or not self._mesmo_assunto(antiga, licao):
+                continue
+            if licao.tipo == "onde" and antiga.alvo == licao.alvo:  # outro jeito de chamar o mesmo botão
+                licao = replace(licao, quando=tuple(dict.fromkeys((*antiga.quando, *licao.quando))))
+            Path(antiga.arquivo).unlink(missing_ok=True)
+        licao = replace(licao, criada=licao.criada or dt.date.today().isoformat())
+        self.pasta.mkdir(parents=True, exist_ok=True)
+        base = "-".join(normalizar(f"{licao.tipo} {licao.nome}").split())[:50].strip("-") or licao.tipo
+        base, n = re.sub(r"[^a-z0-9-]", "", base), 1
+        while (arquivo := self.pasta / (f"{base}.toml" if n == 1 else f"{base}-{n}.toml")).exists():
+            n += 1
+        arquivo.write_text(escrever(licao), encoding="utf-8")
+        return replace(licao, arquivo=str(arquivo))
+
+    def _minha(self, licao: Licao) -> bool:
+        return Path(licao.arquivo).parent == self.pasta
+
+    @staticmethod
+    def _mesmo_assunto(a: Licao, b: Licao) -> bool:
+        if a.tipo != b.tipo or a.programa != b.programa:
+            return False
+        if a.tipo == "valor":
+            mesmo = normalizar(a.campo) == normalizar(b.campo) and mesma_janela(a.janela, b.janela)
+            # “A, e não B” cancela “B, e não A”: senão uma desfaria a outra para sempre.
+            return mesmo and normalizar(b.de) in (normalizar(a.de), normalizar(a.para))
+        if a.tipo == "onde" and a.alvo == b.alvo and mesma_janela(a.janela, b.janela):
+            return True
+        nomes = {normalizar(q) for q in a.quando} & {normalizar(q) for q in b.quando}
+        return bool(nomes) and (a.tipo == "como" or mesma_janela(a.janela, b.janela))
+
+    def apagar(self, licao: Licao) -> None:
+        if self._minha(licao):
+            Path(licao.arquivo).unlink(missing_ok=True)
+
+    # --- procurar ---
+
+    def _da_janela(self, tipo: str, programa: str, titulo: str) -> list[Licao]:
+        return [
+            licao
+            for licao in self.lista
+            if licao.tipo == tipo
+            and (not licao.programa or licao.programa == programa)
+            and (not licao.janela or mesma_janela(licao.janela, titulo))
+        ]
+
+    def onde(self, nome: str, programa: str, titulo: str) -> Licao | None:
+        """O lugar que a pessoa já mostrou para isso, nesta janela."""
+        achadas = self._da_janela("onde", programa, titulo)
+        exatas = [x for x in achadas if any(normalizar(q) == normalizar(nome) for q in x.quando)]
+        iguais = [x for x in achadas if any(radicais(q) and radicais(q) == radicais(nome) for q in x.quando)]
+        return next(iter(exatas or iguais), None)
+
+    def lugares(self, programa: str, titulo: str) -> list[Licao]:
+        return self._da_janela("onde", programa, titulo)
+
+    def valores(self, programa: str, titulo: str) -> list[Licao]:
+        return self._da_janela("valor", programa, titulo)
+
+    def tarefas(self, pedido: str) -> list[Licao]:
+        """As tarefas que têm a ver com o pedido, da mais parecida para a menos."""
+        notas = [(max(parecidas(q, pedido) for q in x.quando), x) for x in self.lista if x.tipo == "como"]
+        return [x for nota, x in sorted(notas, key=lambda par: -par[0]) if nota >= 0.6][:4]
+
+    def igual(self, pedido: str) -> Licao | None:
+        """A tarefa que a pessoa pediu com as mesmas palavras. Essa nem precisa da IA, se nada muda nela."""
+        dito = radicais(pedido)
+        for x in self.lista:
+            if x.tipo == "como" and dito and any(radicais(q) == dito for q in x.quando):
+                return x
+        return None
+
+    def para_o_projeto(self) -> str:
+        """Todas num texto só, sem os valores de exemplo, para mandar a quem cuida do código."""
+        return "\n".join(escrever(x, com_exemplos=False) for x in self.lista if self._minha(x))

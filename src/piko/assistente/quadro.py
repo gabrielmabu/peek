@@ -143,6 +143,68 @@ def _pintar(p: QPainter, f: dict, quanto: float, limite: QRectF) -> None:
     p.drawPath(caminho)
 
 
+def _para_a_tela(ponto: QPointF, tela) -> tuple[float, float]:
+    """O contrário de `da_tela`: ponto lógico do Qt -> pixel físico."""
+    g, dpr = tela.geometry(), tela.devicePixelRatio()
+    return g.x() + (ponto.x() - g.x()) * dpr, g.y() + (ponto.y() - g.y()) * dpr
+
+
+class Mira(QWidget):
+    """Cobre um monitor enquanto a pessoa mostra um lugar. O clique fica aqui: o programa embaixo não recebe nada."""
+
+    escolheu = Signal(float, float)  # em pixels físicos
+    desistiu = Signal()
+
+    def __init__(self, tela, alvos: list[tuple[QRectF, str]]):
+        super().__init__()
+        f = Qt.WindowType
+        self.setWindowFlags(f.Tool | f.FramelessWindowHint | f.WindowStaysOnTopHint | f.NoDropShadowWindowHint)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setWindowTitle("Piko: mira")
+        self.setCursor(Qt.CursorShape.CrossCursor)
+        self.setMouseTracking(True)
+        self.tela, self.alvos = tela, alvos
+        self.sob: tuple[QRectF, str] | None = None
+        self.setGeometry(tela.geometry())
+
+    def _alvo(self, ponto: QPointF) -> tuple[QRectF, str] | None:
+        dentro = [(r.width() * r.height(), i) for i, (r, _) in enumerate(self.alvos) if r.contains(ponto)]
+        return self.alvos[min(dentro)[1]] if dentro else None
+
+    def mouseMoveEvent(self, e):
+        novo = self._alvo(e.globalPosition())
+        if novo is not self.sob:
+            self.sob = novo
+            self.update()
+
+    def mousePressEvent(self, e):
+        e.accept()
+
+    def mouseReleaseEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton:
+            self.escolheu.emit(*_para_a_tela(e.globalPosition(), self.tela))
+        else:
+            self.desistiu.emit()
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        # Um véu leve avisa que a tela está em outro modo. Totalmente transparente, o Windows deixaria o clique passar.
+        p.fillRect(self.rect(), QColor(23, 19, 43, 46))
+        if not self.sob:
+            return
+        caixa, nome = self.sob
+        p.translate(-self.geometry().topLeft())
+        p.setBrush(QColor(201, 242, 77, 50))
+        p.setPen(QPen(QColor(CORES["verde"]), 3))
+        p.drawRoundedRect(caixa.adjusted(-3, -3, 3, 3), 7, 7)
+        if nome:
+            ponto = [caixa.right() + 10, caixa.top() - 6]
+            forma = {"tipo": "texto", "cor": "branco", "texto": nome[:60], "pontos": ponto}
+            _pintar(p, forma, 1, QRectF(self.geometry()))
+
+
 class Quadro(QObject):
     """Pode ser chamado de qualquer thread. Os pontos chegam em pixels físicos."""
 
@@ -156,6 +218,7 @@ class Quadro(QObject):
         # Sem composição (alguns Linux), a janela transparente vira um tapume preto.
         self.disponivel = sys.platform != "linux" or bool(os.environ.get("PIKO_COMPOSITOR"))
         self.lousas: dict[str, Lousa] = {}
+        self.miras: list[Mira] = []
         self._mostrar.connect(self._por)
         self._limpar.connect(lambda: [x.limpar() for x in self.lousas.values()])
 
@@ -167,6 +230,30 @@ class Quadro(QObject):
 
     def limpar(self) -> None:
         self._limpar.emit()
+
+    def abrir_mira(self, alvos: list, escolheu, desistiu) -> None:
+        """Só na thread da janela. `alvos` são (caixa em pixels físicos, nome)."""
+        self.fechar_mira()
+        logicos: dict[str, list[tuple[QRectF, str]]] = {}
+        for caixa, nome in alvos:
+            tela, canto = da_tela(caixa.x, caixa.y)
+            dpr = tela.devicePixelRatio()
+            logicos.setdefault(tela.name(), []).append(
+                (QRectF(canto.x(), canto.y(), caixa.largura / dpr, caixa.altura / dpr), nome)
+            )
+        for tela in QGuiApplication.screens():
+            mira = Mira(tela, logicos.get(tela.name(), []))
+            mira.escolheu.connect(escolheu)
+            mira.desistiu.connect(desistiu)
+            mira.show()
+            mira.raise_()
+            self.miras.append(mira)
+
+    def fechar_mira(self) -> None:
+        for mira in self.miras:
+            mira.hide()
+            mira.deleteLater()
+        self.miras = []
 
     @contextlib.contextmanager
     def caminho_livre(self):

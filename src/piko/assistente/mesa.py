@@ -189,7 +189,7 @@ def esquemas(objeto, texto) -> list[dict]:
 
 
 BUSCADORES = ("google.com", "google.com.br", "youtube.com")
-PEDIU_PARA_LEMBRAR = re.compile(r"\b(lembr|anot|guard|memoriz|grav)")
+PEDIU_PARA_LEMBRAR = re.compile(r"\b(lembr|anot|guard|memoriz|grav|aprend|errou|errad|da proxima|sempre|o certo)")
 
 
 class Coberto(NaoDeu):
@@ -495,13 +495,20 @@ class Mesa:
 
     def _apontar(self, janela: str, alvo: str, x: float, y: float, texto: str) -> dict:
         if alvo.strip():
-            tela = self._ler(self._real(janela))
+            tela, lugar = self._ler(self._real(janela)), None
             campo = next((c for c in tela.campos if c.id == alvo or normalizar(c.rotulo) == normalizar(alvo)), None)
             achado = campo or tela.botao(alvo)
-            if not achado or not achado.caixa:
-                raise NaoDeu(f"não achei “{alvo}” na tela. Tente olhar e usar x e y")
-            c = achado.caixa
-            px, py, raio = c.x + c.largura / 2, c.meio, max(c.altura, min(c.largura, 160)) / 2 + 10
+            if not achado:
+                j = self._janela(self._real(janela))
+                passo, achado = self._achar_ensinado(j, tela, alvo) or (None, None)
+                lugar = passo and passo.lugar
+            if lugar:
+                (px, py), raio = self._ponto_do_lugar(j, lugar), 30
+            elif not achado or not achado.caixa:
+                raise NaoDeu(f"não achei “{alvo}” na tela. Tente olhar e usar x e y, ou pedir_para_mostrar")
+            else:
+                c = achado.caixa
+                px, py, raio = c.x + c.largura / 2, c.meio, max(c.altura, min(c.largura, 160)) / 2 + 10
         else:
             _, px, py = self._ponto(janela, x, y)
             raio = 30
