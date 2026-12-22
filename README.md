@@ -123,7 +123,7 @@ usar o seu plano, feche o aplicativo do Claude por completo, escolha essa opçã
 | Fica aqui | Vai para a IA que você escolheu |
 | --- | --- |
 | O som do microfone, que não é gravado. Se você escolher o Gemini para ouvir, o que falar depois do toque vai para o Google | O texto do pedido |
-| O que for dito sem chamar o Piko | O texto das janelas que ele ler para atender, e os títulos das abertas. Em "lança", "preenche" e "cadastra", a janela da frente já vai junto do pedido |
+| O que for dito sem chamar o Piko | O texto das janelas que ele ler para atender, inclusive o desenhado, que é lido aqui da foto, e os títulos das abertas. Em "lança", "preenche" e "cadastra", a janela da frente já vai junto do pedido |
 | A chave, no cofre do Windows | Uma imagem da janela, só se você autorizar |
 | O conteúdo das notas em XML: as contas são feitas aqui | Nome, pasta e data dos arquivos que ele procurar. O conteúdo, só se você autorizar |
 | O que os avisos vigiam | O que você contou no tour e as anotações, no começo de cada conversa |

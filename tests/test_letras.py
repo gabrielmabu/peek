@@ -69,6 +69,24 @@ def test_o_que_a_acessibilidade_conta_vale_mais():
     assert [c.rotulo for c in lida.campos] == ["Fornecedor"] and not lida.desenhados
 
 
+def test_lista_desenhada_que_devolve_lixo():
+    """Aconteceu no HeidiSQL, feito em Delphi: a lista de tipos de rede vinha como “鎠ۈ”."""
+    dados = arvore(campo("", 130, 20, "@s:e1", "鎠ۈ", papel="combobox"))
+    assert ler(dados).campos[0].valor == "(não consegui ler)"
+    lida = ler(dados, None, [("Tipo de rede", Caixa(20, 26, 70, 10)), ("MySQL (TCP/IP)", Caixa(136, 26, 80, 10))])
+    assert (lida.campos[0].rotulo, lida.campos[0].valor) == ("Tipo de rede", "MySQL (TCP/IP)")
+
+
+def test_nome_com_uma_letra_trocada_ainda_serve_para_a_licao():
+    from piko.assistente.ensino import _quase_igual
+
+    dados = arvore(mudo(130, 20), mudo(130, 54), mudo(130, 88))
+    nomes = ("Cliehte", 26), ("Valor total", 60), ("Valor unit", 94)
+    lida = ler(dados, None, [(n, Caixa(20, y, 60, 10)) for n, y in nomes])
+    assert _quase_igual(lida, "Cliente").rotulo == "Cliehte"
+    assert _quase_igual(lida, "Vendedor") is None and _quase_igual(lida, "Valor pago") is None
+
+
 def test_tela_dentro_da_janela_vale_a_da_frente():
     """No ERP que abre as telas dentro da janela principal, as que ficam atrás têm campos com os mesmos nomes."""
     frente = no("window", "Pedido de venda", children=[campo("Cliente", 130, 20, "@s:e1", "Sol")])

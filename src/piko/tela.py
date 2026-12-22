@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from collections.abc import Container, Iterable
+from collections.abc import Container, Sequence
 from dataclasses import dataclass, field, replace
 
 from .texto import contem, normalizar
@@ -216,12 +216,17 @@ def _com_foco(no: dict) -> bool:
     return any("focused" in (d.get("states") or []) for d in (no, *_descendentes(no)))
 
 
+def _ilegivel(valor: str) -> bool:
+    """Lista desenhada pelo programa devolve lixo no lugar do texto, como “鎠ۈ”."""
+    return any(ord(c) > 0x2FF for c in valor) and not any(c.isascii() and c.isalnum() for c in valor)
+
+
 def _letras(texto: str) -> bool:
     """É palavra, e não um número ou um risco que o leitor de imagem achou parecido com letra?"""
     return sum(c.isalpha() for c in texto) >= 2
 
 
-def ler(dados: dict, rotulos: list[str] | None = None, escritos: Iterable[tuple[str, Caixa]] = ()) -> Tela:
+def ler(dados: dict, rotulos: list[str] | None = None, escritos: Sequence[tuple[str, Caixa]] = ()) -> Tela:
     """Monta a Tela a partir da resposta do comando `snapshot`.
 
     `rotulos` são os nomes salvos pelo comando `mapear`, em ordem de leitura. `escritos` são os textos lidos da imagem
@@ -320,6 +325,11 @@ def ler(dados: dict, rotulos: list[str] | None = None, escritos: Iterable[tuple[
         for t, c in escritos
         if not any(d.x <= c.x + c.largura / 2 <= d.direita and d.y <= c.meio <= d.base for d in contados)
     ]
+    for b in brutos:
+        if b.tipo == "lista" and b.caixa and _ilegivel(b.valor):
+            c = b.caixa
+            dentro = [t for t, e in escritos if c.x <= e.x + e.largura / 2 <= c.direita and c.y <= e.meio <= c.base]
+            b.valor = " ".join(dentro) or "(não consegui ler)"
     vizinhos = _rotulos_vizinhos(brutos, textos)
     da_imagem = _rotulos_vizinhos(brutos, [(t.strip(" .,;|_-"), c) for t, c in so_na_imagem if _letras(t)], vizinhos)
     vizinhos |= da_imagem

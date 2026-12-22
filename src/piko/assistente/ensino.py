@@ -11,6 +11,7 @@ import time
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import replace
+from difflib import SequenceMatcher
 
 from ..executor import NaoDeu
 from ..licoes import ITENS, NA_TABELA, SEM_CAMPO, SENHA, Licao, Licoes, Lugar, Passo, generalizar, mesma_janela
@@ -352,7 +353,8 @@ class Ensino:
 
     def _campo_do_passo(self, j: dict | None, tela: Tela, passo: Passo) -> Campo | None:
         if passo.alvo:
-            return next((c for c in tela.campos if normalizar(c.rotulo) == normalizar(passo.alvo)), None)
+            igual = next((c for c in tela.campos if normalizar(c.rotulo) == normalizar(passo.alvo)), None)
+            return igual or _quase_igual(tela, passo.alvo)
         if not j or not passo.lugar:
             return None
         achado = controle_em(tela, *passo.lugar.na_tela(j["bounds"]))
@@ -479,6 +481,15 @@ class Ensino:
                 self.trocados.add(chave)
                 return x.para
         return valor
+
+
+def _quase_igual(tela: Tela, nome: str) -> Campo | None:
+    """Nome lido da imagem pode vir com uma letra trocada: “Cliente” num dia, “Cliehte” no outro."""
+    nome = normalizar(nome)
+    notas = [(SequenceMatcher(None, nome, normalizar(c.rotulo)).ratio(), i) for i, c in enumerate(tela.campos)]
+    notas = sorted((n for n in notas if tela.campos[n[1]].origem == "imagem"), reverse=True)
+    sozinho = len(notas) < 2 or notas[0][0] - notas[1][0] > 0.1
+    return tela.campos[notas[0][1]] if len(nome) > 4 and notas and notas[0][0] >= 0.8 and sozinho else None
 
 
 def _conferir_valores(passos: tuple[Passo, ...], do: int, valores: dict[str, str]) -> tuple[dict[str, str], dict]:
