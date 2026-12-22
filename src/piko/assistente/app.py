@@ -922,6 +922,8 @@ class Assistente(QObject):
             self._esperar_a_pessoa()
         finally:
             if olheiro:
+                if not olheiro.fila.empty():  # num computador lento, a pessoa acaba antes de ele entender tudo
+                    self._falar("Um instante, estou anotando os passos.")
                 olheiro.terminar()
             self.ensinando = False
             if self.observador and self.config.observar:

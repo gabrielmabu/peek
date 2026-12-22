@@ -13,7 +13,7 @@ from piko.assistente import aprendiz, ensino  # noqa: E402
 from piko.assistente.agente import Agente  # noqa: E402
 from piko.assistente.ferramentas import Ferramentas  # noqa: E402
 from piko.licoes import Licoes, Lugar  # noqa: E402
-from piko.teclado import Gesto  # noqa: E402
+from piko.teclado import DIRETO, Gesto  # noqa: E402
 
 BOTOES = {"Novo": 10, "Localizar": 90, "Baixar": 170, "Salvar": 250}
 
@@ -819,6 +819,92 @@ def test_tela_nova_num_computador_lento():
         o._anotar(gesto)
     assert [(p.acao, p.alvo, p.valor) for p in o.passos] == [("escrever", "Código", "10"), ("teclas", "enter", "")]
     assert o.passos[0].calcula == ("Cliente",)
+
+
+class PessoaLigeira(Pessoa):
+    """Num programa do próprio Windows, em que cada campo conta o texto dele. Não espera a leitura da tela."""
+
+    def ponto(self, nome):
+        return 200, 112 + 40 * list(self.erp.valores).index(nome)
+
+    def entra(self, nome):
+        self.erp.foco, self.chegou = nome, self.erp.valores[nome]
+        self.ver(Gesto("foco", "w-1", *self.ponto(nome), papel=DIRETO, texto=self.chegou, hora=time.monotonic()))
+        time.sleep(0.01)
+
+    def escreve(self, valor):
+        self.erp.escrever(f"@s:{self.erp.foco}", valor)
+        self.ver(Gesto("digitou", "w-1", papel=DIRETO, hora=time.monotonic()))
+        time.sleep(0.02)
+
+    def sai(self, teclas="", para=""):
+        nome, agora = self.erp.foco, self.erp.valores[self.erp.foco]
+        if agora != self.chegou:
+            self.ver(Gesto("campo", "w-1", *self.ponto(nome), papel=DIRETO, texto=agora, hora=time.monotonic()))
+        if teclas:
+            self.ver(Gesto("teclas", "w-1", papel=DIRETO, teclas=teclas, hora=time.monotonic()))
+            self.erp.apertar(teclas)
+        if para or teclas == "enter":
+            self.entra(para or self.erp.foco)
+
+
+@pytest.mark.parametrize("demora", [0.0, 0.2])
+def test_quem_trabalha_rapido_num_computador_lento(sala, demora):
+    """A pessoa lança tudo em menos tempo do que ele leva para ler a tela uma vez, e o programa grava e limpa os
+    campos. O que ela escreveu não pode se perder, e o nome do cliente é o programa que traz."""
+    erp, f, _, ensinar, _ = sala
+    erp.antigo = True
+    de_verdade = erp.arvore
+
+    def arvore(*partes, **resto):
+        lida = de_verdade(*partes, **resto)
+        time.sleep(demora)
+        return lida
+
+    erp.arvore = arvore
+
+    def gestos(p):
+        rapida = PessoaLigeira(erp)
+        rapida.ver = p.ver
+        rapida.entra("Número")
+        rapida.escreve("10")
+        erp.foco = "Número"
+        rapida.sai(teclas="enter")  # o programa traz o cliente e passa para o Vendedor
+        rapida.escreve("Ana")
+        rapida.sai(teclas="f10")  # grava e limpa tudo
+
+    licao = ensinar("lançar pedido", gestos)
+    assert [(p.acao, p.alvo, p.valor) for p in licao.passos] == [
+        ("escrever", "Número", "10"),
+        ("escrever", "Vendedor", "Ana"),
+        ("teclas", "f10", ""),
+    ]
+    assert licao.passos[0].depois == "enter" and len(erp.salvos) == 1
+
+
+def test_caixa_de_marcar_conta_no_clique():
+    """O clique que fecha a janela veio logo depois: não houve leitura com a caixa marcada."""
+    from piko.assistente.aprendiz import Olheiro
+    from piko.tela import ler
+
+    def tela():
+        caixa = campo("Com juros", 100, 100, "@s:1", papel="checkbox")
+        return ler(arvore(caixa, no("button", "Confirmar", 100, 200, ref_id="@s:2"), titulo="Baixar"))
+
+    j = {"id": "w-2", "title": "Baixar", "bounds": {"x": 0, "y": 0, "width": 800, "height": 600}, "is_focused": True}
+    o = Olheiro(SimpleNamespace(janelas=lambda: [j]), lambda id_: tela(), lambda j: True)
+    o.leituras.append((9.0, 9.5, j, tela(), None))
+    o.acabou.set()
+    for gesto in (
+        Gesto("clique", "w-2", 150, 112, "Com juros", "checkbox", hora=10.0, marcado=False),
+        Gesto("clique", "w-2", 150, 212, "Confirmar", "button", hora=10.4),
+    ):
+        o.hora = gesto.hora
+        o._anotar(gesto)
+    assert [(p.acao, p.alvo, p.valor) for p in o.passos] == [
+        ("escrever", "Com juros", "sim"),
+        ("clicar", "Confirmar", ""),
+    ]
 
 
 def test_menu_que_some_com_o_clique_nao_se_perde(sala):

@@ -71,6 +71,8 @@ jobs:
           Testar 'mascote' @('tests/e2e/mascote_windows.py')
           Testar 'ensinar' @('tests/e2e/ensinar_windows.py')
           Testar 'antigo' @('tests/e2e/antigo_windows.py')
+          $env:ATRASO = '1.2'  # a aula não pode depender de um computador rápido
+          Testar 'antigo-lento' @('tests/e2e/lento.py', 'tests/e2e/antigo_windows.py')
           Testar 'chrome' @('tests/e2e/navegador.py', 'C:\Program Files\Google\Chrome\Application\chrome.exe')
           Testar 'edge' @('tests/e2e/navegador.py', 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe')
           if ($falhou) { Write-Error "Falhou: $falhou"; exit 1 }
