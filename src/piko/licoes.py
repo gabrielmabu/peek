@@ -74,6 +74,8 @@ class Passo:
     abre: bool = False  # ao ensinar, este clique só abriu a tela onde a pessoa preencheu: não precisa de cartão
     lugar: Lugar | None = None
     programa: str = ""  # vazio: o da lição
+    depois: str = ""  # “enter”: em escrever, a pessoa saiu do campo com Enter
+    calcula: tuple[str, ...] = ()  # em escrever: os campos que o programa preencheu sozinho em seguida
 
     def descrever(self) -> str:
         if self.acao == "clicar":
@@ -199,6 +201,11 @@ def escrever(licao: Licao, com_exemplos: bool = True) -> str:
             if com_exemplos or not p.muda:
                 linhas.append(f"valor = {_aspas(p.valor)}")
             linhas.append(f"muda = {'true' if p.muda else 'false'}  # true: o valor é outro a cada vez")
+        if p.depois:
+            linhas.append(f"depois = {_aspas(p.depois)}  # sai do campo com esta tecla")
+        if p.calcula:
+            nomes = ", ".join(map(_aspas, p.calcula))
+            linhas.append(f"calcula = [{nomes}]  # o programa preenche sozinho. Se não preencher, ele para")
         if p.acao == "completar" and p.valor and com_exemplos:
             linhas.append(f"valor = {_aspas(p.valor)}  # só um exemplo: a célula em que a pessoa clicou")
         if p.duplo:
@@ -230,6 +237,11 @@ def _passo(dados: dict, onde: str) -> Passo:
             raise LicaoInvalida(f"{onde}: “lugar” precisa de canto, x e y") from None
         if lugar.canto not in CANTOS:
             raise LicaoInvalida(f"{onde}: “canto” é um destes: {', '.join(CANTOS)}")
+    depois, calcula = _texto(dados, "depois", onde), dados.get("calcula", [])
+    if depois not in ("", "enter", "tab"):
+        raise LicaoInvalida(f"{onde}: “depois” é enter ou tab")
+    if not isinstance(calcula, list) or not all(isinstance(c, str) for c in calcula):
+        raise LicaoInvalida(f"{onde}: “calcula” é uma lista de campos")
     return Passo(
         acao=acoes[0],
         alvo=_texto(dados, acoes[0], onde),
@@ -239,6 +251,8 @@ def _passo(dados: dict, onde: str) -> Passo:
         duplo=dados.get("duplo") is True,
         abre=dados.get("abre") is True,
         programa=_texto(dados, "programa", onde),
+        depois=depois,
+        calcula=tuple(calcula),
         lugar=lugar,
     )
 

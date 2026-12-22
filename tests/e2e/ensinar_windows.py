@@ -154,9 +154,11 @@ def a_pessoa_do_pedido():
     clicar(*meio(f._ler(principal["id"]), "Incluir"))
     aberta = janela("Pedido", 10)
     tela = f._ler(aberta["id"])
-    clicar(*meio(tela, "Cliente"))
-    teclado.digitar("Bar do Porto", aberta["pid"])
-    time.sleep(0.6)
+    clicar(*meio(tela, "Código"))
+    teclado.digitar("10", aberta["pid"])
+    time.sleep(0.4)
+    teclado.tecla("enter", aberta["pid"])  # o programa acha o cliente e vai para a tabela
+    time.sleep(0.8)
     clicar(*primeira_celula(aberta, tela))
     teclado.digitar("Água 20L", aberta["pid"])
     time.sleep(0.3)
@@ -234,15 +236,17 @@ def pessoa():
         certos = [
             ("clicar", "movimento"),
             ("clicar", "incluir"),
-            ("escrever", "cliente"),
+            ("escrever", "codigo"),
             ("completar", "escrever os itens na tabela"),
             ("clicar", "gravar pedido"),
         ]
         conferir("os itens viraram um passo", passos == certos, str(passos))
+        codigo = next(p for p in licao.passos if p.acao == "escrever")
+        conferir("Enter e cliente ficaram no campo", (codigo.depois, codigo.calcula) == ("enter", ("Cliente",)), codigo)
         a.pergunta.connect(cartao)
         f.novo_pedido("lança um pedido de 50 galões pra Padaria Sol")
         f.tarefas_ensinadas("lança um pedido")
-        dados = {"licao": "l1", "valores": [{"campo": "Cliente", "valor": "Padaria Sol"}], "do_passo": 1}
+        dados = {"licao": "l1", "valores": [{"campo": "Código", "valor": "20"}], "do_passo": 1}
         saida, erro = f.usar("seguir_licao", dados)
         conferir("parou para a IA escrever os itens", not erro and "do_passo 5" in saida, saida)
         aberta = janela("Pedido", 10)

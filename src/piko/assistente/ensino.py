@@ -19,6 +19,7 @@ from ..texto import normalizar, numeros
 from .aprendiz import Olheiro, controle_em
 
 ABRE = 10  # segundos para a janela do passo seguinte aparecer
+CALCULA = 1.5  # segundos para o programa preencher sozinho o que depende do campo escrito
 # Verbos que num menu costumam ser o nome de uma tela. Salvar, excluir, enviar, sim e ok nunca dispensam o cartão.
 NOME_DE_TELA = {
     "baixar", "emitir", "estornar", "transferir", "faturar", "lancar", "pagar", "agendar", "reservar", "processar",
@@ -207,7 +208,7 @@ class Ensino:
             return None
         titulos = {p.janela: self._titulo_da_aula(p.janela, passos) for p in passos}
         passos = [replace(p, janela=titulos[p.janela]) for p in passos]
-        passos = _marcar_o_que_abre(passos)
+        passos = _marcar_o_que_abre(_juntar_enter(passos))
         nome = generalizar(nome, (p.valor for p in passos if p.muda))
         programa = Counter(p.programa for p in passos).most_common(1)[0][0]
         passos = [replace(p, programa="" if p.programa == programa else p.programa) for p in passos]
@@ -215,6 +216,8 @@ class Ensino:
         linhas = [(f"{i}.", p.descrever()) for i, p in enumerate(passos, 1)]
         if len(linhas) > 13:  # o cartão precisa caber na tela
             linhas = [*linhas[:12], ("", f"… e mais {len(linhas) - 12} passos")]
+        if olheiro.menu_do_direito:
+            linhas.append(("Atenção", "o menu do botão direito eu ainda não abro sozinho. Nessa hora, vou pedir ajuda"))
         if olheiro.perdidos:
             linhas.append(("Atenção", "perdi um clique. Se faltar um passo, responda Não e faça de novo, mais devagar"))
         if not self.autorizar(f"Aprendi a {nome}. Guardo assim?", linhas):
@@ -280,12 +283,14 @@ class Ensino:
                         if p.acao != "escrever" or p.janela != passo.janela:
                             break
                         juntos.append(p)
+                        if p.depois or p.calcula:
+                            break
                     self._escrever_da_licao(licao, juntos, valores)
                     feitos = len(juntos)
                     for feito in self.lancamentos.values():
                         feito.avisada = not feito.palpites  # campo que a pessoa deixou vazio ao ensinar é assim mesmo
                 else:
-                    saida = self._agir_da_licao(licao, passo)
+                    saida = self._agir_da_licao(licao, passo, passos[i - 1] if i else None)
             except (NaoDeu, ErroMao) as erro:
                 raise NaoDeu(
                     f"parei no passo {i + 1} de {total} ({passo.descrever()}): {erro}. Resolva esse passo e continue "
@@ -359,10 +364,58 @@ class Ensino:
             f"{c['nome']}: {c['motivo'] or 'ficou ' + c['ficou']}" for c in feito["campos"] if not c["conferido"]
         ]:
             raise NaoDeu("; ".join(tortos))
+        self._sair_do_campo(j["id"], passos, valores, {c.rotulo: c.valor.strip() for c in tela.campos})
 
-    def _agir_da_licao(self, licao: Licao, passo: Passo) -> dict:
+    def _sair_do_campo(self, id_: str, passos: list[Passo], valores: dict[str, str], antes: dict[str, str]) -> None:
+        """Muito sistema só busca o cliente ou calcula o total quando se sai do campo. Então ele sai, como a pessoa."""
+        ultimo, nomes = passos[-1], passos[-1].calcula
+        if ultimo.depois:
+            self._teclar_no_campo(id_, ultimo)
+        if not nomes:
+            return
+        parados = self._parados(id_, nomes, antes)
+        if parados:  # escrever direto não bastou: digita, como ela digitou
+            for p in passos:
+                self._teclar_no_campo(id_, p, valores.get(normalizar(p.alvo), p.valor))
+            parados = self._parados(id_, nomes, {})
+        if parados:
+            raise NaoDeu(
+                f"depois de {ultimo.alvo}, o programa devia preencher {', '.join(parados)}, e não preencheu. "
+                "O valor pode estar errado: pergunte à pessoa"
+            )
+
+    def _parados(self, id_: str, nomes: tuple[str, ...], antes: dict[str, str]) -> list[str]:
+        """Os campos que continuam vazios ou com o valor de antes, depois de dar um tempo ao programa."""
+        limite = time.monotonic() + CALCULA
+        while True:
+            agora = {c.rotulo: c.valor.strip() for c in self._ler(id_).campos}
+            parados = [n for n in nomes if agora.get(n, "?") in ("", antes.get(n, ""))]
+            if not parados or time.monotonic() > limite or self.parou():
+                return parados
+            time.sleep(0.2)
+
+    def _teclar_no_campo(self, id_: str, passo: Passo, valor: str | None = None) -> None:
+        """Entra no campo, digita se for para digitar e sai com a tecla que a pessoa usou."""
+        j = self._preparar(self._janela(id_))
+        campo = self._campo_do_passo(j, self._ler(id_), passo)
+        if not campo:
+            return
+        if valor is not None and campo.tipo == "texto":
+            self.mao.digitar(campo.ref, valor, id_, passo.depois or "tab")
+        else:
+            self.mao.focar(campo.ref)
+            self.mao.teclas(passo.depois or "tab", id_, trazer=False)
+        self.vez.terminei()
+        time.sleep(0.2)
+
+    def _agir_da_licao(self, licao: Licao, passo: Passo, anterior: Passo | None = None) -> dict:
         if passo.acao == "teclas":
-            j, _ = self._janela_do_passo(licao, passo, lambda t: True)
+            j, tela = self._janela_do_passo(licao, passo, lambda t: True)
+            campo = self._campo_do_passo(j, tela, anterior) if _dentro_do_campo(anterior, passo) else None
+            if campo:
+                self._preparar(j)
+                self.mao.focar(campo.ref)  # escrever não leva o cursor, e este Enter foi dado dentro do campo
+                self.vez.terminei()
             return self._apertar_teclas(self._apelido(j["id"]), passo.alvo)
         if passo.lugar:
             j, _ = self._janela_do_passo(licao, passo, lambda t: True)
@@ -423,6 +476,46 @@ def _o_que_falta(passo: Passo, cursor: str | None) -> str:
         SENHA: "a senha é com a pessoa: peça para ela digitar e avisar quando terminar",
     }
     return prontas.get(passo.alvo, passo.alvo)
+
+
+def _dentro_do_campo(anterior: Passo | None, passo: Passo) -> bool:
+    """Este Enter foi dado com o cursor ainda no campo que ela acabou de escrever?"""
+    if not anterior or anterior.acao != "escrever" or anterior.depois:
+        return False
+    return passo.alvo == "enter" and anterior.janela == passo.janela
+
+
+def _juntar_enter(passos: list[Passo]) -> list[Passo]:
+    """Enter que só passou para o campo seguinte faz parte do campo: não é um passo à parte, nem pede cartão.
+
+    Se depois dele não veio outro campo nem o botão de gravar, foi ele que gravou, e continua como passo."""
+    from .mesa import GRAVAM
+
+    enter = ("teclas", "enter")
+    saida, escritos = [], set()
+    for i, p in enumerate(passos):
+        if (p.acao, p.alvo) != enter:
+            escritos |= {(p.janela, p.alvo)} if p.acao == "escrever" else set()
+            saida.append(p)
+            continue
+        ultimo_da_fila = i + 1 == len(passos) or (passos[i + 1].acao, passos[i + 1].alvo) != enter
+        q = next((q for q in passos[i + 1 :] if (q.acao, q.alvo) != enter), None)
+        anda = bool(q) and q.janela == p.janela
+        anda = anda and (
+            q.acao == "completar"
+            or q.acao == "escrever"
+            and (q.janela, q.alvo) not in escritos
+            or q.acao == "clicar"
+            and bool(set(normalizar(q.alvo).split()) & GRAVAM)
+        )
+        antes = saida[-1] if saida else None
+        anda = anda and not (antes and antes.alvo == NA_TABELA)  # Enter na linha escolhida costuma abrir o registro
+        no_campo = antes is not None and antes.acao == "escrever" and antes.janela == p.janela and not antes.depois
+        if no_campo and (anda or not ultimo_da_fila):
+            saida[-1] = replace(antes, depois="enter")
+        elif not anda:
+            saida.append(p)
+    return saida
 
 
 def _marcar_o_que_abre(passos: list[Passo]) -> list[Passo]:

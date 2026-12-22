@@ -30,7 +30,7 @@ class PessoaNoComando(Exception):
 
 @dataclass(frozen=True)
 class Gesto:
-    """O que a pessoa fez enquanto ensina: clique, teclas, foco (entrou num campo) ou digitou (nunca o quê)."""
+    """O que a pessoa fez: clique, direito, teclas, foco (entrou num campo) ou digitou (nunca o quê)."""
 
     tipo: str
     janela: str  # id da janela, como no agent-desktop
@@ -347,7 +347,7 @@ if NO_WINDOWS:
         livre = tecla_em = escreveu = avisado = 0.0
         esquerdo = 2 if _u.GetSystemMetrics(23) else 1  # botões trocados, para canhoto
         lugar = mouse_em()
-        for tecla in (esquerdo, *COMANDOS):
+        for tecla in (1, 2, *COMANDOS):
             apertou(tecla)
         with _pixels_reais():
             while not parar.wait(0.008):
@@ -370,6 +370,8 @@ if NO_WINDOWS:
                         ao_ver(Gesto("clique", f"w-{raiz}", *onde, nome, papel, hora=hora, pid=pid))
                     livre, tecla_em, entrada = time.monotonic() + 0.12, 0.0, _parado_ha()[0]
                     continue
+                if apertou(3 - esquerdo):
+                    ao_ver(Gesto("direito", f"w-{frente}", *onde, hora=hora))
                 if pousar:
                     pouso.olhar(onde, hora)
                 if not frente or _dono(frente) == os.getpid() or _do_windows(frente):
@@ -385,8 +387,8 @@ if NO_WINDOWS:
                 if agora and agora != foco:
                     ao_ver(Gesto("foco", f"w-{frente}", agora[1], agora[2], hora=hora))
                 foco = agora
-                # Perguntar de novo pelo botão esquerdo faria o Windows esquecer um toque rápido: vale o que já se sabe.
-                botao = abaixo[esquerdo] or segura(3 - esquerdo) or segura(4)
+                # Perguntar de novo pelos botões faria o Windows esquecer um toque rápido: vale o que já se sabe.
+                botao = abaixo[1] or abaixo[2] or segura(4)
                 if botao or achadas or any([_u.GetAsyncKeyState(t) & 0x8001 for t in ANDAM]):
                     livre, tecla_em = hora + 0.12, 0.0  # soltar a tecla também conta como entrada
                 elif mexeu and hora > livre:

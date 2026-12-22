@@ -25,12 +25,29 @@ class Erp:
         self.titulo, self.salvos, self.cliques, self.menu = "Contas a Receber", [], [], ""
         self.sem_nome = None  # onde clicaram no desenho sem nome
         self.tabela, self.editando = {}, None  # {coluna: valor} da primeira linha, e a célula aberta para escrever
-        self.senha = False
+        self.senha = self.antigo = self.exige_teclado = False
+        self.digitados = []
         self.limpar()
 
     def limpar(self):
         self.valores = {"Cliente": "", "Número": "", "Vendedor": "", "Total": ""}
         self.foco = ""
+
+    # um sistema antigo: só busca o cliente quando se sai do campo Número
+
+    def focar(self, ref):
+        self.sair()
+        self.foco = ref[3:]
+
+    def digitar(self, ref, valor, janela, sair="tab"):
+        self.focar(ref)
+        self.escrever(ref, valor)
+        self.digitados.append(valor)
+        self.teclas(sair, janela)
+
+    def sair(self):
+        if self.foco == "Número" and self.antigo and (not self.exige_teclado or self.digitados):
+            self.valores["Cliente"] = {"10": "BAR DO PORTO", "20": "PADARIA SOL"}.get(self.valores["Número"], "")
 
     # o que o agent-desktop faria
 
@@ -84,6 +101,10 @@ class Erp:
 
     def apertar(self, nome):
         self.cliques.append(nome)
+        if nome in ("enter", "tab"):
+            self.sair()
+            nomes = list(self.valores)
+            self.foco = nomes[(nomes.index(self.foco) + 1) % 4] if self.foco else ""
         if nome in ("Salvar", "f10"):
             self.salvos.append(dict(self.valores))
         if nome in ("Novo", "Salvar", "f10"):
@@ -289,6 +310,63 @@ def test_tarefa_que_passa_por_dois_programas(sala):
     f.tarefas_ensinadas("Atualiza as metas")
     saida, erro = f.usar("seguir_licao", {"licao": "l1", "valores": [], "do_passo": 1})
     assert not erro and erp.cliques == ["Localizar", "f9", "Baixar"], saida
+
+
+def lanca_com_enter(p):
+    """Como em muito ERP: código, Enter, o programa acha o cliente e passa para o campo seguinte."""
+    p.clica("Número")
+    p.digita("Número", "10")
+    p.aperta("enter")
+    p.erp.foco = "Vendedor"
+    p.digita("Vendedor", "Ana")
+    p.aperta("enter")
+    p.clica("Salvar")
+
+
+@pytest.mark.parametrize("exige_teclado", [False, True])
+def test_enter_entre_os_campos_e_o_que_o_programa_preenche(sala, exige_teclado):
+    from piko.licoes import escrever, interpretar
+
+    erp, f, cartoes, ensinar, _ = sala
+    erp.antigo = True
+    licao = ensinar("lançar pedido do cliente 10", lanca_com_enter)
+    assert [(p.acao, p.alvo, p.depois) for p in licao.passos] == [
+        ("escrever", "Número", "enter"),
+        ("escrever", "Vendedor", "enter"),
+        ("clicar", "Salvar", ""),
+    ]
+    assert "Cliente" in licao.passos[0].calcula and licao.passos[0].muda
+    assert interpretar(escrever(licao), "x").passos == licao.passos
+    cartoes.clear()
+    erp.exige_teclado, erp.digitados = exige_teclado, []  # há programa que só percebe tecla por tecla
+    f.novo_pedido("Lança pedido do cliente 20")
+    f.tarefas_ensinadas("Lança pedido do cliente 20")
+    dados = {"licao": "l1", "valores": [{"campo": "Número", "valor": "20"}], "do_passo": 1}
+    saida, erro = f.usar("seguir_licao", dados)
+    assert not erro and erp.salvos[-1]["Cliente"] == "PADARIA SOL" and erp.salvos[-1]["Vendedor"] == "Ana", saida
+    assert not any("enter" in titulo for titulo, *_ in cartoes)  # andar pelos campos não pede cartão
+    assert erp.digitados == (["20"] if exige_teclado else [])
+    antes = len(erp.salvos)
+    saida, erro = f.usar("seguir_licao", {**dados, "valores": [{"campo": "Número", "valor": "99"}]})
+    assert erro and "devia preencher Cliente" in saida and len(erp.salvos) == antes  # cliente que não existe
+
+
+def test_enter_que_grava_continua_com_cartao():
+    from piko.assistente.ensino import _juntar_enter
+    from piko.licoes import Passo
+
+    def passos(*nomes):
+        return [Passo("teclas", n) if n == "enter" else Passo("escrever", n, valor="1") for n in nomes]
+
+    def resumo(lista):
+        return [(p.alvo, p.depois) for p in _juntar_enter(lista)]
+
+    assert resumo(passos("Código", "enter", "Quantidade")) == [("Código", "enter"), ("Quantidade", "")]
+    assert resumo(passos("enter", "enter", "Código")) == [("Código", "")]  # só pulou os primeiros
+    assert resumo(passos("Código", "enter")) == [("Código", ""), ("enter", "")]  # foi ele que gravou
+    assert resumo(passos("Código", "enter", "enter")) == [("Código", "enter"), ("enter", "")]
+    dois = passos("Código", "enter", "Código", "enter", "Quantidade")  # gravou um e começou outro na mesma tela
+    assert resumo(dois) == [("Código", ""), ("enter", ""), ("Código", "enter"), ("Quantidade", "")]
 
 
 def test_tabela_vira_um_passo_que_a_ia_completa(sala):

@@ -161,8 +161,8 @@ class Mao:
         """
         return self.chamar("set-value", ref, "--stdin", entrada=valor)
 
-    def digitar(self, ref: str, valor: str, janela_id: str) -> None:
-        """Entra no campo, apaga, digita tecla por tecla e sai com Tab.
+    def digitar(self, ref: str, valor: str, janela_id: str, sair: str = "tab") -> None:
+        """Entra no campo, apaga, digita tecla por tecla e sai com Tab ou Enter.
 
         É o caminho para ERP antigo que só calcula, busca o cliente ou valida
         quando a pessoa sai do campo. Usa o teclado de verdade: não dá para
@@ -176,7 +176,7 @@ class Mao:
             self.chamar("--headed", "type", ref, "--stdin", entrada=valor, prazo=self.prazo + len(valor) * 0.05)
         else:
             self.teclas("delete", janela_id, trazer=False)
-        self.teclas("tab", janela_id, trazer=False)
+        self.teclas(sair, janela_id, trazer=False)
 
     def focar(self, ref: str) -> dict:
         return self.chamar("--headed", "focus", ref)
