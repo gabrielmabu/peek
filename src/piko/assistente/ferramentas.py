@@ -374,7 +374,7 @@ class Ferramentas(Mesa, Pastas, Ensino):
             ArquivoRecusado,
             DocumentoIlegivel,
         ) as erro:
-            return json.dumps({"erro": str(erro)}, ensure_ascii=False), True
+            return json.dumps({"erro": str(erro), **getattr(erro, "lida", {})}, ensure_ascii=False), True
         except (TypeError, KeyError, ValueError, OSError) as erro:
             return json.dumps({"erro": f"não deu certo: {erro}"}, ensure_ascii=False), True
         except Exception as erro:  # um tropeço numa ferramenta não derruba o pedido inteiro
@@ -710,7 +710,7 @@ class Ferramentas(Mesa, Pastas, Ensino):
         self._anotar_leitura(self._lugar(j, tela), (*tela.textos, *tela.celulas, *(c.valor for c in tela.campos)))
         if ajuda := receitas.dica(j["title"], self._programa(j)):
             saida["dica"] = ajuda
-        return saida
+        return {**saida, **self._aviso_de_cima(j["id"])}
 
     def _utilizavel(self, tela: Tela) -> Tela:
         if tela.escondida:
@@ -720,6 +720,7 @@ class Ferramentas(Mesa, Pastas, Ensino):
         return tela
 
     def _preencher(self, janela: str, campos: list) -> dict:
+        self._nada_por_cima(self._real(janela))
         tela = self._utilizavel(self._tela_atual(janela))
         perfil, j = self._perfil_da(tela.titulo), self._janela(tela.janela)
         por_id = {c.id: c for c in tela.campos if not c.travado}
@@ -959,6 +960,7 @@ class Ferramentas(Mesa, Pastas, Ensino):
 
     def _clicar(self, janela: str, botao: str, so_abre: bool = False, pede: bool = False) -> dict:
         j = self._janela(self._real(janela))
+        self._nada_por_cima(j["id"])
         tela = self._ler(j["id"])
         # O que a pessoa mostrou com esse nome vale mais do que um botão que por acaso se chama assim.
         ensinado = self._achar_ensinado(j, tela, botao, exato=True)
@@ -1015,7 +1017,7 @@ class Ferramentas(Mesa, Pastas, Ensino):
         self.vez.terminei()
         if self._grava(alvo.rotulo):
             self.pendentes.pop(j["id"], None)
-        return {**self._depois(janela, set(tela.textos), ids, tela, clicou=True), **aviso}
+        return {**self._depois(janela, set(tela.textos), ids, tela, clicou=True, botao=alvo.rotulo), **aviso}
 
     def _clicar_no_escrito(self, j: dict, tela: Tela, onde: Caixa, nome: str, pede: bool) -> dict:
         """Botão que é só desenho: o texto foi lido da imagem, e o clique vai pelo mouse."""
@@ -1073,12 +1075,18 @@ class Ferramentas(Mesa, Pastas, Ensino):
         return True
 
     def _depois(
-        self, janela: str, antes: set[str], ids: set[str], tela_antes: Tela | None = None, clicou: bool = False
+        self,
+        janela: str,
+        antes: set[str],
+        ids: set[str],
+        tela_antes: Tela | None = None,
+        clicou: bool = False,
+        botao: str = "",
     ) -> dict:
         """O que mudou na tela, para a IA não precisar pedir outra leitura.
 
         `clicou`: espera a tela responder e parar de mudar. Um site leva um instante, e quem lê cedo demais vê a tela
-        de antes: a IA escolheria o próximo clique pelo que já não está lá."""
+        de antes: a IA escolheria o próximo clique pelo que já não está lá. `botao`: o que foi clicado."""
         time.sleep(0.4)
         abertas = self.mao.janelas()
         novas = self._novas(abertas, ids)
@@ -1089,7 +1097,7 @@ class Ferramentas(Mesa, Pastas, Ensino):
         try:
             tela = self._ler(self._real(janela), de_novo=bool(tela_antes and tela_antes.desenhados))
             for _ in range(5):
-                if not clicou or not tela_antes or novas or not _falta_mudar(tela_antes, ultima, tela):
+                if not clicou or not tela_antes or novas or not _falta_mudar(tela_antes, ultima, tela, botao):
                     break
                 if time.monotonic() > limite or bloqueada(self._real(janela)):
                     break
@@ -1120,7 +1128,7 @@ class Ferramentas(Mesa, Pastas, Ensino):
             ]
         else:
             saida["tela"] = self._descrever(tela)
-        if clicou and tela_antes and not novas and _conteudo(tela) == _conteudo(tela_antes):
+        if clicou and tela_antes and not novas and _parada(tela_antes, tela, botao):
             saida["aviso"] = NADA_MUDOU
         return saida
 
@@ -1133,8 +1141,8 @@ class Ferramentas(Mesa, Pastas, Ensino):
         if len(novas) != 1:
             return {}
         try:
-            j, dela = self._janela(self._real(novas[0]["id"])), self.telas.get(janela)
-            if j.get("pid") != self.donos.get(self._real(janela)):
+            j, dela, tras = self._janela(self._real(novas[0]["id"])), self.telas.get(janela), self._real(janela)
+            if not self._abriu({"id": tras, "pid": self.donos.get(tras)}, j):
                 return {}
             # De um site, só o que o navegador abre, como “Salvar como”. Outra página pode ser de outro dono.
             if dela and dela.pagina and self._ler(j["id"]).pagina:
@@ -1267,14 +1275,20 @@ def _forma(tela: Tela) -> tuple:
 
 
 def _conteudo(tela: Tela) -> tuple:
-    """Tudo o que a IA veria nela."""
+    """Tudo o que a IA veria nela, menos onde está o cursor."""
     valores = tuple((c.rotulo, c.valor) for c in tela.campos)
-    return _forma(tela), valores, tela.textos, tela.celulas, tela.desenhados, tela.foco, tela.dentro
+    return _forma(tela), valores, tela.textos, tela.celulas, tela.desenhados, tela.dentro
 
 
-def _falta_mudar(antes: Tela, ultima: Tela, agora: Tela) -> bool:
+def _parada(antes: Tela, agora: Tela, botao: str = "") -> bool:
+    """Ainda está como antes do clique? O cursor ir para o próprio `botao` clicado não é a tela respondendo."""
+    no_botao = bool(botao and agora.foco) and normalizar(agora.foco[1]) == normalizar(botao)
+    return _conteudo(agora) == _conteudo(antes) and (no_botao or agora.foco == antes.foco)
+
+
+def _falta_mudar(antes: Tela, ultima: Tela, agora: Tela, botao: str) -> bool:
     """Ainda está como antes do clique, ou é uma página nova que continua chegando?"""
-    if _conteudo(agora) == _conteudo(antes):
+    if _parada(antes, agora, botao):
         return True
     return agora.pagina and _forma(agora) != _forma(antes) and _conteudo(agora) != _conteudo(ultima)
 

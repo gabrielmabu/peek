@@ -523,6 +523,8 @@ def test_gemini_aponta_de_zero_a_mil():
 class MaoQueMuda(MaoDeMesa):
     """Cada clique abre outra tela, como o menu de um botão Exportar. `demora`: quantas fotos até ela aparecer."""
 
+    contorno = False
+
     def __init__(self, demora=0, **resto):
         super().__init__(**resto)
         self.tela, self.falta, self.demora = 0, 0, demora
@@ -540,6 +542,10 @@ class MaoQueMuda(MaoDeMesa):
                 self.tela = self.proxima
         imagem = Image.new("RGB", (400, 300), "white")
         ImageDraw.Draw(imagem).rectangle((40 + 60 * self.tela, 40, 90 + 60 * self.tela, 70), fill="navy")
+        if self.tela:  # longe do botão, o resto da tela nova
+            ImageDraw.Draw(imagem).rectangle((40 * self.tela, 270, 40 * self.tela + 30, 290), fill="navy")
+        if self.contorno and self.falta:  # o botão clicado se destaca na hora, e a tela nova só chega depois
+            ImageDraw.Draw(imagem).rectangle((37, 37, 93, 73), outline="black", width=3)
         return Foto("w-1", 100, 50, 800, 600, 0.5, f"tela {self.tela}", (100, 50, 800, 600), imagem)
 
 
@@ -598,12 +604,23 @@ def test_depois_do_clique_espera_a_tela_responder(que_muda):
     assert m.tela == 1 and f.imagem == "tela 1" and "aviso" not in saida
 
 
+def test_o_botao_que_so_se_destaca_ainda_nao_e_a_resposta(que_muda):
+    """Num site, o botão ganha um contorno na hora. A tela que interessa vem depois, e a IA recebia a de antes."""
+    m, f, _ = que_muda(demora=5)
+    f.usar("olhar", {"janela": "j1"})
+    m.contorno = True
+    f.usar("clicar_em", {"janela": "j1", "x": 65, "y": 55, "descricao": "botão Exportar", "tipo": "simples"})
+    assert f.imagem == "tela 1"
+
+
 def test_clique_que_nao_muda_nada_e_avisado(que_muda):
     m, f, _ = que_muda()
     m.clicar_no_ponto = lambda *a: m.feito.append(("clicar_no_ponto", *a))
     f.usar("olhar", {"janela": "j1"})
     ponto = {"janela": "j1", "x": 300, "y": 200, "descricao": "nada", "tipo": "simples"}
     assert "nada mudou" in json.loads(f.usar("clicar_em", ponto)[0])["aviso"]
+    # Na caixa da mensagem, que já estava com o cursor, é assim mesmo. O aviso faria a IA conferir à toa.
+    assert "aviso" not in json.loads(f.usar("clicar_em", {**ponto, "x": 50, "y": 230})[0])
 
 
 def test_janela_que_o_site_abriu_ja_vai_lida(bancada):
@@ -624,6 +641,96 @@ def test_janela_que_o_site_abriu_ja_vai_lida(bancada):
     assert nova["janela"] == "j2" and nova["conteudo_da_tela"]["campos"][0]["valor"] == "relatorio.xlsx"
 
 
+@pytest.fixture
+def salvar_como(bancada, monkeypatch):
+    """O “Salvar como” de um site: outro processo, aberto pela janela do navegador, que fica travada até ele fechar."""
+
+    def montar(respostas=("sempre",) * 5, aberto=True):
+        m, f, cartoes = bancada(list(respostas))
+        pagina, tras = m.arvore, m.janelas()[0]
+        dela = {**tras, "id": "w-2", "title": "Salvar como", "pid": 99, "is_focused": True}
+        dialogo = arvore(
+            campo("Nome:", 100, 300, "@s:nome", "relatorio.xlsx", 200),
+            no("button", "Salvar", 500, 400, ref_id="@s:salvar"),
+            titulo="Salvar como",
+        )
+        dialogo["window"]["id"] = "w-2"
+        m.aberto = aberto
+        m.janelas = lambda: [{**tras, "is_focused": False}, dela] if m.aberto else [tras]
+        m.arvore = lambda janela, prazo_ms=0: dialogo if janela == "w-2" else pagina(janela)
+        for onde in (mesa, "piko.assistente.ferramentas"):
+            alvo = (onde, "bloqueada") if onde is mesa else (f"{onde}.bloqueada",)
+            monkeypatch.setattr(*alvo, lambda j: j == "w-1" and m.aberto)
+        monkeypatch.setattr(mesa, "dona", lambda j: "w-1" if j == "w-2" else "")
+        return m, f, cartoes
+
+    return montar
+
+
+@pytest.mark.parametrize("acao", ["clicar_em", "clicar", "preencher", "rolar"])
+def test_salvar_como_por_cima_segura_o_que_ia_para_a_janela_de_tras(salvar_como, acao):
+    """Aconteceu ao exportar: ele abriu depois da resposta do clique, a imagem do site não o mostrava, e o clique
+    seguinte caía dentro dele."""
+    m, f, cartoes = salvar_como(aberto=False)
+    f.usar("ler_tela", {"janela": "j1", "procurar": ""})
+    f.usar("olhar", {"janela": "j1"})
+    m.aberto, dados = True, {"janela": "j1"}
+    dados |= {
+        "clicar_em": {"x": 200, "y": 150, "descricao": "botão Excel", "tipo": "simples"},
+        "clicar": {"botao": "Anexar"},
+        "preencher": {"campos": [{"campo": "c1", "valor": "oi"}]},
+        "rolar": {"direcao": "baixo", "quanto": "pouco"},
+    }[acao]
+    saida, erro = f.usar(acao, dados)
+    lida = json.loads(saida)
+    assert erro and "“Salvar como” (j2) está aberta por cima" in lida["erro"] and not cartoes
+    assert not feitos(m, "clicar_no_ponto", "clicar", "focar", "digitar", "rolar", "rolar_area")
+    # O que há nela já vai junto, para a IA não gastar uma volta pedindo.
+    assert lida["janela_nova"]["conteudo_da_tela"]["campos"][0]["valor"] == "relatorio.xlsx"
+
+
+@pytest.mark.parametrize("acao", ["olhar", "ler_tela"])
+def test_quem_olha_a_janela_de_tras_fica_sabendo_da_que_esta_por_cima(salvar_como, acao):
+    m, f, _ = salvar_como()
+    saida = json.loads(f.usar(acao, {"janela": "j1", "procurar": ""})[0])
+    assert "“Salvar como”" in saida["aviso"] and saida["janela_nova"]["janela"] == "j2"
+    m.aberto = False
+    assert "aviso" not in json.loads(f.usar(acao, {"janela": "j1", "procurar": ""})[0])
+
+
+def test_janela_travada_por_uma_sem_titulo_tambem_segura(salvar_como, monkeypatch):
+    m, f, _ = salvar_como()
+    monkeypatch.setattr(mesa, "dona", lambda j: "")
+    saida, erro = f.usar("clicar", {"janela": "j1", "botao": "Anexar"})
+    assert erro and "travada por outra" in saida and "janela_nova" not in saida and not feitos(m, "clicar")
+
+
+def test_salvar_como_de_outro_processo_vale_a_mesma_licenca_e_o_mesmo_teclado(salvar_como):
+    """No Chrome, ele é de um processo à parte. Pelo processo, parecia outro programa."""
+    m, f, cartoes = salvar_como([True, True])
+    f._licenca({**m.janelas()[0]})
+    f.usar("digitar", {"janela": "j1", "texto": "vendas", "enter": False})
+    assert len(cartoes) == 1 and f.digitado == {"w-2": "vendas"}  # caiu no “Salvar como”, e não na janela de trás
+    f._licenca({**m.janelas()[1], "id": "w-3", "title": "Outra"})
+    assert len(cartoes) == 2  # solta, de outro processo: pergunta
+
+
+def test_esperar_volta_quando_abre_e_ja_traz_o_que_ha(salvar_como, monkeypatch):
+    """Exportar demora. Esperar os dez segundos inteiros e ainda ter de pedir a leitura custava uma volta a mais."""
+    m, f, _ = salvar_como(aberto=False)
+    f.usar("ler_tela", {"janela": "j1", "procurar": ""})
+    voltas = []
+
+    def abre(_):
+        voltas.append(1)
+        m.aberto = len(voltas) > 2
+
+    monkeypatch.setattr(mesa.time, "sleep", abre)
+    saida = json.loads(f.usar("esperar", {"segundos": 10})[0])
+    assert len(voltas) == 3 and saida["janelas_novas"] == [{"id": "j2", "titulo": "Salvar como"}]
+    assert saida["janela_nova"]["conteudo_da_tela"]["campos"][0]["nome"] == "Nome"
+
+
 class Pagina(MaoDeMesa):
     """Um site: o clique só aparece depois de `demora` leituras, e a tela nova chega aos pedaços."""
 
@@ -633,7 +740,9 @@ class Pagina(MaoDeMesa):
         lidas = self.feito.count(("leu",)) if feitos(self, "clicar") else -1
         if feitos(self, "clicar"):
             self.feito.append(("leu",))
-        itens = [texto("Relatórios", 100, 300), no("button", "Exportar", 700, 500, ref_id="@s:exportar")]
+        cursor = ["focused"] if lidas >= 0 else []  # o clique leva o cursor para o próprio botão, na hora
+        itens = [texto("Relatórios", 100, 300)]
+        itens.append(no("button", "Exportar", 700, 500, ref_id="@s:exportar", states=cursor))
         if lidas >= self.demora:
             itens = [texto("Formato", 100, 300), no("button", "Excel", 700, 500, ref_id="@s:excel")]
         if lidas > self.demora:

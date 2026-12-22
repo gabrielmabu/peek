@@ -2,10 +2,12 @@
 
 ## 0.3.1
 
-- **Não clica mais no lugar de antes.** Depois de cada clique, ele espera a tela responder e olha de novo. Se ela mudou
-  desde a imagem em que a IA escolheu o ponto, não clica: mostra a tela nova e escolhe outra vez.
+- **Não clica mais no lugar de antes.** Depois de cada clique, ele espera a tela responder e olha de novo. O botão mudar
+  de cor ainda não conta como resposta. Se a tela mudou desde a imagem em que a IA escolheu o ponto, ele não clica:
+  mostra a tela nova e escolhe outra vez.
 - **Avisa quando nada mudou** depois de um clique, em vez de seguir como se tivesse dado certo.
 - **"Salvar como" e outras janelas que o programa abre por cima** são lidas na hora, também quando quem abre é um site.
+  Enquanto uma delas está aberta, ele não clica na de trás. Se o relatório demora, ele espera e volta assim que ela abre.
 - **Gasta menos com o Gemini.** A tela lida vai inteira uma vez. Das antigas, vai só o que já não está na nova. Um
   pedido novo leva o que foi dito, não as telas do anterior. A primeira resposta espera a cópia das instruções, que
   custa um décimo.

@@ -18,6 +18,7 @@ from .mao import Mao
 
 LADO_MAIOR = 1366
 EM_VOLTA = (48, 24)  # quanto olhar para cada lado do ponto, em pixels da imagem: cabe um botão com o nome
+DO_BOTAO = (110, 36)  # até onde vai o botão clicado. Ele se destaca na hora, e isso ainda não é a tela respondendo
 TOM = 32  # diferença de tom que conta. Um botão que clareia quando o mouse passa muda menos do que isso
 PONTOS = 60  # pixels diferentes que já são mudança. O cursor de texto piscando tem uns 40
 
@@ -100,18 +101,24 @@ def fotografar(mao: Mao, janela: dict | None) -> Foto:
     )
 
 
-def mudou(antes: Foto | None, agora: Foto, ponto: tuple[float, float] | None = None) -> bool:
-    """A tela ficou diferente de uma foto para a outra? Com `ponto`, em pixels da imagem, só o que há em volta dele."""
+def mudou(antes: Foto | None, agora: Foto, ponto: tuple[float, float] | None = None, fora: bool = False) -> bool:
+    """A tela ficou diferente de uma foto para a outra?
+
+    Com `ponto`, em pixels da imagem, só o que há em volta dele. Com `fora`, só o resto da tela.
+    """
     from PIL import ImageChops
 
     if antes is None or antes.imagem is None or agora.imagem is None:
         return False  # sem as duas imagens não dá para saber
     if antes.imagem.size != agora.imagem.size:
         return True
-    largura, altura = agora.imagem.size
-    area = (0, 0, largura, altura)
+    diferenca = ImageChops.difference(antes.imagem.convert("L"), agora.imagem.convert("L"))
     if ponto:
-        x, y, (lado, cima) = round(ponto[0]), round(ponto[1]), EM_VOLTA
+        (largura, altura), (lado, cima) = agora.imagem.size, DO_BOTAO if fora else EM_VOLTA
+        x, y = round(ponto[0]), round(ponto[1])
         area = (max(0, x - lado), max(0, y - cima), min(largura, x + lado), min(altura, y + cima))
-    a, b = (foto.imagem.crop(area).convert("L") for foto in (antes, agora))
-    return sum(ImageChops.difference(a, b).histogram()[TOM:]) > PONTOS
+        if fora:
+            diferenca.paste(0, area)
+        else:
+            diferenca = diferenca.crop(area)
+    return sum(diferenca.histogram()[TOM:]) > PONTOS

@@ -16,7 +16,7 @@ from difflib import SequenceMatcher
 from ..executor import NaoDeu
 from ..licoes import ITENS, NA_TABELA, SEM_CAMPO, SENHA, Licao, Licoes, Lugar, Passo, generalizar, mesma_janela
 from ..mao import ErroMao
-from ..teclado import foco_em
+from ..teclado import bloqueada, foco_em
 from ..tela import Botao, Campo, Tela
 from ..texto import normalizar, numeros
 from .aprendiz import Olheiro, controle_em
@@ -321,8 +321,8 @@ class Ensino:
         return {**saida, "feito": True, "passos": total}
 
     def _janela_do_passo(self, licao: Licao, passo: Passo, serve: Callable[[Tela], bool]) -> tuple[dict, Tela]:
-        """Espera a janela do passo aparecer, já com o que ele usa."""
-        limite, vista, lidas = time.monotonic() + ABRE, False, set()
+        """Espera a janela do passo aparecer, já com o que ele usa e sem outra por cima."""
+        limite, vista, lidas, travada = time.monotonic() + ABRE, False, set(), ""
         while True:
             achadas = [
                 j
@@ -338,10 +338,14 @@ class Ensino:
                 tela = self._ler(j["id"], de_novo=j["id"] in lidas)  # o nome desenhado pode ter escapado do leitor
                 lidas.add(j["id"])
                 if serve(tela):
-                    return j, tela
+                    if not bloqueada(j["id"]):
+                        return j, tela
+                    travada = j["id"]
             if time.monotonic() > limite or self.parou():
                 break
             time.sleep(0.4)
+        if travada:
+            self._nada_por_cima(travada)  # diz qual está por cima
         if vista:
             raise NaoDeu(f"não achei {passo.alvo or 'esse ponto'} em {passo.janela}")
         raise NaoDeu(f"a janela “{passo.janela or passo.programa or licao.programa}” não está aberta")

@@ -19,8 +19,8 @@ from urllib.parse import urlsplit
 from ..executor import NaoDeu
 from ..mao import ErroMao
 from ..perfil import PERIGOSOS
-from ..teclado import NO_WINDOWS, Vez, bloqueada, digitar, mouse_em, ponto_livre, tecla
-from ..tela import Tela
+from ..teclado import NO_WINDOWS, Vez, bloqueada, digitar, dona, mouse_em, ponto_livre, tecla
+from ..tela import Campo, Tela
 from ..texto import contem, normalizar
 from ..visao import Foto, fotografar, mudou
 from . import receitas
@@ -198,11 +198,22 @@ BUSCADORES = ("google.com", "google.com.br", "youtube.com")
 PEDIU_PARA_LEMBRAR = re.compile(r"\b(lembr|anot|guard|memoriz|grav|aprend|errou|errad|da proxima|sempre|o certo)")
 
 
-NADA_MUDOU = "nada mudou na tela depois disso. O lugar pode estar errado: confira antes de repetir ou de seguir"
+NADA_MUDOU = (
+    "nada mudou na tela ainda. Se era algo demorado, como exportar ou baixar, use esperar. Se não era, o lugar pode "
+    "estar errado: confira antes de repetir ou de seguir"
+)
 
 
 class Coberto(NaoDeu):
     pass
+
+
+class PorCima(NaoDeu):
+    """“Salvar como” ou “Confirma?” aberto por cima: é nele que se mexe agora. `lida` já leva à IA o que ele tem."""
+
+    def __init__(self, motivo: str, lida: dict):
+        super().__init__(motivo)
+        self.lida = lida
 
 
 def _celula(tela: Tela) -> tuple[str, int] | None:
@@ -322,8 +333,56 @@ class Mesa:
         ao lado dela, pergunta: no navegador, seria outro site."""
         if self._programa(j) in TERMINAIS or not any(map(self._com_licenca, self.licencas)):
             return False
-        donas = [k["id"] for k in self.mao.janelas() if k["id"] != j["id"] and k.get("pid") == j.get("pid")]
+        donas = [k["id"] for k in self.mao.janelas() if self._abriu(k, j)]
         return any(self._com_licenca(d) and bloqueada(d) for d in donas) and not bloqueada(j["id"])
+
+    # --- a janela que outra abriu por cima ---
+
+    @staticmethod
+    def _abriu(uma: dict, outra: dict) -> bool:
+        """`uma` pode ter aberto `outra`? Quase sempre são do mesmo processo. O “Salvar como” do Chrome não é."""
+        mesmo_processo = uma.get("pid") == outra.get("pid")
+        return uma["id"] != outra["id"] and (mesmo_processo or dona(outra["id"]) == uma["id"])
+
+    def _por_cima(self, j: dict) -> dict | None:
+        """A janela que esta abriu e que a trava até ser respondida."""
+        if not bloqueada(j["id"]):
+            return None
+        soltas = [
+            k
+            for k in self.mao.janelas()
+            if self._abriu(j, k) and k.get("title") and not k.get("minimized") and not self._nossa(k)
+            if not bloqueada(k["id"])
+        ]
+        # Do mesmo processo pode ser só outra janela, ao lado. A que o Windows diz que ela abriu vem primeiro.
+        dela = [k for k in soltas if dona(k["id"]) == j["id"]] or [k for k in soltas if k.get("is_focused")] or soltas
+        return dela[0] if len(dela) == 1 else None
+
+    def _travada(self, id_: str) -> tuple[str, dict]:
+        """(por que ela não responde, o que há na janela que está por cima, para a IA não gastar uma volta pedindo)."""
+        j = self._janela(id_)
+        if not (k := self._por_cima(j)):
+            return "a janela está travada por outra, ou ocupada. Use esperar, ou olhar com janela=tela para ver", {}
+        self.donos.setdefault(id_, j.get("pid"))  # quem só foi olhada por imagem ainda não tem
+        dela = self._apelido(k["id"])
+        lida = self._ler_a_nova(self._apelido(id_), [{"id": dela, "titulo": k["title"]}])
+        return f"“{k['title'][:80]}” ({dela}) está aberta por cima desta janela e a trava. Resolva nela antes", lida
+
+    def _aviso_de_cima(self, id_: str) -> dict:
+        """Para quem olha ou lê a janela de trás. A de cima não aparece na foto nem na leitura dela."""
+        if not bloqueada(id_):
+            return {}
+        motivo, lida = self._travada(id_)
+        return {"aviso": motivo, **lida}
+
+    def _nada_por_cima(self, id_: str) -> None:
+        """Travada por outra, a janela não responde, e o clique pode cair dentro da que a tapa."""
+        for _ in range(5):
+            if not bloqueada(id_):
+                return
+            time.sleep(0.2)  # a outra pode estar acabando de fechar
+        motivo, lida = self._travada(id_)
+        raise PorCima(f"não mexi: {motivo}", lida)
 
     # --- dados não mudam de lugar escondidos ---
 
@@ -364,6 +423,7 @@ class Mesa:
 
     def _preparar(self, j: dict) -> dict:
         """Licença, vez da pessoa e janela na frente, nessa ordem."""
+        self._nada_por_cima(j["id"])
         self._licenca(j)
         self.vez.esperar()
         # A janela da frente pode ter mudado enquanto o cartão estava aberto.
@@ -376,14 +436,13 @@ class Mesa:
     def _com_o_cursor(self, janela: str) -> tuple[dict, Tela]:
         """Lê com a janela na frente. Só assim dá para saber em que campo o texto vai cair."""
         j = self._janela(self._real(janela))
+        if por_cima := self._por_cima(j):  # a IA falou da janela de trás: o teclado vai para a que está por cima dela
+            j = self._janela(por_cima["id"])
         if not j.get("is_focused"):
             self.vez.esperar()
             self.mao.trazer_para_frente(j["id"])
             self.vez.terminei()
             time.sleep(0.15)
-        if bloqueada(j["id"]):  # a IA falou da janela de trás: o teclado vai para a que está aberta por cima dela
-            por_cima = next((k for k in self.mao.janelas() if k.get("is_focused") and k["pid"] == j["pid"]), None)
-            j = self._janela(por_cima["id"]) if por_cima else j
         return j, self._ler(j["id"])
 
     # --- olhar e apontar ---
@@ -402,7 +461,8 @@ class Mesa:
     def _olhar(self, janela: str) -> dict:
         if not self.pode_ver():
             raise NaoDeu("a pessoa não deixou olhar a tela")
-        return self._mostrar(janela, self._fotografar(janela))
+        saida = self._mostrar(janela, self._fotografar(janela))
+        return saida if janela == "tela" else {**saida, **self._aviso_de_cima(self._real(janela))}
 
     def _mostrar(self, janela: str, foto: Foto) -> dict:
         """Entrega a foto à IA."""
@@ -486,21 +546,21 @@ class Mesa:
         return frente[0]
 
     def _embaixo(self, j: dict, x: float, y: float) -> tuple[str, bool]:
-        """(nome do controle sob o ponto, a janela mostra os controles dela?)."""
+        """(nome do controle sob o ponto, é um campo de escrever?)."""
         try:
             tela = self._ler(j["id"])
         except ErroMao:
             return "", False
         dentro = [
-            (c.caixa.largura * c.caixa.altura, getattr(c, "rotulo", ""))
+            (c.caixa.largura * c.caixa.altura, c.rotulo, isinstance(c, Campo) and c.tipo == "texto")
             for c in (*tela.botoes, *tela.campos)
             if c.caixa and c.caixa.x <= x <= c.caixa.direita and c.caixa.y <= y <= c.caixa.base
         ]
-        return (min(dentro)[1] if dentro else ""), bool(tela.botoes or tela.campos)
+        return min(dentro)[1:] if dentro else ("", False)
 
     def _clicar_em(self, janela: str, x: float, y: float, descricao: str, tipo: str) -> dict:
         j, px, py = self._ponto(janela, x, y)
-        nome, _ = self._embaixo(j, px, py)
+        nome, de_escrever = self._embaixo(j, px, py)
         nome = nome or self._desenhado_em(j, px, py)  # quem decide se precisa do cartão é o que está escrito ali
         self._preparar(j)
         foto = self._conferir_vista(janela, (x, y))
@@ -515,15 +575,19 @@ class Mesa:
         antes = {k["id"] for k in self.mao.janelas()}
         self._clique(j, px, py, "right" if tipo == "direito" else "left", 2 if tipo == "duplo" else 1)
         self.vez.terminei()
-        return self._reolhar(janela, antes, foto)
+        fx, fy = self._fator(foto)
+        saida = self._reolhar(janela, antes, foto, None if de_escrever else (x * fx, y * fy))
+        if de_escrever and saida.get("aviso") == NADA_MUDOU:
+            del saida["aviso"]  # o cursor entrar num campo quase não aparece
+        return saida
 
     def _clique(self, j: dict, x: float, y: float, botao: str = "left", vezes: int = 1) -> None:
         with self.quadro.caminho_livre():
             self._conferir_ponto(j, x, y)
             self.mao.clicar_no_ponto(x, y, botao, vezes)
 
-    @staticmethod
-    def _conferir_ponto(j: dict, x: float, y: float) -> None:
+    def _conferir_ponto(self, j: dict, x: float, y: float) -> None:
+        self._nada_por_cima(j["id"])
         if not ponto_livre(x, y, j["id"]):
             raise Coberto("há outra janela por cima desse ponto. Peça à pessoa para tirar da frente")
 
@@ -543,11 +607,13 @@ class Mesa:
         self.vez.terminei()
         return self._reolhar(janela, antes, foto)
 
-    def _reolhar(self, janela: str, antes: set[str], foto: Foto | None = None) -> dict:
+    def _reolhar(
+        self, janela: str, antes: set[str], foto: Foto | None = None, botao: tuple[float, float] | None = None
+    ) -> dict:
         """Depois de agir por imagem, espera a tela responder e parar de mudar, e já devolve a imagem nova.
 
         `foto`: como a tela estava. Uma imagem tirada cedo demais mostra a tela de antes, e a IA clica no que já não
-        está lá."""
+        está lá. `botao`: onde foi o clique. Ele se destacar não conta como resposta."""
         ultima, respondeu, novas = foto, False, []
         try:
             for vez in range(ASSENTA):
@@ -556,16 +622,18 @@ class Mesa:
                     break
                 agora = self._fotografar(janela)
                 parou, ultima = ultima is not None and not mudou(ultima, agora), agora
-                respondeu = respondeu or mudou(foto, agora)
+                respondeu = respondeu or mudou(foto, agora, botao, fora=botao is not None)
                 if parou and (respondeu or foto is None or vez + 1 >= RESPONDE):
                     break
+            if not novas and janela != "tela" and bloqueada(self._real(janela)):  # abriu enquanto eu fotografava
+                novas = self._novas(self.mao.janelas(), antes)
             if lida := self._ler_a_nova(janela, novas):  # “Salvar como”, “Confirma?”: o que interessa agora está nela
                 self.fotos.pop(janela, None)
                 return {"feito": True, "janelas_novas": novas, **lida}
             saida = {"feito": True, "janelas_novas": novas, **self._olhar(janela)}
         except (NaoDeu, ErroMao) as erro:
             return {"feito": True, "janelas_novas": novas, "aviso": str(erro)}
-        if foto and foto.imagem and not novas and not mudou(foto, self.fotos[janela]):
+        if foto and foto.imagem and not novas and "aviso" not in saida and not mudou(foto, self.fotos[janela]):
             saida["aviso"] = NADA_MUDOU
         return saida
 
@@ -754,6 +822,7 @@ class Mesa:
 
     def _rolar(self, janela: str, direcao: str, quanto: str) -> dict:
         j = self._janela(self._real(janela))
+        self._nada_por_cima(j["id"])
         tela = self._ler(j["id"])
         baixo = direcao == "baixo"
         passos = {"pouco": 3, "pagina": 10, "tudo": 60}[quanto]
@@ -868,10 +937,18 @@ class Mesa:
         return {**self._no_navegador(endereco), "salvo": False}
 
     def _esperar(self, segundos: float) -> dict:
-        limite = time.monotonic() + max(0.5, min(10, segundos))
-        while time.monotonic() < limite and not self.parou():
-            time.sleep(0.1)
-        return self._listar_janelas()
+        """Volta antes se abrir uma janela, já com o que há nela, como o “Salvar como” de um relatório demorado."""
+        limite, antes, novas = time.monotonic() + max(0.5, min(10, segundos)), {j["id"] for j in self.mao.janelas()}, []
+        while not novas and time.monotonic() < limite and not self.parou():
+            time.sleep(0.3)
+            novas = self._novas(abertas := self.mao.janelas(), antes)
+        saida = self._listar_janelas()
+        if not novas:
+            return saida
+        nova = next(j for j in abertas if self._apelido(j["id"]) == novas[0]["id"])
+        conhecidas = [{"id": id_, "pid": pid} for id_, pid in self.donos.items()]
+        quem = next((self._apelido(j["id"]) for j in conhecidas if self._abriu(j, nova)), "")
+        return {**saida, "janelas_novas": novas, **(self._ler_a_nova(quem, novas) if quem else {})}
 
     def _lembrar(self, nota: str) -> dict:
         nota = " ".join(nota.split())[:200]

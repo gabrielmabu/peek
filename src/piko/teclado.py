@@ -243,18 +243,28 @@ if NO_WINDOWS:
             embaixo = _u.WindowFromPoint(wintypes.POINT(round(x), round(y)))
         if not embaixo:
             return False
-        if _u.GetAncestor(embaixo, 3) == _u.GetAncestor(alvo, 3):  # GA_ROOTOWNER
-            return True
-        # Menu e lista aberta costumam ser janelas soltas do mesmo programa, sem barra de título.
         solta = _u.GetAncestor(embaixo, 2)  # GA_ROOT
+        if solta == _u.GetAncestor(alvo, 2):
+            return True
+        # Menu e lista aberta costumam ser janelas soltas do mesmo programa, sem barra de título. Com barra é outra
+        # janela, como “Salvar como”: a foto da de trás não a mostra, e o clique cairia dentro dela.
         com_titulo = _u.GetWindowLongW(solta, -16) & 0x00C00000 == 0x00C00000  # GWL_STYLE e WS_CAPTION
-        return _dono(solta) == _dono(alvo) and not com_titulo
+        dela = _dono(solta) == _dono(alvo) or _u.GetAncestor(solta, 3) == _u.GetAncestor(alvo, 3)  # GA_ROOTOWNER
+        return dela and not com_titulo
 
-    _u.IsWindowEnabled.argtypes = [ctypes.c_void_p]
+    _u.IsWindow.argtypes = _u.IsWindowEnabled.argtypes = [ctypes.c_void_p]
+    _u.GetWindow.argtypes = [ctypes.c_void_p, wintypes.UINT]
+    _u.GetWindow.restype = ctypes.c_void_p
 
     def bloqueada(janela: str) -> bool:
         """Há uma janela dela aberta por cima, que precisa ser fechada antes? O teclado vai para essa outra."""
-        return not _u.IsWindowEnabled(int(janela.removeprefix("w-")))
+        esta = int(janela.removeprefix("w-"))
+        return bool(_u.IsWindow(esta)) and not _u.IsWindowEnabled(esta)
+
+    def dona(janela: str) -> str:
+        """A janela que abriu esta por cima de si. O “Salvar como” do Chrome é de outro processo, e só isto os liga."""
+        abriu = _u.GetWindow(int(janela.removeprefix("w-")), 4)  # GW_OWNER
+        return f"w-{abriu}" if abriu else ""
 
     _u.SendMessageTimeoutW.argtypes = [
         ctypes.c_void_p, wintypes.UINT, ctypes.c_size_t, ctypes.c_void_p, wintypes.UINT, wintypes.UINT, ctypes.c_void_p,
@@ -675,6 +685,9 @@ else:
 
     def bloqueada(janela: str) -> bool:
         return False
+
+    def dona(janela: str) -> str:
+        return ""
 
     def opcoes_das_listas(janela: str) -> list[tuple[int, int, int, int, tuple[str, ...]]]:
         return []

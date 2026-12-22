@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<title>Piko Relatório</title>
+<style>
+  body { font: 16px sans-serif; margin: 24px; } #barra { height: 56px; margin: 16px 0; }
+  button { font: inherit; width: 140px; height: 44px; } td { padding: 6px 24px 6px 0; }
+</style>
+<h2>Vendas de dezembro</h2>
+<div id="barra"><button id="exportar">Exportar</button></div>
+<table><tr><td>Mercado São João<td>1.200,00<tr><td>Padaria Central<td>350,00</table>
+<p id="aviso" role="status"></p>
+<script>
+  // Como num sistema de verdade, nada responde na hora: a barra troca depois, e onde estava Exportar aparece Excluir.
+  const demora = Number(new URLSearchParams(location.search).get("demora"));
+  document.title = `Piko Relatório ${demora}`;
+  const manda = (dados) => fetch("/salvar", { method: "POST", body: JSON.stringify(dados) });
+  const excel = async () => {
+    const arquivo = await showSaveFilePicker({ suggestedName: "relatorio.csv", startIn: "downloads" });
+    const saida = await arquivo.createWritable();
+    await saida.write("cliente;valor\nMercado São João;1200\n");
+    await saida.close();
+    aviso.textContent = `Relatório salvo: ${arquivo.name}`;
+    manda({ tipo: "arquivo", nome: arquivo.name });
+  };
+  const botao = (nome, acao) => {
+    const b = document.createElement("button");
+    b.textContent = nome;
+    b.onclick = acao;
+    return b;
+  };
+  exportar.onclick = () => setTimeout(() => barra.replaceChildren(
+    botao("Excluir", () => manda({ tipo: "excluiu" })), " ", botao("Excel", () => setTimeout(excel, demora)),
+  ), 700);
+</script>
+</html>

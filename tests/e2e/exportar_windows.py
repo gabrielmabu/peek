@@ -1,0 +1,171 @@
+"""O caso que falhou com gente de verdade: exportar um relatório de um site, trocar o nome no “Salvar como” e salvar.
+
+A página demora a responder, e o “Salvar como” é do sistema: outra janela, de outro processo, por cima do navegador.
+Na segunda vez, ele só abre depois que a resposta do clique já foi para a IA.
+
+Uso: python tests/e2e/exportar_windows.py CAMINHO_DO_NAVEGADOR
+"""
+
+import base64
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+AQUI = Path(__file__).parent
+sys.path.insert(0, str(AQUI.parent.parent / "src"))
+from piko.assistente.ferramentas import Ferramentas  # noqa: E402
+from piko.mao import Mao  # noqa: E402
+from piko.teclado import bloqueada, dona  # noqa: E402
+
+recebidos, cartoes, problemas = [], [], []
+
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("content-type", "text/html; charset=utf-8")
+        self.end_headers()
+        self.wfile.write((AQUI / "relatorio.html").read_bytes())
+
+    def do_POST(self):
+        recebidos.append(json.loads(self.rfile.read(int(self.headers["content-length"]))))
+        self.send_response(204)
+        self.end_headers()
+
+
+def autorizar(titulo, detalhes, sempre=""):
+    cartoes.append(titulo)
+    print("  CARTÃO:", titulo, str(detalhes)[:300], flush=True)
+    return True
+
+
+servidor = ThreadingHTTPServer(("127.0.0.1", 0), H)
+threading.Thread(target=servidor.serve_forever, daemon=True).start()
+opcoes = [f"--user-data-dir={tempfile.mkdtemp()}", "--no-first-run", "--no-default-browser-check", "--disable-sync"]
+opcoes += ["--disable-background-networking", "--disable-component-update", "--disable-default-apps"]
+opcoes += ["--disable-features=Translate,AutofillServerCommunication,OptimizationHints,MediaRouter"]
+if sys.platform == "linux":
+    opcoes += ["--no-sandbox", "--force-renderer-accessibility", "--window-size=1200,760", "--window-position=20,20"]
+else:
+    opcoes += ["--start-maximized"]
+f = Ferramentas(Mao(), autorizar, avisar=lambda t: print("  aviso:", t))
+f.pode_ver = lambda: True
+abertos = []
+
+
+def usar(nome, **dados):
+    t = time.perf_counter()
+    texto, erro = f.usar(nome, dados)
+    print(f"{nome} {time.perf_counter() - t:.2f}s {'ERRO ' if erro else ''}{texto[:900]}", flush=True)
+    return json.loads(texto)
+
+
+def conferir(o_que, certo):
+    print(("  certo: " if certo else "  ERRADO: ") + o_que, flush=True)
+    if not certo:
+        problemas.append(o_que)
+
+
+def esperar(condicao, segundos=15):
+    limite = time.monotonic() + segundos
+    while not (achado := condicao()) and time.monotonic() < limite:
+        time.sleep(0.2)
+    return achado
+
+
+def ponto(janela, nome):
+    c, foto = f.telas[janela].botao(nome).caixa, f.fotos[janela]
+    return {"x": (c.x + c.largura / 2 - foto.x) * foto.escala, "y": (c.meio - foto.y) * foto.escala}
+
+
+def pagina_pronta(titulo):
+    """A janela, quando o botão Exportar já aparece nela."""
+    for j in json.loads(f.usar("listar_janelas", {})[0])["janelas"]:
+        if titulo in j["titulo"] and not f.usar("ler_tela", {"janela": j["id"], "procurar": ""})[1]:
+            return j["id"] if f.telas[j["id"]].botao("Exportar") else None
+
+
+def janelas():
+    for k in f.mao.janelas():
+        print("  janela", k["id"], k.get("pid"), k.get("app_name"), k["title"][:50], "dona:", dona(k["id"]), end=" ")
+        print("travada" if bloqueada(k["id"]) else "livre", "na frente" if k.get("is_focused") else "", flush=True)
+
+
+def foto(nome):
+    if os.environ.get("FOTOS") and f.imagem:
+        Path(os.environ["FOTOS"], f"exportar-{nome}.jpg").write_bytes(base64.b64decode(f.imagem))
+
+
+def exportar(demora):
+    nome = f"Vendas {Path(sys.argv[1]).stem} {demora}.csv"
+    print(f"\n== “Salvar como” abre em {demora / 1000:.1f} s", flush=True)
+    f.novo_pedido(f"exporta o relatório em Excel, troca o nome para {nome} e salva")
+    cartoes.clear()
+    endereco = f"http://127.0.0.1:{servidor.server_port}/?demora={demora}"
+    abertos.append(subprocess.Popen([sys.argv[1], *opcoes, endereco]))
+    j = esperar(lambda: pagina_pronta(f"Piko Relatório {demora}"), 60)
+    assert j, "a página não abriu"
+
+    usar("olhar", janela=j)
+    antes = ponto(j, "Exportar")
+    f.nova_volta()  # a IA viu essa imagem e mandou dois cliques de uma vez
+    usar("clicar_em", janela=j, **antes, descricao="botão Exportar", tipo="simples")
+    segundo = usar("clicar_em", janela=j, **antes, descricao="tipo do relatório", tipo="simples")
+    conferir("não repetiu o clique no lugar de antes", "a tela mudou" in segundo.get("erro", ""))
+    f.nova_volta()
+    usar("ler_tela", janela=j, procurar="")
+    conferir("a resposta do primeiro clique já era a tela nova", bool(f.telas[j].botao("Excel")))
+    r = usar("clicar_em", janela=j, **ponto(j, "Excel"), descricao="Excel", tipo="simples")
+    foto(f"{demora}-depois-do-excel")
+    if "janela_nova" not in r:
+        r = usar("esperar", segundos=10)
+    janelas()
+    conferir("a resposta já trouxe o que há no “Salvar como”", "janela_nova" in r)
+    if "janela_nova" not in r:
+        return
+    dialogo = r["janela_nova"]["janela"]
+
+    if j in f.fotos:  # a IA ainda tem a imagem do navegador, onde o “Salvar como” não aparece
+        b, ft = next(k["bounds"] for k in f.mao.janelas() if k["id"] == f.apelidos[dialogo]), f.fotos[j]
+        meio = {"x": (b["x"] + b["width"] / 2 - ft.x) * ft.escala, "y": (b["y"] + b["height"] / 2 - ft.y) * ft.escala}
+        f.nova_volta()
+        r = usar("clicar_em", janela=j, **meio, descricao="Excel", tipo="simples")
+        conferir("não clicou através do “Salvar como”", "por cima" in r.get("erro", "") and "janela_nova" in r)
+
+    campos = r["janela_nova"]["conteudo_da_tela"]["campos"]
+    campo = next((c for c in campos if re.search("file name|nome", c["nome"], re.I)), None)
+    conferir("achou o campo do nome", bool(campo))
+    r = usar("preencher", janela=dialogo, campos=[{"campo": campo["id"], "valor": nome}])
+    conferir("trocou o nome", all(c["conferido"] for c in r.get("campos") or [{"conferido": False}]))
+    salvar = next(b.rotulo for b in f.telas[dialogo].botoes if b.rotulo in ("Save", "Salvar"))
+    usar("clicar", janela=dialogo, botao=salvar)
+    conferir("salvou com o nome novo", bool(esperar(lambda: {"tipo": "arquivo", "nome": nome} in recebidos)))
+    usar("olhar", janela=j)
+    foto(f"{demora}-fim")
+    conferir("não clicou no que apareceu no lugar", {"tipo": "excluiu"} not in recebidos)
+    licencas = sum(c.startswith("Usar o mouse") for c in cartoes)
+    conferir("pediu licença uma vez só, e salvar teve cartão", licencas == 1 and any("Clicar em" in c for c in cartoes))
+
+
+try:
+    for demora in (500, 4000):
+        exportar(demora)
+except Exception as erro:
+    janelas()
+    problemas.append(f"parou: {type(erro).__name__}: {erro}")
+finally:
+    for navegador in abertos:
+        navegador.kill()
+    servidor.shutdown()
+print("PROBLEMAS:", problemas or "nenhum")
+os._exit(bool(problemas))

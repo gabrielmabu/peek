@@ -77,7 +77,7 @@ def _mais_curta(m: dict, janela: str, inteiras: set[str], vistos: dict[str, set[
         novo["conteudo_da_tela"] = _sem_repetir(partes, vistos[janela])
     if "janelas" in novo and "perfis" in novo:  # a lista das janelas abertas: só a última interessa
         if "lista" in inteiras:
-            novo = {"antiga": "veja a lista mais nova"}
+            novo = {"antiga": "veja a lista mais nova", **{k: novo[k] for k in ("janela_nova",) if k in novo}}
         inteiras.add("lista")
     return m if novo == dados else {**m, "content": compacto(novo)}
 
