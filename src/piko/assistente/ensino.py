@@ -322,7 +322,7 @@ class Ensino:
 
     def _janela_do_passo(self, licao: Licao, passo: Passo, serve: Callable[[Tela], bool]) -> tuple[dict, Tela]:
         """Espera a janela do passo aparecer, já com o que ele usa."""
-        limite, vista = time.monotonic() + ABRE, False
+        limite, vista, lidas = time.monotonic() + ABRE, False, set()
         while True:
             achadas = [
                 j
@@ -335,7 +335,8 @@ class Ensino:
             for j in achadas:
                 self._impedir(j)
                 vista = True
-                tela = self._ler(j["id"])
+                tela = self._ler(j["id"], de_novo=j["id"] in lidas)  # o nome desenhado pode ter escapado do leitor
+                lidas.add(j["id"])
                 if serve(tela):
                     return j, tela
             if time.monotonic() > limite or self.parou():

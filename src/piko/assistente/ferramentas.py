@@ -249,6 +249,7 @@ class Ferramentas(Mesa, Pastas, Ensino):
         self.mao, self.perguntar_a_pessoa = mao, autorizar
         self.escolher_arquivo, self.avisar, self.parou = escolher_arquivo, avisar, parou
         self.apelidos: dict[str, str] = {}  # j1 -> id do sistema
+        self.nomes_lidos: dict[tuple, dict[tuple, str]] = {}  # por tela, o nome desenhado do campo de cada lugar
         self.telas: dict[str, Tela] = {}
         self.planilhas: dict[str, Planilha] = {}
         self.excel = Excel
@@ -405,21 +406,40 @@ class Ferramentas(Mesa, Pastas, Ensino):
         self.donos[id_] = j.get("pid")
         perfil = self._perfil_da(j["title"])
         lida = ler_janela(
-            self.mao, id_, perfil if perfil.nome else None, lambda tela: self._pela_imagem(j, tela, de_novo)
+            self.mao,
+            id_,
+            perfil if perfil.nome else None,
+            lambda tela, de_perto: self._pela_imagem(j, tela, de_novo and not de_perto, de_perto),
         )
-        tela = _numerar(self._com_grades(self._com_opcoes(lida)))
+        tela = _numerar(self._com_grades(self._com_opcoes(self._com_nomes_de_antes(j, lida))))
         self.telas[self._apelido(id_)] = tela
         return tela
 
     # --- o que é só desenho ---
 
-    def _pela_imagem(self, j: dict, tela: Tela, de_novo: bool) -> list[tuple[str, Caixa]]:
+    def _pela_imagem(self, j: dict, tela: Tela, de_novo: bool, de_perto: bool) -> list[tuple[str, Caixa]]:
         """Os textos desenhados, se a acessibilidade deixou campo sem nome ou não contou quase nada da janela."""
         if tela.pagina or tela.escondida or j.get("minimized") or self._programa(j) in CONTAM_TUDO:
             return []
         contados = len(tela.campos) + len(tela.textos) + sum(b.papel != "menuitem" for b in tela.botoes)
         mudos = any(not c.rotulo and c.tipo in ("texto", "lista") for c in tela.campos)
-        return self.letras.da_janela(j, tela, de_novo) if mudos or contados < 3 else []
+        return self.letras.da_janela(j, tela, de_novo, de_perto) if mudos or contados < 3 else []
+
+    def _com_nomes_de_antes(self, j: dict, tela: Tela) -> Tela:
+        """O leitor de imagem às vezes pula um nome que já leu. No mesmo lugar da mesma tela, vale o que ele leu."""
+        if tela.pagina or not (b := j.get("bounds")):
+            return tela
+        lidos = self.nomes_lidos.setdefault((j["id"], tela.titulo, tela.dentro), {})
+        usados, campos = {normalizar(c.rotulo) for c in tela.campos if c.rotulo}, []
+        for c in tela.campos:
+            lugar = c.caixa and tuple(map(round, (c.caixa.x - b["x"], c.caixa.y - b["y"], c.caixa.largura)))
+            if lugar and c.origem == "imagem":
+                lidos[lugar] = c.rotulo
+            elif lugar and not c.rotulo and normalizar(nome := lidos.get(lugar, "")) not in {"", *usados}:
+                usados.add(normalizar(nome))
+                c = replace(c, rotulo=nome, origem="imagem")
+            campos.append(c)
+        return replace(tela, campos=tuple(campos))
 
     def _onde_esta_escrito(self, j: dict, tela: Tela, nome: str) -> Caixa | None:
         if tela.pagina or self._programa(j) in CONTAM_TUDO or not nome.strip():
