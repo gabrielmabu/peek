@@ -9,7 +9,15 @@ import threading
 import time
 from collections.abc import Callable
 
+from ..texto import normalizar
 from .ferramentas import ESQUEMAS, Ferramentas
+
+# Um modelo rápido às vezes promete e para, ou termina tudo e ainda fala no futuro. A pessoa não teria como saber.
+PROMETE = re.compile(
+    r"(?:(?:certo|ok|claro|beleza|entendi|combinado|perfeito|pronto) )?(?:eu )?(?:ja |agora )?(?:vou|irei) "
+    r"(?!(?:te |lhe )?(?:avis|lembr|esper|aguard|precis|fica|guard|anot))"
+)
+COBRANCA = "Se ainda falta alguma coisa, faça agora. Se já acabou, conte em uma frase, no passado, o que ficou feito."
 
 INSTRUCAO = """Você é o Piko, um assistente que vive na tela do computador e usa os programas pela pessoa.
 Fala português do Brasil, com simpatia e sem enrolar. Sua resposta é lida em voz alta: uma ou duas frases
@@ -142,6 +150,7 @@ class Agente:
             self.falas = [*self.falas, *novas][-3:]
 
     def _trabalhar(self) -> str:
+        cobrado = False
         for _ in range(MAX_PASSOS):
             mensagem, resposta = self._turno()
             if mensagem is None:
@@ -155,6 +164,10 @@ class Agente:
                     continue
                 if not resposta:
                     return self._dizer("Não consegui terminar a resposta. Pode repetir?")
+                if not cobrado and "?" not in resposta and PROMETE.match(normalizar(resposta)):
+                    cobrado = True
+                    self._novo_recado(COBRANCA)
+                    continue
                 return resposta
             self._usar_ferramentas(mensagem)
             if self.cancelado.is_set():

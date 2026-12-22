@@ -1120,8 +1120,8 @@ class Assistente(QObject):
         self.balao.acompanhar()
 
     def _sem_pergunta(self) -> None:
-        """O balão saiu: a caixa de resposta vazia sai junto."""
-        if not self.escrever.linha.text():
+        """O balão saiu: a caixa de resposta vazia sai junto. A que a pessoa abriu para pedir algo continua."""
+        if self.balao.folga and not self.escrever.linha.text():
             self.escrever.hide()
 
     def _sem_caixa(self) -> None:

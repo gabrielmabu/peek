@@ -160,6 +160,9 @@ class Olheiro:
         if g.tipo == "digitou":  # ela parou um instante depois de escrever: é a hora boa de ler o campo
             self._reler()
             self.escreveu = g.janela
+            if g.janela == self.na_tabela and self.passos and self.passos[-1].alvo == NA_TABELA:
+                self.passos[-1] = replace(self.passos[-1], alvo=ITENS)
+                self.contar(self.passos)
             return
         self._voltar(g.hora)
         if g.tipo == "foco":
@@ -292,8 +295,9 @@ class Olheiro:
             return
         self.escreveu = ""
         if id_ == self.na_tabela:
-            self.passos[-1] = replace(self.passos[-1], alvo=ITENS)
-            self.contar(self.passos)
+            if self.passos and self.passos[-1].alvo == NA_TABELA:
+                self.passos[-1] = replace(self.passos[-1], alvo=ITENS)
+                self.contar(self.passos)
         elif not anotou:
             falta = Passo("completar", SENHA if tela.foco_secreto else SEM_CAMPO, self.janelas[id_].get("title", ""))
             if not self.passos or self.passos[-1] != replace(falta, programa=self.passos[-1].programa):

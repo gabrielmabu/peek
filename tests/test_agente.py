@@ -71,6 +71,26 @@ def test_chamada_sem_id_ganha_um():
     assert volta["name"] == "listar_janelas"
 
 
+def test_quem_promete_e_para_e_cobrado_uma_vez():
+    """Aconteceu com a IA de verdade: ela gravou o pedido e terminou com “vou lançar”."""
+    _, f, _ = preparar()
+    url, recebidos = servir_compativel(
+        [
+            mensagem("Vou ver as janelas abertas."),
+            mensagem(None, ("1", "listar_janelas", {})),
+            mensagem("Você tem uma janela aberta."),
+            mensagem("Certo, vou lançar o pedido."),
+            mensagem("Vou lançar o pedido."),
+            mensagem("Vou te avisar quando aparecer."),
+        ]
+    )
+    a = AgenteCompativel(url, "k", f, nada, nada, nada, "x")
+    assert a.conversar("o que está aberto?") == "Você tem uma janela aberta."
+    assert "já acabou" in recebidos[1]["messages"][-1]["content"]
+    assert a.conversar("lança") == "Vou lançar o pedido." and len(recebidos) == 5  # uma cobrança só
+    assert a.conversar("me avisa quando sair a nota") == "Vou te avisar quando aparecer." and len(recebidos) == 6
+
+
 def test_limite_por_minuto_espera_e_segue():
     cheio = (429, [{"error": {"code": 429, "message": "Quota exceeded. Please retry in 0.05s."}}])
     url, recebidos = servir_compativel([cheio, (503, {"error": {"message": "x"}}), mensagem("Pronto.")])

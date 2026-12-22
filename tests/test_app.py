@@ -315,6 +315,10 @@ def test_pergunta_lida_em_voz_alta_continua_na_tela(app):
     assert app.balao.some.remainingTime() > 60_000
     app.balao.some.timeout.emit()
     assert not app.escrever.isVisible()  # o balão saiu, e a caixa vazia sai junto
+    app.balao.mostrar("", "Pronto, lancei.", 9)
+    app.escrever.abrir(app.avatar)  # esta a pessoa abriu para pedir outra coisa
+    app.balao.some.timeout.emit()
+    assert app.escrever.isVisible()
 
 
 def test_sugestao_espera_a_pessoa_parar_e_nao_insiste(app, monkeypatch):
