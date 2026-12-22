@@ -21,7 +21,10 @@ if sys.platform == "win32":
     # A janela é aberta aqui: o teste é de preencher e salvar.
     formulario = str(AQUI / "formulario_windows.ps1")
     subprocess.Popen(["powershell", "-STA", "-ExecutionPolicy", "Bypass", "-File", formulario, str(saida)])
-    time.sleep(6)
+    limite = time.time() + 60
+    while not any(j.get("title") == "Pedido de Venda" for j in Mao().janelas()):
+        assert time.time() < limite, "o formulário não abriu"
+        time.sleep(0.5)
 perfil = interpretar(
     f"""
 [abrir]
