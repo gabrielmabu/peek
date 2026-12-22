@@ -13,6 +13,7 @@ import logging
 import os
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 from .. import atalhos, avisos
@@ -27,7 +28,7 @@ from ..mao import ErroMao, Mao
 from ..perfil import Perfil, PerfilInvalido, carregar, confiado, confiar, pasta_de_dados
 from ..planilha import Planilha, PlanilhaInvalida, gravar_relatorio, lancar, ler_planilha
 from ..relatorio import OPERACOES, abrir_arquivo, coluna, criar, resumir
-from ..teclado import NO_WINDOWS, PessoaNoComando, digitar
+from ..teclado import NO_WINDOWS, PessoaNoComando, digitar, opcoes_das_listas
 from ..tela import Botao, Campo, Tela, TelaMudou
 from ..texto import normalizar
 from . import mesa, pastas, receitas
@@ -206,12 +207,14 @@ class Ferramentas(Mesa, Pastas):
         self.planilhas: dict[str, Planilha] = {}
         self.excel = Excel
         self.avisos = avisos.Avisos(avisar, self._escrito_em)
+        self.pendentes: dict[str, tuple[set[str], bool]] = {}  # janela -> (campos que não ficaram certos, a IA releu?)
         self.iniciar_mesa()
         self.iniciar_pastas()
 
     def novo_pedido(self, texto: str) -> None:
         super().novo_pedido(texto)
         self.leituras.clear()
+        self.pendentes.clear()
 
     def usar(self, nome: str, dados: dict) -> tuple[str, bool]:
         """Devolve (resposta em JSON, deu erro?). Uma imagem, se houver, fica em `self.imagem`."""
@@ -271,9 +274,28 @@ class Ferramentas(Mesa, Pastas):
     def _ler(self, id_: str) -> Tela:
         j = self._janela(id_)
         perfil = self._perfil_da(j["title"])
-        tela = ler_janela(self.mao, id_, perfil if perfil.nome else None)
+        tela = self._com_opcoes(ler_janela(self.mao, id_, perfil if perfil.nome else None))
         self.telas[self._apelido(id_)] = tela
         return tela
+
+    @staticmethod
+    def _com_opcoes(tela: Tela) -> Tela:
+        """Lista fechada não conta o que tem dentro, e a IA ficaria chutando “Galão 20L”, “Água Mineral 20L”…"""
+        if tela.pagina or not any(c.tipo == "lista" and not c.opcoes for c in tela.campos):
+            return tela
+        try:
+            listas = opcoes_das_listas(tela.janela)
+        except (OSError, ValueError):
+            return tela
+
+        def completo(c: Campo) -> Campo:
+            if c.tipo != "lista" or c.opcoes or not c.caixa:
+                return c
+            x, y = c.caixa.x + c.caixa.largura / 2, c.caixa.meio
+            dentro = [o for e, t, d, b, o in listas if e <= x <= d and t <= y <= b]
+            return replace(c, opcoes=dentro[0]) if len(dentro) == 1 else c
+
+        return replace(tela, campos=tuple(completo(c) for c in tela.campos))
 
     def _descrever(self, tela: Tela, procurar: str = "") -> dict:
         filtro = normalizar(procurar)
@@ -452,6 +474,8 @@ class Ferramentas(Mesa, Pastas):
         if j.get("minimized"):
             raise NaoDeu("a janela está minimizada. Use organizar_janela com restaurar")
         saida = self._descrever(self._ler(j["id"]), procurar)
+        if j["id"] in self.pendentes:
+            self.pendentes[j["id"]] = (self.pendentes[j["id"]][0], True)
         self.vez.terminei()  # a IA está vendo a tela de agora
         tela = self.telas[janela]
         self._anotar_leitura(self._lugar(j, tela), (*tela.textos, *tela.celulas, *(c.valor for c in tela.campos)))
@@ -495,6 +519,10 @@ class Ferramentas(Mesa, Pastas):
         else:
             depois, resultados = preencher(self.mao, tela, itens, perfil)
         self.telas[janela] = depois
+        faltou = set(self.pendentes.pop(tela.janela, (set(), False))[0])
+        faltou -= {r.rotulo for r in resultados if r.ok}
+        if faltou := faltou | {r.rotulo for r in resultados if not r.ok}:
+            self.pendentes[tela.janela] = (faltou, False)
         return {
             "campos": [{"nome": r.rotulo, "conferido": r.ok, "ficou": r.lido, "motivo": r.motivo} for r in resultados],
             "salvo": False,
@@ -571,8 +599,13 @@ class Ferramentas(Mesa, Pastas):
             motivo = f"há {iguais} iguais. Use olhar e clicar_em" if iguais > 1 else "leia a tela de novo"
             raise NaoDeu(f"não há um único botão ativo chamado “{botao}”: {motivo}")
         if self._grava(alvo.rotulo):
+            faltou, releu = self.pendentes.get(j["id"], (set(), True))
+            nomes = ", ".join(sorted(n or "campo sem nome" for n in faltou))
+            if not releu:
+                raise NaoDeu(f"não cliquei em {alvo.rotulo}: {nomes} não ficou como você pediu. Corrija antes")
             # O que aparece no cartão vem da tela agora, não do que a IA contou.
-            if not self.autorizar(f"Clicar em “{alvo.rotulo}” em {tela.titulo}?", self._resumo(j["id"], tela)):
+            resumo = ([("Não confirmei", nomes)] if faltou else []) + self._resumo(j["id"], tela)
+            if not self.autorizar(f"Clicar em “{alvo.rotulo}” em {tela.titulo}?", resumo):
                 raise NaoDeu("a pessoa não autorizou. Não tente de novo sem ela pedir")
             nova = self._ler(j["id"])
             if [(c.rotulo, c.valor) for c in nova.campos] != [(c.rotulo, c.valor) for c in tela.campos]:
@@ -607,6 +640,8 @@ class Ferramentas(Mesa, Pastas):
                 else:
                     raise
         self.vez.terminei()
+        if self._grava(alvo.rotulo):
+            self.pendentes.pop(j["id"], None)
         return {**self._depois(janela, set(tela.textos), ids, tela), **aviso}
 
     @staticmethod

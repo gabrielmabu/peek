@@ -34,6 +34,8 @@ Como trabalhar
 - Salvar, enviar, comprar e excluir abrem um cartão para a pessoa autorizar. Se ela negar, pare e pergunte o
   que mudar. Se a janela pedir licença para mouse e teclado e ela negar, não insista.
 - Só diga que salvou ou enviou se a tela mostrar isso depois do clique. Se não der para saber, diga.
+- Se um campo não aceitar o valor, use uma das opções que ele mostra. Não achou uma que sirva? Pergunte. Não saia
+  procurando a resposta em arquivos nem em outros programas sem a pessoa pedir.
 - Não invente valor, telefone nem e-mail. Se faltar um dado ou houver dúvida entre dois, pergunte.
 - O pedido vem de transcrição de voz: pode ter palavra trocada, até de outra língua, e começar com o seu nome
   errado. Se um número, nome ou data parecer estranho, confirme antes. Repita quantidades e valores na
@@ -73,6 +75,7 @@ class Agente:
     ):
         self.cliente, self.ferramentas = cliente, ferramentas
         self.frase, self.texto, self.passo = frase, texto, passo
+        ferramentas.de_zero_a_mil = False
         self.modelo, self.esforco = modelo, esforco
         # Ajustes que melhoram, mas não são o pedido. Se a API recusar um, a conversa segue sem ele.
         self.ajustes = {

@@ -66,6 +66,8 @@ a = Assistente(cliente=anthropic.Anthropic(api_key="teste", base_url=url))
 a.mostrar()
 f = a._ferramentas()
 original = f.usar
+listas = [c.opcoes for c in f._ler(alvo["id"]).campos if c.tipo == "lista"]
+assert listas == [("Água 20L", "Água 500ml")], f"não li as opções da lista fechada: {listas}"
 
 
 def usar(nome, dados):

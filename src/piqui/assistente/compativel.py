@@ -114,6 +114,7 @@ class AgenteCompativel(Agente):
             raise RuntimeError("O endereço do modelo precisa ser https, ou http só neste computador.")
         self.url, self.chave = url.rstrip("/") + "/chat/completions", chave
         gemini = "generativelanguage.googleapis.com" in url
+        ferramentas.de_zero_a_mil = gemini
         self.funcoes = _para_o_gemini(FERRAMENTAS) if gemini else FERRAMENTAS
         # O Gemini pensa bastante por padrão. Aqui a pessoa está esperando na frente da tela.
         self.extras = {"reasoning_effort": "low"} if gemini else {}

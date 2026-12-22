@@ -127,6 +127,50 @@ if NO_WINDOWS:
         com_titulo = _u.GetWindowLongW(solta, -16) & 0x00C00000 == 0x00C00000  # GWL_STYLE e WS_CAPTION
         return _dono(solta) == _dono(alvo) and not com_titulo
 
+    _u.SendMessageTimeoutW.argtypes = [
+        ctypes.c_void_p, wintypes.UINT, ctypes.c_size_t, ctypes.c_void_p, wintypes.UINT, wintypes.UINT, ctypes.c_void_p,
+    ]  # fmt: skip
+    _u.GetClassNameW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_int]
+    _u.GetWindowRect.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    _VISITA = ctypes.WINFUNCTYPE(wintypes.BOOL, ctypes.c_void_p, ctypes.c_void_p)
+    _u.EnumChildWindows.argtypes = [ctypes.c_void_p, _VISITA, ctypes.c_void_p]
+
+    def _perguntar(janela, mensagem: int, numero: int = 0, destino=None) -> int:
+        """Pergunta a um controle. -1 se ele não responder logo: programa travado não pode travar o Piqui."""
+        volta = ctypes.c_ssize_t()
+        foi = _u.SendMessageTimeoutW(janela, mensagem, numero, destino, 2, 300, ctypes.byref(volta))
+        return volta.value if foi else -1
+
+    def _opcoes_de(janela) -> tuple[str, ...]:
+        achadas = []
+        for i in range(min(_perguntar(janela, 0x0146), 200)):  # CB_GETCOUNT
+            tamanho = _perguntar(janela, 0x0149, i)  # CB_GETLBTEXTLEN
+            if not 0 <= tamanho < 1000:
+                return ()
+            texto = ctypes.create_unicode_buffer(tamanho + 1)
+            _perguntar(janela, 0x0148, i, ctypes.cast(texto, ctypes.c_void_p))  # CB_GETLBTEXT
+            if not texto.value.isprintable():
+                return ()  # lista desenhada pelo programa: isto não é texto
+            achadas.append(texto.value)
+        return tuple(dict.fromkeys(a for a in achadas if a.strip()))
+
+    def opcoes_das_listas(janela: str) -> list[tuple[int, int, int, int, tuple[str, ...]]]:
+        """(esquerda, topo, direita, base, opções) das listas. Por acessibilidade, só com a lista aberta."""
+        achadas = []
+
+        def visitar(filho, _):
+            classe, r = ctypes.create_unicode_buffer(256), wintypes.RECT()
+            _u.GetClassNameW(filho, classe, 256)
+            if "combobox" in classe.value.lower() and _u.IsWindowVisible(ctypes.c_void_p(filho)):
+                _u.GetWindowRect(filho, ctypes.byref(r))
+                if opcoes := _opcoes_de(filho):
+                    achadas.append((r.left, r.top, r.right, r.bottom, opcoes))
+            return True
+
+        with _pixels_reais():
+            _u.EnumChildWindows(int(janela.removeprefix("w-")), _VISITA(visitar), None)
+        return achadas
+
     def esc_apertado() -> bool:
         return bool(_u.GetAsyncKeyState(0x1B) & 0x8000)
 
@@ -179,6 +223,9 @@ else:
 
     def ponto_livre(x: float, y: float, janela: str) -> bool:
         return True
+
+    def opcoes_das_listas(janela: str) -> list[tuple[int, int, int, int, tuple[str, ...]]]:
+        return []
 
     def esc_apertado() -> bool:
         return False
