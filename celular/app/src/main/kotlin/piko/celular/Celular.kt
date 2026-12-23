@@ -72,9 +72,11 @@ class Celular(private val servico: PikoServico, private val painel: Painel) : Ap
 
     // --- ler ---
 
+    fun bloqueado() = servico.getSystemService(KeyguardManager::class.java).isKeyguardLocked
+
     override fun olhar(): Foto {
         val altura = servico.resources.displayMetrics.heightPixels
-        if (servico.getSystemService(KeyguardManager::class.java).isKeyguardLocked) {
+        if (bloqueado()) {
             return Foto("com.android.systemui", "Tela de bloqueio", emptyList(), altura, bloqueado = true)
         }
         for (tentativa in 1..6) {

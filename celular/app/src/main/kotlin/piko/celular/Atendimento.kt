@@ -1,10 +1,14 @@
 package piko.celular
 
 import android.accessibilityservice.AccessibilityService
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.View
 import piko.nucleo.Cartao
 import piko.nucleo.Conversa
 import piko.nucleo.Pessoa
@@ -35,16 +39,41 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
     private var dito = "" // o que o Piko já disse neste pedido
     private val fecha = Runnable { descansar() }
 
+    @Volatile
+    private var ligado = false
+
+    /** Com o celular bloqueado o mascote some: quem está com ele na mão pode não ser o dono. */
+    private val bloqueio = object : BroadcastReceiver() {
+        override fun onReceive(contexto: Context, aviso: Intent) {
+            val bloqueado = aviso.action == Intent.ACTION_SCREEN_OFF || (aviso.action == Intent.ACTION_SCREEN_ON && celular.bloqueado())
+            if (bloqueado) calarEFechar()
+            painel.mascote.visibility = if (bloqueado) View.GONE else View.VISIBLE
+        }
+    }
+
     fun abrir() {
+        ligado = true
         painel.abrir()
-        if (BuildConfig.DEBUG) Espiao.ligado()
+        val avisos = IntentFilter(Intent.ACTION_SCREEN_OFF).apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        servico.registerReceiver(bloqueio, avisos)
+        if (BuildConfig.DEBUG) principal.postDelayed({ Espiao.ligado(painel.mascote) }, 800)
     }
 
     fun encerrar() {
+        ligado = false
+        servico.unregisterReceiver(bloqueio)
         parar()
         principal.removeCallbacks(fecha)
         voz.encerrar()
         painel.encerrar()
+    }
+
+    /** O que vem da conversa pode chegar depois de o serviço desligar. Aí não há mais tela para mexer. */
+    private fun naTela(faz: () -> Unit) {
+        principal.post { if (ligado) faz() }
     }
 
     fun girou() = painel.girou()
@@ -95,9 +124,9 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
             return
         }
         painel.mascote.estado = Mascote.Estado.OUVINDO
-        if (espera == null) painel.dizer("Estou ouvindo…", "Cancelar", aoApertar = ::tocaram)
+        if (espera == null) painel.dizer("Estou ouvindo…", "Cancelar", ::tocaram)
         voz.ouvir(
-            parcial = { if (espera == null) painel.dizer(it, "Cancelar", aoApertar = ::tocaram) },
+            parcial = { if (espera == null) painel.dizer(it, "Cancelar", ::tocaram) },
             volume = { painel.mascote.nivel = it },
             fim = { texto, problema -> if (texto.isEmpty()) semResposta(problema) else entendeu(texto) },
         )
@@ -112,7 +141,7 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
             problema.isEmpty() -> descansar()
             else -> {
                 painel.mascote.estado = Mascote.Estado.REPOUSO
-                painel.dizer(problema, "Fechar", aoApertar = ::descansar)
+                painel.dizer(problema, "Fechar", ::descansar)
                 principal.postDelayed(fecha, 8000)
             }
         }
@@ -157,27 +186,28 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
     }
 
     override fun comecou() {
-        principal.post {
+        naTela {
             principal.removeCallbacks(fecha)
+            voz.calar()
             dito = ""
             mostrarTeclado(false) // aberto, ele taparia os botões que o Piko vai tocar
         }
     }
 
     override fun passo(texto: String) {
-        principal.post {
-            if (espera != null || voz.ouvindo) return@post
+        naTela {
+            if (espera != null || voz.ouvindo) return@naTela
             painel.mascote.estado = Mascote.Estado.PENSANDO
-            painel.dizer("$texto…", "Parar", aoApertar = ::parar)
+            painel.dizer("$texto…", "Parar", ::parar)
         }
     }
 
     override fun dizer(frase: String) {
         if (BuildConfig.DEBUG) Espiao.disse(frase)
-        principal.post {
+        naTela {
             dito = "$dito $frase".trim()
             painel.mascote.estado = Mascote.Estado.FALANDO
-            painel.dizer(dito, if (conversa.trabalhando) "Parar" else "Fechar", aoApertar = ::calarEFechar)
+            painel.dizer(dito, if (conversa.trabalhando) "Parar" else "Fechar", ::calarEFechar)
             if (config.fala) voz.falar(frase)
         }
     }
@@ -189,10 +219,10 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
 
     override fun terminou(esperaResposta: Boolean) {
         if (BuildConfig.DEBUG) Espiao.acabou()
-        principal.post {
+        naTela {
             mostrarTeclado(true)
-            if (dito.isEmpty()) return@post descansar()
-            painel.dizer(dito, "Fechar", aoApertar = ::calarEFechar)
+            if (dito.isEmpty()) return@naTela descansar()
+            painel.dizer(dito, "Fechar", ::calarEFechar)
             voz.quandoCalar {
                 painel.mascote.estado = Mascote.Estado.REPOUSO
                 if (esperaResposta && voz.podeOuvir() && config.fala) ouvir() else principal.postDelayed(fecha, 4000L + dito.length * 50)
@@ -203,10 +233,11 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
     // --- o que só a pessoa decide ---
 
     override fun autorizar(cartao: Cartao): Resposta {
+        if (!ligado) return Resposta.NAO
         val nova = Espera(cartao)
-        principal.post { abrirCartao(nova, cartao) }
+        naTela { abrirCartao(nova, cartao) }
         val resposta = nova.resposta.poll(3, TimeUnit.MINUTES) ?: Resposta.NAO
-        principal.post { fecharEspera(nova) }
+        naTela { fecharEspera(nova) }
         return resposta
     }
 
@@ -236,7 +267,7 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
 
     override fun esperar(recado: String, pronto: () -> Boolean): Boolean {
         val nova = Espera(null)
-        principal.post {
+        naTela {
             principal.removeCallbacks(fecha)
             voz.calar()
             espera = nova
@@ -247,14 +278,14 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
         }
         val limite = SystemClock.uptimeMillis() + 5 * 60_000
         var terminou = false
-        while (SystemClock.uptimeMillis() < limite) {
+        while (ligado && SystemClock.uptimeMillis() < limite) {
             val resposta = nova.resposta.poll(700, TimeUnit.MILLISECONDS)
             if (resposta != null || pronto()) {
                 terminou = resposta != Resposta.NAO
                 break
             }
         }
-        principal.post {
+        naTela {
             fecharEspera(nova)
             mostrarTeclado(false)
         }

@@ -2,6 +2,8 @@ package piko.celular
 
 import android.util.Log
 import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
 import org.json.JSONArray
 import org.json.JSONObject
 import piko.nucleo.Cartao
@@ -10,24 +12,34 @@ import piko.nucleo.Cartao
 object Espiao {
     private fun contar(tipo: String, dados: JSONObject) = Log.i("PikoTeste", dados.put("tipo", tipo).toString())
 
-    private fun onde(botoes: List<View>) = JSONArray(
-        botoes.map {
-            val canto = IntArray(2).also(it::getLocationOnScreen)
-            JSONArray(listOf(canto[0] + it.width / 2, canto[1] + it.height / 2))
-        },
-    )
+    private fun centro(vista: View): JSONArray {
+        val canto = IntArray(2).also(vista::getLocationOnScreen)
+        return JSONArray(listOf(canto[0] + vista.width / 2, canto[1] + vista.height / 2))
+    }
 
-    fun ligado() = contar("ligado", JSONObject())
+    fun ligado(mascote: View) = contar("ligado", JSONObject().put("mascote", centro(mascote)))
 
-    fun cartao(cartao: Cartao, botoes: List<View>) {
+    /** O que está escrito no painel e onde fica cada botão. */
+    fun painel(quadro: ViewGroup) {
+        val textos = JSONArray()
+        val botoes = JSONObject()
+        fun olhar(vista: View) {
+            when (vista) {
+                is ViewGroup -> (0 until vista.childCount).forEach { olhar(vista.getChildAt(it)) }
+                is TextView -> if (vista.isClickable) botoes.put(vista.text.toString(), centro(vista)) else textos.put(vista.text.toString())
+            }
+        }
+        olhar(quadro)
+        contar("painel", JSONObject().put("textos", textos).put("botoes", botoes))
+    }
+
+    fun cartao(cartao: Cartao) {
         val detalhes = JSONObject().apply { cartao.detalhes.forEach { (rotulo, valor) -> put(rotulo, valor) } }
         val dados = JSONObject().put("titulo", cartao.titulo).put("detalhes", detalhes).put("avisos", JSONArray(cartao.avisos))
-        contar("cartao", dados.put("so_toque", cartao.soToque).put("botoes", onde(botoes)))
+        contar("cartao", dados.put("so_toque", cartao.soToque).put("sim", cartao.sim))
     }
 
     fun disse(frase: String) = contar("fala", JSONObject().put("texto", frase))
-
-    fun espera(recado: String, botoes: List<View>) = contar("espera", JSONObject().put("texto", recado).put("botoes", onde(botoes)))
 
     fun acabou() = contar("fim", JSONObject())
 }

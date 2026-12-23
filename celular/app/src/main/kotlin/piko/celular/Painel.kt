@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
@@ -53,6 +54,7 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
         windowAnimations = android.R.style.Animation_Toast
     }
     private var aberto = false
+    private var vez = 0
     private var voo: ValueAnimator? = null
 
     /** A pessoa tocou em algum lugar fora do Piko. */
@@ -71,6 +73,8 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
             true
         }
         mascote.setOnTouchListener(Arraste())
+        // Na beira da tela, arrastar seria o gesto de voltar do Android.
+        mascote.systemGestureExclusionRects = listOf(Rect(0, 0, lado, lado))
         voltarParaCasa(voando = false)
         janelas.addView(mascote, lugarDoMascote)
         quadro.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> if (aberto) pousarNoQuadro() }
@@ -95,17 +99,16 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
 
     // --- o que aparece no painel ---
 
-    /** Uma fala ou um andamento, com até um botão. `emCima` deixa livre o teclado do banco. */
-    fun dizer(texto: String, botao: String = "", emCima: Boolean = false, aoApertar: () -> Unit = {}) = mostrar(emCima) {
+    /** Uma fala ou um andamento. */
+    fun dizer(texto: String, botao: String, aoApertar: () -> Unit) = mostrar {
         rolagem(texto(texto, 18f))
-        if (botao.isNotEmpty()) linha(this@Painel.botao(botao, forte = false, aoApertar))
+        linha(botao(botao, forte = false, aoApertar))
     }
 
+    /** Em cima, para deixar livre o teclado do banco. */
     fun esperar(recado: String, terminei: () -> Unit, desisti: () -> Unit) = mostrar(emCima = true) {
         rolagem(texto(recado, 18f))
-        val botoes = arrayOf(botao("Desistir", forte = false, desisti), botao("Terminei", forte = true, terminei))
-        linha(*botoes)
-        if (BuildConfig.DEBUG) principal.postDelayed({ Espiao.espera(recado, botoes.toList()) }, 800)
+        linha(botao("Desistir", forte = false, desisti), botao("Terminei", forte = true, terminei))
     }
 
     fun menu(opcoes: List<Pair<String, () -> Unit>>) = mostrar {
@@ -113,7 +116,8 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
         addView(botao("Fechar", forte = false) { fechar() }, LinearLayout.LayoutParams(-1, -2))
     }
 
-    fun escrever(enviar: (String) -> Unit) = mostrar(comTeclado = true) {
+    /** Em cima, porque o teclado ocupa a parte de baixo. */
+    fun escrever(enviar: (String) -> Unit) = mostrar(emCima = true, comTeclado = true) {
         val campo = EditText(servico).apply {
             hint = "O que você precisa?"
             setTextColor(Color.WHITE)
@@ -148,11 +152,10 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
                 *cartao.detalhes.map { (rotulo, valor) -> detalhe(rotulo, valor, grande = rotulo == "Valor") }.toTypedArray(),
                 *cartao.avisos.map(::aviso).toTypedArray(),
             )
-            val botoes = arrayOf(botao("Não", forte = false, decidir(Resposta.NAO)), botao(cartao.sim, forte = true, decidir(Resposta.SIM)))
-            linha(*botoes)
+            linha(botao("Não", forte = false, decidir(Resposta.NAO)), botao(cartao.sim, forte = true, decidir(Resposta.SIM)))
             if (cartao.sempre) addView(botao("Sempre pode", forte = false, decidir(Resposta.SEMPRE)), margem(8))
-            if (BuildConfig.DEBUG) principal.postDelayed({ Espiao.cartao(cartao, botoes.toList()) }, 800)
         }
+        if (BuildConfig.DEBUG) Espiao.cartao(cartao)
     }
 
     private fun mostrar(emCima: Boolean = false, comTeclado: Boolean = false, montar: LinearLayout.() -> Unit) {
@@ -164,6 +167,10 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
         lugarDoQuadro.softInputMode = if (comTeclado) LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE else LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED
         if (aberto) janelas.updateViewLayout(quadro, lugarDoQuadro) else janelas.addView(quadro, lugarDoQuadro)
         aberto = true
+        if (BuildConfig.DEBUG) {
+            val este = ++vez
+            principal.postDelayed({ if (aberto && este == vez) Espiao.painel(quadro) }, 800)
+        }
     }
 
     fun fechar() {
@@ -295,6 +302,7 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
             setPadding(servico.dp(20), servico.dp(18), servico.dp(20), servico.dp(18))
             // Outra janela por cima não pode fazer a pessoa tocar sem ver.
             filterTouchesWhenObscured = true
+            accessibilityPaneTitle = "Piko"
         }
 
         /** O dedo do Piko nunca responde ao próprio cartão. */

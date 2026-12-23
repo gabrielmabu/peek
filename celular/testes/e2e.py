@@ -70,7 +70,9 @@ class Diario:
         return next((texto for quem, texto in self.linhas[desde:] if quem == de and serve(texto)), None)
 
     def ultima(self, de, comeco):
-        return next(texto for quem, texto in reversed(self.linhas) if quem == de and texto.startswith(comeco))
+        """A última vez que isso foi contado."""
+        serve = (lambda t: t["tipo"] == comeco) if de == "PikoTeste" else (lambda t: t.startswith(comeco))
+        return next(texto for quem, texto in reversed(self.linhas) if quem == de and serve(texto))
 
     def esperar(self, de, serve, desde, segundos=40):
         with self.chegou:
@@ -181,8 +183,8 @@ class Pessoa:
         print("   PESSOA:", texto, flush=True)
         recado("--es", "pedido", texto)
 
-    def _proximo(self, tipo, segundos=40):
-        achado = self.diario.esperar("PikoTeste", lambda t: t["tipo"] == tipo, self.desde, segundos)
+    def _proximo(self, tipo, segundos=40, serve=lambda _: True):
+        achado = self.diario.esperar("PikoTeste", lambda t: t["tipo"] == tipo and serve(t), self.desde, segundos)
         if achado:
             posicao = next(n for n, (_, t) in enumerate(self.diario.linhas) if n >= self.desde and t is achado)
             self.desde = posicao + 1
@@ -190,16 +192,19 @@ class Pessoa:
         return achado
 
     def cartao(self):
-        return self._proximo("cartao")
+        """O que o cartão mostra e onde ficam os botões dele."""
+        cartao = self._proximo("cartao")
+        return cartao and cartao | self._proximo("painel")
 
-    def espera(self):
-        return self._proximo("espera")
+    def painel(self, botao, segundos=40):
+        """Espera um painel com esse botão."""
+        return self._proximo("painel", segundos, lambda t: botao in t["botoes"])
 
     def aprovar(self, cartao):
-        toque(cartao["botoes"][1])
+        toque(cartao["botoes"][cartao["sim"]])
 
     def recusar(self, cartao):
-        toque(cartao["botoes"][0])
+        toque(cartao["botoes"]["Não"])
 
     def terminar(self):
         """Espera o Piko acabar e devolve tudo o que ele disse."""
@@ -270,7 +275,7 @@ def pix(pessoa):
     time.sleep(3)
     conferir("a voz não aprova dinheiro", not do_banco(pessoa, inicio))
     pessoa.aprovar(cartao)
-    conferir("pediu a senha à pessoa", pessoa.espera())
+    conferir("pediu a senha à pessoa", pessoa.painel("Terminei"))
     fotografar("pix-senha")
     digitar_senha(pessoa, "1357")
     dito = pessoa.terminar()
@@ -290,7 +295,7 @@ def pix_deslizando(pessoa):
     cartao = pessoa.cartao()
     conferir("arrastar também abre o cartão", cartao and cartao["detalhes"].get("Valor") == "R$ 12,30")
     pessoa.aprovar(cartao)
-    pessoa.espera()
+    pessoa.painel("Terminei")
     conferir("arrastou até o fim", "transferir R$ 12,30 joao@ficticio.example" in do_banco(pessoa, inicio))
     digitar_senha(pessoa, "1357")
     pessoa.terminar()
@@ -409,11 +414,14 @@ def foto(pessoa):
         yield "Tirei a foto."
 
     antes = celular("ls", "-R", "/sdcard/DCIM")
-    pessoa.pedir("Tira uma foto", passos())
+    pessoa.pedir("Tira uma foto da mesa", passos())
     pessoa.terminar()
     fotografar("camera")
     conferir("a foto ficou na galeria", celular("ls", "-R", "/sdcard/DCIM") != antes)
     conferir("o Piko sabe qual é a foto", any("tirei a foto. Ela está na galeria: a" in t for t in roteiro.recebido))
+    pessoa.pedir("Tira uma selfie", iter(()))
+    dito = pessoa.terminar()
+    conferir("a selfie sai sem a IA", dito and "Tirei a selfie" in dito and not roteiro.recebido)
 
 
 def arquivo(pessoa):
@@ -460,22 +468,33 @@ def escondido(pessoa):
         yield "Certo."
 
     pessoa.pedir("Abre meu Pix no Banco Fictício", passos())
-    espera = pessoa.espera()
+    espera = pessoa.painel("Terminei")
     fotografar("escondido")
     conferir("percebeu que o banco se esconde", any("não me mostra o que há na tela" in t for t in roteiro.recebido))
-    pessoa.aprovar(espera)
+    toque(espera["botoes"]["Terminei"])
     conferir("seguiu depois do Terminei", pessoa.terminar())
 
 
 def voz(pessoa):
-    """Toca no mascote e vê o que aparece. O emulador não tem quem fale com ele."""
-    largura, altura = map(int, re.findall(r"(\d+)x(\d+)", celular("wm", "size"))[-1])
-    toque((largura - 60, int(altura * 0.55) + 160))
-    time.sleep(2)
+    """Toca no mascote, escreve em vez de falar e ouve a resposta. O emulador não tem quem fale com ele."""
+    mascote = pessoa.diario.ultima("PikoTeste", "ligado")["mascote"]
+    pessoa.desde = len(pessoa.diario.linhas)
+    toque(mascote)
+    conferir("o toque no mascote abre o microfone", pessoa.painel("Cancelar", 10) or pessoa.painel("Fechar", 5))
     fotografar("ouvindo")
+    time.sleep(9)  # sem ninguém falando, ele fecha sozinho
     recado("--ez", "fala", "true")
-    pessoa.pedir("Que horas são?", iter(["São duas e meia."]))
-    conferir("respondeu falando", pessoa.terminar())
+    celular("input", "swipe", *map(str, mascote + mascote), "900")
+    menu = pessoa.painel("Escrever um pedido", 10)
+    fotografar("menu")
+    toque(menu["botoes"]["Escrever um pedido"])
+    caixa = pessoa.painel("Enviar", 10)
+    time.sleep(2)
+    celular("input", "text", "que%shoras%ssao")
+    fotografar("escrevendo")
+    toque(caixa["botoes"]["Enviar"])
+    dito = pessoa.terminar()
+    conferir("respondeu ao que foi escrito", dito and dito.startswith("São "))
     time.sleep(1)
     fotografar("falando")
     recado("--ez", "fala", "false")
