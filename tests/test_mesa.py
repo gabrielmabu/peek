@@ -366,30 +366,73 @@ def test_dois_esc():
     assert [toque(t) for t in (1, 3, 3.6, 3.9, 9)] == [False, False, True, False, False]
 
 
-def test_mouse_passando_espera_e_clique_interrompe():
-    """Relógio do Windows em milissegundos, com uma pessoa de mentira."""
-    estado = {"agora": 10_000, "ultima": 0, "onde": (5, 5), "clicou": False}
+class Pessoa:
+    """O relógio do Windows em milissegundos, com uma pessoa de mentira."""
 
-    def entrada():
-        estado["agora"] += 100
-        return estado["ultima"], estado["agora"]
+    def __init__(self, monkeypatch):
+        self.agora, self.ultima, self.onde, self.apertou = 10_000, 0, (5, 5), False
+        self.sinais = lambda agora: self.ultima  # quando chegou o último sinal
+        monkeypatch.setattr("piko.teclado.time.monotonic", lambda: self.agora / 1000)
+        monkeypatch.setattr("piko.teclado.time.sleep", lambda s: setattr(self, "agora", self.agora + round(s * 1000)))
+        self.vez = Vez(lambda: (self.sinais(self.agora), self.agora), lambda: self.onde, self.clicou)
+        self.vez.novo_pedido()
 
-    def clicou():
-        antes, estado["clicou"] = estado["clicou"], False
+    def clicou(self):
+        antes, self.apertou = self.apertou, False
         return antes
 
-    vez = Vez(entrada, lambda: estado["onde"], clicou)
-    vez.terminei()
-    vez.esperar()  # ninguém mexeu
-    estado.update(ultima=estado["agora"] + 300, onde=(9, 9))
-    vez.esperar()  # só passou o mouse
-    estado.update(ultima=estado["agora"] + 300, onde=(20, 20), clicou=True)
+    def esperou(self, segundos=2):
+        """Passa um tempo, e ele vai agir. Quanto teve de esperar?"""
+        self.agora += segundos * 1000
+        antes = self.agora
+        self.vez.esperar()
+        return (self.agora - antes) / 1000
+
+
+def test_so_o_clique_dela_interrompe_e_uma_vez(monkeypatch):
+    p = Pessoa(monkeypatch)
+    assert p.esperou() == 0  # ninguém mexeu
+    p.ultima, p.onde = p.agora + 1900, (300, 200)
+    assert 0.2 < p.esperou() < 0.5  # ela passou o mouse: ele espera parar
+    p.ultima, p.apertou = p.agora + 1500, True
+    with pytest.raises(PessoaNoComando, match="continue"):
+        p.esperou()  # o clique pode ter mudado a tela
+    assert p.esperou() == 0
+    p.ultima, p.apertou = p.agora + 1500, True
+    assert p.esperou() < 1  # clicou outra vez: a tela já foi olhada de novo, e o pedido segue
+    p.vez.novo_pedido()
+    p.ultima, p.apertou = p.agora + 1500, True
     with pytest.raises(PessoaNoComando):
-        vez.esperar()
-    vez.esperar()  # depois do aviso, segue
-    estado["ultima"] = estado["agora"] + 300  # teclado: entrada sem o cursor sair do lugar
-    with pytest.raises(PessoaNoComando):
-        vez.esperar()
+        p.esperou()
+
+
+@pytest.mark.parametrize(("cada", "demora"), [(1200, 0.5), (300, 3.2), (10, 3.2)])
+def test_mouse_sem_fio_parado_nao_e_ninguem_digitando(monkeypatch, cada, demora):
+    """Aconteceu num computador de verdade: o mouse manda sinal parado, e ele dizia que a pessoa estava digitando."""
+    p = Pessoa(monkeypatch)
+    p.sinais = lambda agora: agora - agora % cada
+    p.onde = (6, 5)  # o ponteiro treme um pouco
+    assert p.esperou() <= demora
+    assert [p.esperou() for _ in range(5)] <= [0.4] * 5  # se os sinais não param, só a primeira ação espera
+
+
+def test_espera_ela_terminar_o_login_mesmo_com_o_mouse_dando_sinal(monkeypatch):
+    p = Pessoa(monkeypatch)
+    p.sinais = lambda agora: agora - agora % 700
+    comeco = p.agora
+    p.vez.esperar_calma(2, 60)
+    assert 2 < (p.agora - comeco) / 1000 < 4
+    comeco, dormir = p.agora, []
+
+    def dorme(segundos):
+        p.agora += round(segundos * 1000)
+        dormir.append(1)
+        p.apertou = len(dormir) == 30  # respondeu ao “Salvar a senha?” depois de três segundos
+
+    monkeypatch.setattr("piko.teclado.time.sleep", dorme)
+    p.onde = (90, 90)
+    p.vez.esperar_calma(4, 60)
+    assert 7 <= (p.agora - comeco) / 1000 < 9
 
 
 def test_ferramentas_estritas():

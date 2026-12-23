@@ -678,13 +678,7 @@ class Ensino:
 
     def _esperar_ela_parar(self) -> None:
         """Depois do login ela ainda responde ao “Salvar a senha?” do navegador. Os dois mexendo juntos não dá certo."""
-        limite = time.monotonic() + ELA_PARA
-        while time.monotonic() < limite and not self.parou():
-            ultima, agora = self.vez.entrada()
-            if agora - ultima > QUIETA * 1000:
-                break
-            time.sleep(0.2)
-        self.vez.terminei()  # os toques dela até aqui não são interrupção
+        self.vez.esperar_calma(QUIETA, ELA_PARA, self.parou)
 
     def _ja_da(self, tela: Tela, passo: Passo) -> bool:
         """O que o passo usa já está na tela?"""
@@ -732,6 +726,8 @@ class Ensino:
             if not campo:
                 raise NaoDeu(f"não achei o campo {p.alvo or 'sem nome'}")
             valor = datas.preencher(valores.get(normalizar(p.alvo), p.valor) if p.alvo else p.valor)
+            if not p.alvo or normalizar(p.alvo) not in valores:
+                self.ouvir(valor)  # é sempre assim nessa tarefa: quem disse foi a pessoa, quando ensinou
             campos.append({"campo": campo.id, "valor": valor})
             apagados |= set() if valor else {campo.rotulo}
             trocam |= {campo.rotulo} if p.alvo in p.calcula else set()

@@ -24,10 +24,10 @@ NO_WINDOWS = sys.platform == "win32"
 
 
 class PessoaNoComando(Exception):
-    """A pessoa mexeu no mouse ou no teclado. Quem manda é ela."""
+    """A tela pode ter mudado por causa dela: quem pediu a ação olha de novo, e continua."""
 
-    def __init__(self):
-        super().__init__("a pessoa está usando o mouse ou o teclado. Olhe a tela de novo antes de continuar")
+    def __init__(self, motivo: str = "a pessoa clicou em alguma coisa agora"):
+        super().__init__(f"{motivo}. Leia a tela de novo e continue. Não peça para ela parar de mexer")
 
 
 @dataclass(frozen=True)
@@ -732,11 +732,15 @@ def parada_ha() -> float:
 
 
 class Vez:
-    """De quem é a vez de mexer: a pessoa sempre ganha.
+    """Quem mexe agora. A pessoa pediu, então ele faz: só espera ela tirar a mão, e segue.
 
-    Se ela só passou o mouse, basta esperar ela parar. Se clicou ou digitou, a
-    tela pode ter mudado, e quem pediu a ação precisa olhar de novo.
+    O Windows diz quando chegou o último sinal do mouse ou do teclado, e não de quem ele é. Mouse sem fio manda sinal
+    parado. Aconteceu num computador de verdade: “você está usando o teclado”, com a pessoa de mãos no colo, e o pedido
+    não andava. Por isso um sinal só faz esperar um instante. Clique é diferente: pode ter mudado a tela, e quem pediu a
+    ação olha de novo, uma vez por pedido.
     """
+
+    PACIENCIA = 3.0  # segundos, no máximo, por ação
 
     def __init__(self, entrada=None, cursor=None, clicou=None):
         self.entrada = entrada or _parado_ha
@@ -744,32 +748,63 @@ class Vez:
         self.clicou = clicou or _clicou
         self.nossa = 0  # hora em que a nossa última ação terminou
         self.onde = (-1, -1)
+        self.interrompida = False  # neste pedido, a tela já foi olhada de novo por causa de um clique dela
+        self.ruido = False  # neste pedido, os sinais não pararam nem um instante, com o ponteiro parado
 
-    def esperar(self, paciencia: float = 20) -> None:
-        mudou = mexeu = False
-        limite = time.monotonic() + paciencia
+    def novo_pedido(self) -> None:
+        self.interrompida = self.ruido = False
+        self.terminei()
+
+    def esperar(self) -> None:
+        clicou = mexeu = False
+        limite = time.monotonic() + self.PACIENCIA
         while True:
             ultima, agora = self.entrada()
             if ultima <= self.nossa + 120:
                 break
-            mexeu = True
-            # Entrada sem o cursor sair do lugar é teclado.
-            mudou = mudou or self.clicou() or self.cursor() == self.onde
-            if agora - ultima > (900 if mudou else 350):
+            mexeu, parado = True, self._parado()
+            clicou = self.clicou() or clicou
+            if self.ruido and parado and not clicou:
+                break
+            if agora - ultima > (900 if clicou else 350):
                 break
             if time.monotonic() > limite:
-                mudou = True
+                self.ruido = parado and not clicou
                 break
             time.sleep(0.08)
         if mexeu:
             self.terminei()
-        if mudou:
+        if clicou and not self.interrompida:
+            self.interrompida = True
             raise PessoaNoComando
+
+    def esperar_calma(self, calma: float, no_maximo: float, parou=lambda: False) -> None:
+        """Até ela passar `calma` segundos sem clicar nem andar com o mouse. Sinal solto só pede um instante."""
+        desde = time.monotonic()
+        limite, onde = desde + no_maximo, self.cursor()
+        while time.monotonic() < limite and not parou():
+            time.sleep(0.1)
+            aqui = self.cursor()
+            if self.clicou() or not _perto(aqui, onde):
+                desde = time.monotonic()
+            onde = aqui
+            ultima, agora = self.entrada()
+            if time.monotonic() - desde > calma and agora - ultima > 500:
+                break
+        self.terminei()  # o que ela fez até aqui não é interrupção
+
+    def _parado(self) -> bool:
+        return _perto(self.cursor(), self.onde)
 
     def terminei(self) -> None:
         self.nossa = self.entrada()[1]
         self.onde = self.cursor()
         self.clicou()  # zera a marca dos nossos próprios cliques
+
+
+def _perto(a: tuple[int, int], b: tuple[int, int]) -> bool:
+    """O ponteiro treme um pouco em mesa que brilha. Isso não é mão."""
+    return abs(a[0] - b[0]) + abs(a[1] - b[1]) < 8
 
 
 def digitar(texto: str, pid: int, nova_linha: str = "shift+enter") -> None:
@@ -794,4 +829,4 @@ def tecla(nome: str, pid: int) -> None:
 
 def _conferir(pid: int) -> None:
     if janela_da_frente() != pid:
-        raise PessoaNoComando
+        raise PessoaNoComando("outra janela veio para a frente")

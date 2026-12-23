@@ -279,7 +279,7 @@ class Mesa:
         self.n_pedido = 0
         self.insistiu = ""  # a última tabela recusada por não combinar com as colunas
         self.lidos: dict[str, set[str]] = {}  # de onde -> textos que a IA viu ali
-        self.palavras_lidas: set[str] = set()  # as desses textos, para saber se um nome veio de algum lugar
+        self.palavras_lidas: set[str] = set()  # as que ela viu ou ouviu, para saber se um nome veio de algum lugar
         self.levados: set[tuple[str, str]] = set()  # (de, para) que a pessoa já autorizou neste pedido
 
     def novo_pedido(self, texto: str) -> None:
@@ -290,7 +290,7 @@ class Mesa:
         self.digitado.clear()
         self.levados.clear()
         self.imagem, self.recusado = "", SEM_RECUSA
-        self.vez.terminei()  # o que ela fez antes de pedir não é interrupção
+        self.vez.novo_pedido()  # o que ela fez antes de pedir não é interrupção
 
     def nova_volta(self) -> None:
         """Vem mais um lote de ações. Os pontos dele foram escolhidos nas imagens de antes, não nas que saírem agora."""
@@ -298,7 +298,9 @@ class Mesa:
 
     def situacao(self) -> dict:
         """As janelas abertas vão junto do pedido, para a IA não gastar uma volta perguntando."""
-        return self._listar_janelas()
+        abertas = self._listar_janelas()
+        self._ver_nomes(abertas)
+        return abertas
 
     # --- permissões ---
 
@@ -418,8 +420,6 @@ class Mesa:
         guardados = self.lidos.setdefault(lugar, set())
         for t in textos:
             limpo = normalizar(str(t))
-            if len(self.palavras_lidas) < 5000:
-                self.palavras_lidas.update(p for p in limpo.split() if len(p) > 2 and p.isalpha())
             if len(guardados) < 3000 and (len(limpo) >= 10 or sum(c.isdigit() for c in limpo) >= 5):
                 guardados.add(limpo)
 

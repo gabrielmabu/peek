@@ -135,7 +135,7 @@ try:
     saida = PASTA / "antigo.jsonl"
     j = abrir("antigo_windows.ps1", "Sistema Comercial", saida)
     mao.trazer_para_frente(j["id"])
-    f.novo_pedido("lança 50 de Agua 20L pro cliente 20, entrega 24/12/2026, e grava")
+    f.novo_pedido("lança 50 de Agua 20L pro cliente 20, a Padaria Sol, entrega 24/12/2026, e grava")
     j1 = next(x["id"] for x in usar("listar_janelas")["janelas"] if x["titulo"] == "Sistema Comercial")
     usar("ler_tela", janela=j1)
     aberto = usar("clicar", janela=j1, botao="Movimento")

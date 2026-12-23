@@ -232,6 +232,7 @@ AVISAR = re.compile(r"\b(data|vencimento|prazo)\b(?!.*\d)")  # pode ficar vazio,
 QUEM_OU_O_QUE = re.compile(r"\b(produto|item|mercadoria|material|servico|cliente|fornecedor)\b(?!.*\d)")
 CODIGO = re.compile(r"\b(cod|codigo|id|ref|referencia)\b")
 MEDIDA = re.compile(r"(\S+) ?(?:l|litros?|ml|kg|quilos?|g|gramas?)\b")
+MUITAS_PALAVRAS = 5000  # vistas numa conversa. Daí em diante, não vale a pena guardar
 LIGAM = {"com", "sem", "para", "por", "dos", "das", "uma", "que", "nao"}  # palavras que não dizem qual é o produto
 NUMERICO = re.compile(r"\b(quantidade|qtde?|quant|valor|preco|desconto|total|parcelas?)\b")
 CERTEZA = {"apontar": 0.8, "clicar": 0.9}  # abaixo disso, quem decide é a IA que lê a tela toda
@@ -300,8 +301,9 @@ class Ferramentas(Mesa, Pastas, Ensino):
         self.ouvir(texto, da_pessoa=True)
 
     def ouvir(self, texto: str, da_pessoa: bool = False) -> None:
-        """Guarda os números já vistos. O que a IA escrever e não estiver aqui é palpite dela."""
+        """Guarda os números e os nomes já vistos. O que a IA escrever e não estiver aqui é palpite dela."""
         self.conhecidos |= numeros(texto)
+        self.palavras_lidas |= _nomes_em(texto)
         if da_pessoa:
             self.falado = f"{self.falado}\n{texto}"[-4000:]
 
@@ -372,6 +374,20 @@ class Ferramentas(Mesa, Pastas, Ensino):
         self.contar(nome, onde, saida, erro)
         return saida, erro
 
+    def _ver_nomes(self, dados) -> None:
+        """O que estava escrito numa tela ou num arquivo não é palpite. As opções de uma lista não contam: a IA pode
+        escolher qualquer uma. Nem conta o que ela mesma escreveu, e o programa repete."""
+        dela = {v for feito in self.lancamentos.values() for v in feito.palpites.values()}
+        pilha = [dados]
+        while pilha and len(self.palavras_lidas) < MUITAS_PALAVRAS:
+            parte = pilha.pop()
+            if isinstance(parte, dict):
+                pilha += [v for k, v in parte.items() if k != "opcoes"]
+            elif isinstance(parte, list | tuple):
+                pilha += parte
+            elif isinstance(parte, str) and parte not in dela:
+                self.palavras_lidas |= _nomes_em(parte)
+
     def _usar(self, nome: str, dados: dict) -> tuple[str, bool]:
         self.imagem = ""
         try:
@@ -379,9 +395,11 @@ class Ferramentas(Mesa, Pastas, Ensino):
                 raise NaoDeu(f"não existe a ferramenta {nome}")
             # Só o que está no esquema: há argumentos de uso interno, e um deles dispensa o cartão.
             dados = {k: v for k, v in dados.items() if k in ACEITAM[nome]}
-            saida = json.dumps(getattr(self, f"_{nome}")(**dados), ensure_ascii=False)
+            feito = getattr(self, f"_{nome}")(**dados)
+            saida = json.dumps(feito, ensure_ascii=False)
             if nome in LEITURAS:
-                self.ouvir(saida)
+                self.conhecidos |= numeros(saida)
+            self._ver_nomes(feito.get("o_programa_preencheu", {}) if nome == "preencher" else feito)
             if nome not in SO_OLHAM:
                 self.agiu.add(nome)
             return saida, False
@@ -1016,7 +1034,7 @@ class Ferramentas(Mesa, Pastas, Ensino):
             return bool(numeros(valor) - self.conhecidos - {0.0})
         if not QUEM_OU_O_QUE.search(nome):
             return False
-        palavras = {p for p in normalizar(valor).split() if len(p) > 2 and p.isalpha()} - LIGAM
+        palavras = _nomes_em(valor) - LIGAM
         if not palavras:  # um código
             return bool(numeros(valor) - self.conhecidos)
         tamanho, pedido = (_medidas(t) for t in (normalizar(valor), dito))
@@ -1383,6 +1401,10 @@ def _caber(itens: list[str], limite: int) -> list[str]:
         comeco.append(item)
         usado += len(item)
     return [*comeco, "[…]", *reversed(fim)]
+
+
+def _nomes_em(texto: str) -> set[str]:
+    return {p for p in normalizar(texto).split() if len(p) > 2 and p.isalpha()}
 
 
 def _medidas(limpo: str) -> set[float]:

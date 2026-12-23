@@ -447,12 +447,27 @@ def test_produto_lido_em_outro_lugar_nao_e_palpite():
     mao, f, cartoes = preparar(True)
     mao.valores["Produto"] = ""
     f.novo_pedido("Lança o pedido que está nessa conversa e salva")
-    f._anotar_leitura("WhatsApp", ["me manda 10 caixas de refri", "aqui é do Bar do Porto"])
+    f._ver_nomes({"textos": ["me manda 10 caixas de refri", "aqui é do Bar do Porto"]})
     f.ouvir("10")
     f.usar("ler_tela", {"janela": "j1"})
     valores = {"c1": "Bar do Porto", "c2": "10", "c3": "Refrigerante"}
     f.usar("preencher", {"janela": "j1", "campos": [{"campo": c, "valor": v} for c, v in valores.items()]})
     assert not f.usar("clicar", {"janela": "j1", "botao": "Salvar"})[1] and "Você não disse" not in dict(cartoes[0][1])
+
+
+def test_so_as_opcoes_da_lista_nao_provam_de_onde_veio_o_nome():
+    _, f, _ = preparar(True)
+    f.novo_pedido("lança 10 caixas de refrigerante")
+    f.palavras_lidas.clear()
+    campos = [{"nome": "Produto", "valor": "", "opcoes": ["Água 20L"]}, {"nome": "Cliente", "valor": "Mercado Lima"}]
+    f._ver_nomes({"conteudo_da_tela": {"campos": campos, "textos": ["Promoção de copos"]}})
+    assert {"lima", "copos"} <= f.palavras_lidas and "agua" not in f.palavras_lidas
+    assert f._palpite("Produto", "Água 20L") and not f._palpite("Produto", "Copo 300ml")
+    assert f._palpite("Cliente", "Bar do Porto") and not f._palpite("Cliente", "Mercado Lima")
+    f.usar("ler_tela", {"janela": "j1"})
+    f.usar("preencher", {"janela": "j1", "campos": [{"campo": "c1", "valor": "Umbelina Modas"}]})
+    f.usar("ler_tela", {"janela": "j1"})  # agora está escrito na tela, mas foi a IA que escreveu
+    assert f._palpite("Cliente", "Umbelina Modas")
 
 
 def test_acha_o_botao_sem_a_ia_grande():
