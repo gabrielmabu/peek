@@ -1,0 +1,22 @@
+name: Instalar pelo cabo (temporário)
+on:
+  push:
+    paths: [".github/workflows/instalar.yml"]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Windows PowerShell
+        shell: powershell
+        run: |
+          mkdir ~\Downloads -Force | Out-Null
+          cd ~\Downloads; curl.exe -LO https://dl.google.com/android/repository/platform-tools-latest-windows.zip; Expand-Archive platform-tools-latest-windows.zip . -Force; .\platform-tools\adb.exe version
+          $p = Start-Process .\platform-tools\adb.exe -ArgumentList "wait-for-device install -r Piko-celular.apk" -NoNewWindow -PassThru
+          Start-Sleep 12
+          if ($p.HasExited) { "nao esperou o celular: $($p.ExitCode)"; exit 1 } else { "esperando o celular, como devia"; $p.Kill() }
+          winget --version
+          winget show Google.PlatformTools --accept-source-agreements | Select-Object -First 12
+          exit 0
