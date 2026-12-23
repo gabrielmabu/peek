@@ -24,6 +24,7 @@ jobs:
         working-directory: celular
         run: |
           export JAVA_HOME=$JAVA_HOME_21_X64
+          sed -i '/EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS/d' app/src/main/kotlin/piko/celular/Voz.kt
           yes 2>/dev/null | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
           ./gradlew --no-daemon -q :app:assembleDebug :mentira:assembleDebug
       - name: Prepara a voz
@@ -105,9 +106,12 @@ jobs:
           jeito = Injetada
 
 
-          def dizer(frase):
-              """Fala no microfone aberto e devolve o que o Piko entendeu."""
+          def dizer(frase, demora=0.0, chama=False):
+              """Fala no microfone, abrindo antes se for o caso, e devolve o que o Piko entendeu."""
               som = gravar(frase)
+              if chama:
+                  chamar()
+              time.sleep(demora)
               print("   VOZ:", frase, flush=True)
               fala = jeito(som)
               time.sleep(1)
@@ -139,8 +143,7 @@ jobs:
               if tentativa is Tocada:
                   print(adb("emu", "avd", "hostmicon"))
               roteiro.comecar(iter(()))
-              chamar()
-              if dizer("Que horas são?"):
+              if dizer("Que horas são?", chama=True):
                   break
               time.sleep(3)
           else:
@@ -149,7 +152,7 @@ jobs:
           pessoa._proximo("fala", 15)
           time.sleep(6)
 
-          for frase in (
+          for n, frase in enumerate((
               "Liga a lanterna.",
               "Me avisa em dez minutos.",
               "Manda um Pix de cinquenta reais para Maria.",
@@ -157,11 +160,10 @@ jobs:
               "Transfere mil e duzentos reais para o Luiz.",
               "Manda dois e cinquenta pra Ana no Pix.",
               "Apaga o boleto de maio dos downloads.",
-          ):
+          )):
               print("\n=== frase", flush=True)
               roteiro.comecar(iter(("Certo.",)))
-              chamar()
-              dizer(frase)
+              dizer(frase, demora=3 * (n % 2), chama=True)
               pessoa._proximo("fim", 25)
               celular("input", "keyevent", "KEYCODE_HOME")
               time.sleep(5)
@@ -183,8 +185,7 @@ jobs:
 
           inicio = len(diario.linhas)
           roteiro.comecar(passos())
-          chamar()
-          dizer("Avisa a Maria no WhatsApp que eu chego às oito.")
+          dizer("Avisa a Maria no WhatsApp que eu chego às oito.", chama=True)
           pessoa.cartao()
           fotografar("voz-cartao")
           conferir("o microfone abre depois de ler o cartão", pessoa._proximo("microfone", 40))
@@ -204,8 +205,7 @@ jobs:
           abrir_banco("comum")
           inicio = len(diario.linhas)
           roteiro.comecar(fazer_pix("maria@ficticio.example", "50,00"))
-          chamar()
-          dizer("Manda um Pix de cinquenta reais para a Maria.")
+          dizer("Manda um Pix de cinquenta reais para a Maria.", chama=True)
           cartao = pessoa.cartao()
           fotografar("voz-pix")
           conferir("o valor e o nome falados batem com a tela", cartao and cartao["avisos"] == [])
