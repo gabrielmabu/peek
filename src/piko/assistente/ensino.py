@@ -33,7 +33,7 @@ from ..licoes import (
     radicais,
 )
 from ..mao import ErroMao
-from ..teclado import NO_WINDOWS, bloqueada, foco_em
+from ..teclado import NO_WINDOWS, PessoaNoComando, bloqueada, foco_em
 from ..tela import Botao, Campo, Tela
 from ..texto import normalizar, numeros
 from . import lugares
@@ -45,6 +45,7 @@ ABRE = 10  # segundos para a janela do passo seguinte aparecer
 ABRE_PROGRAMA = 40  # idem, para um programa ou um site que ainda vai abrir
 BAIXA = 90  # segundos para um download acabar
 LOGIN = 300  # segundos para a pessoa entrar no sistema
+QUIETA, ELA_PARA = 2.0, 60  # segundos sem ela mexer para ele seguir, e o máximo que ele espera por isso
 CALCULA = 1.5  # segundos para o programa preencher sozinho o que depende do campo escrito
 JUNTO = 0.5  # idem, quando ele já preencheu outro dos campos
 # Verbos que num menu costumam ser o nome de uma tela. Salvar, excluir, enviar, sim e ok nunca dispensam o cartão.
@@ -98,6 +99,7 @@ class Ensino:
         self.em_uso: dict[str, str] = {}  # programa -> a janela que a lição abriu nele
         self.de_antes: dict[str, dict[str, float]] = {}  # modelo -> os arquivos que já estavam lá quando ele começou
         self.no_passo = 0
+        self.parada: tuple[Licao, dict[str, str], int] | None = None  # a tarefa que parou no meio, e em que passo
         # Quem tem janela liga estes. Sem eles, não há como mostrar.
         self.falar: Callable[[str], None] = lambda texto: None
         self.mostrar_lugar: Callable[[str, list], tuple[float, float] | None] = lambda fala, alvos: None
@@ -357,6 +359,7 @@ class Ensino:
     def repetir(self, licao: Licao, valores: dict[str, str], do_passo: int = 1) -> dict:
         passos, total = licao.passos, len(licao.passos)
         i = max(1, min(total, do_passo)) - 1
+        pedidos, self.parada = dict(valores), None
         valores, de_fora = _conferir_valores(passos, i, valores)
         modelos = {os.path.expandvars(p.arquivo) for p in passos if "*" in p.arquivo}
         if i == 0 or not modelos <= set(self.de_antes):
@@ -364,12 +367,22 @@ class Ensino:
             self.de_antes = {m: lugares.que_servem(m) for m in modelos}
         try:
             saida = self._repetir_de(licao, i, valores, de_fora)
-        except (NaoDeu, ErroMao):
+        except (NaoDeu, ErroMao, PessoaNoComando):
+            self.parada = licao, pedidos, self.no_passo + 1
             self.andou(licao, self.no_passo, "parou")
             raise
         if saida.get("feito"):
             self.andou(licao, total, "pronto")
         return saida
+
+    def continuar(self, pula: bool = False) -> None:
+        """Segue a tarefa que parou, do passo em que ela ficou. `pula`: a pessoa já fez esse."""
+        licao, valores, passo = self.parada
+        if pula and passo >= len(licao.passos):
+            self.parada = None
+            self.andou(licao, len(licao.passos), "pronto")
+        else:
+            self.repetir(licao, valores, passo + pula)
 
     def _repetir_de(self, licao: Licao, i: int, valores: dict[str, str], de_fora: dict) -> dict:
         passos, total = licao.passos, len(licao.passos)
@@ -619,7 +632,17 @@ class Ensino:
             time.sleep(0.8)
             lidas = [tela for _, tela in self._abertas(programa)]
             fora = fora + 1 if lidas and not any(map(lugares.pede_login, lidas)) else 0
-        self.vez.terminei()  # os toques dela no login não são interrupção
+        self._esperar_ela_parar()
+
+    def _esperar_ela_parar(self) -> None:
+        """Depois do login ela ainda responde ao “Salvar a senha?” do navegador. Os dois mexendo juntos não dá certo."""
+        limite = time.monotonic() + ELA_PARA
+        while time.monotonic() < limite and not self.parou():
+            ultima, agora = self.vez.entrada()
+            if agora - ultima > QUIETA * 1000:
+                break
+            time.sleep(0.2)
+        self.vez.terminei()  # os toques dela até aqui não são interrupção
 
     def _ja_da(self, tela: Tela, passo: Passo) -> bool:
         """O que o passo usa já está na tela?"""

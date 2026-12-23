@@ -38,6 +38,7 @@ def app(tmp_path, monkeypatch):
     a.ouvido, a.relogio, a.pedidos = OuvidoFalso(), [100.0], []
     a.atencao.relogio = lambda: a.relogio[0]
     a.fila.put = lambda par: a.pedidos.append(par[0])
+    a._ha_microfone = lambda: True
 
     def passar(segundos):
         a.relogio[0] += segundos
@@ -399,7 +400,7 @@ class FerramentasFalsas:
     def __init__(self):
         from piko.licoes import Licoes
 
-        self.ultimo_alvo, self.aulas, self.licoes = None, [], Licoes(prontas=None)
+        self.ultimo_alvo, self.aulas, self.licoes, self.parada = None, [], Licoes(prontas=None), None
 
     def novo_pedido(self, texto):
         pass

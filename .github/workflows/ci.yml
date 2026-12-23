@@ -37,7 +37,7 @@ jobs:
       matrix:
         escala: [100, 150]
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -79,6 +79,8 @@ jobs:
           Testar 'exportar' @('tests/e2e/exportar_windows.py')
           Testar 'exportar-chrome' @('tests/e2e/exportar_windows.py', 'C:\Program Files\Google\Chrome\Application\chrome.exe')
           Testar 'exportar-edge' @('tests/e2e/exportar_windows.py', 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe')
+          Testar 'passo-a-passo' @('tests/e2e/passo_a_passo_windows.py')
+          Testar 'celular' @('tests/e2e/celular_windows.py')
           if ($falhou) { Write-Error "Falhou: $falhou"; exit 1 }
           Write-Output "Tudo certo"
       - if: always()

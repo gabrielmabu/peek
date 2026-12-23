@@ -113,6 +113,35 @@ def test_botao_so_vale_se_for_unico():
     assert tela.botao("ok") is None
 
 
+def test_menu_de_site_feito_de_blocos_ganha_nome():
+    """Em muito sistema, o menu é um <div> que aceita clique. O navegador conta o bloco sem dizer o nome dele."""
+
+    def bloco(ref, x, *dentro, **extra):
+        return no("group", "", x, 80, 120, 40, ref_id=ref, children=list(dentro), **extra)
+
+    itens = (
+        bloco("@1", 0, texto("Relatórios", 10, 90)),
+        bloco("@2", 130, no("generic", children=[texto("Base de", 140, 90), texto("vendas", 190, 90)])),
+        bloco("@3", 260, campo("Buscar", 270, 90, "@4")),  # tem um campo dentro: é só a moldura dele
+        bloco(
+            "@5", 390, texto("Um aviso comprido, que não é o nome de nenhum menu, mas um parágrafo inteiro", 400, 90)
+        ),
+        texto("Bem-vindo", 10, 300),
+    )
+    endereco = "https://app.saibweb.com.br/inicio?x=1"
+    pagina = no("document", "Saibweb", 0, 70, 800, 500, children=list(itens), value=endereco)
+    pagina["native_id"] = {"value": "RootWebArea"}
+    tela = ler(arvore(no("button", "Voltar", 0, 40, ref_id="@9"), pagina, titulo="Saibweb - Google Chrome"))
+    blocos = [(b.rotulo, b.ref) for b in tela.botoes if b.papel == "clicavel"]
+    assert blocos == [("Relatórios", "@1"), ("Base de vendas", "@2")]
+    assert tela.site == endereco and (tela.area.y, tela.area.altura) == (70, 500)
+    assert tela.no_navegador(10, 45) and not tela.no_navegador(10, 90)  # o Voltar é do navegador
+    assert tela.escrito_em(20, 310) == "Bem-vindo" and tela.onde_esta_escrito("bem-vindo").x == 10
+    assert not tela.onde_esta_escrito("Sair")
+    fora = ler(arvore(bloco("@1", 0, texto("Relatórios", 10, 90))))
+    assert not fora.botoes  # num programa instalado, grupo é moldura
+
+
 def test_janela_minimizada():
     assert ler(arvore(campo("A", 10, 10, "@s:e1", states=["offscreen"]))).escondida
 

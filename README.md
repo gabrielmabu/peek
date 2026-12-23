@@ -11,7 +11,7 @@ preenchimento e os cliques são reais.*
 O Piko é um mascote que mora na sua tela. Você fala, e ele abre, lê, preenche, clica e escreve nos programas que já
 estão no computador. Antes de salvar, enviar, comprar ou apagar, ele mostra um cartão e espera o seu sim.
 
-> **Versão experimental (0.3).** Comece por um ambiente de teste do seu sistema, com dados que possam ser corrigidos.
+> **Versão experimental (0.4).** Comece por um ambiente de teste do seu sistema, com dados que possam ser corrigidos.
 
 ## O que dá para pedir
 
@@ -39,21 +39,36 @@ Ele não nasce sabendo usar o seu sistema. Quando errar ou não achar, mostre um
 | Situação | O que fazer |
 | --- | --- |
 | Não achou um botão, ou clicou no lugar errado | Diga "errou" ou "deixa eu te mostrar onde fica a baixa" e clique em cima. Nada é apertado |
-| Tarefa do seu sistema | "Vou te ensinar a dar baixa no boleto". Você faz uma vez, e ele repete com outros valores |
+| Tarefa do seu sistema | "Vou te ensinar a exportar a base de vendas". Você faz uma vez, e ele repete |
 | Valor errado no cartão | **Corrigir e me ensinar**: você arruma na tela, e da próxima vez ele acerta |
 | Regra da empresa | "Lembra que cliente novo é sempre à vista" |
+
+Enquanto você ensina uma tarefa, os passos aparecem numa lista, já com nome:
+
+1. **Comece do começo:** abra o Chrome, entre no sistema, exporte, abra o arquivo, mude, salve. Ele anota cada um.
+2. **Corrija na hora:** o × apaga, um toque no nome troca o nome. Com o microfone ligado, diga "próximo passo, escolher o
+   relatório", "apaga esse passo" ou "pronto".
+3. **Confira antes de guardar.** Toque em **Perguntar** no valor que muda a cada vez, e em **Fixar** no que é sempre o
+   mesmo. Datas como hoje, ontem e o começo do mês andam sozinhas.
+
+Depois é só pedir. A mesma lista mostra em que passo ele está. Se parar no meio, arrume o que falta e diga "continua", ou
+"próximo", se você já fez aquele passo. A senha do sistema ele não guarda: espera você entrar e segue.
+
+Pode pedir com outras palavras. Se "exportar relatório do sistema" parecer a tarefa que você chamou de "exportar a base
+de vendas", ele pergunta uma vez e aprende o apelido. Para o resto, diga "quando eu falar faturamento, é a base de vendas".
 
 Cada lição é um arquivo de texto em `%APPDATA%\piko\licoes`, e quem segue os passos é o programa, não a IA. Salvar,
 enviar e apagar continuam com o cartão. Uma lição que serve para mais gente pode
 [entrar no código](src/piko/licoes_prontas/LEIA-ME.md).
 
 No menu **Me ensinar**, "Contar o meu dia" faz quatro perguntas sobre a sua função, os seus programas e as tarefas que
-você repete. Diga "volta" para corrigir a resposta anterior. E, se você ligar **Observar e oferecer ajuda**, ele percebe quando uma sequência de cliques se repete e se
-oferece para aprender.
+você repete. Diga "volta" para corrigir a resposta anterior. E, se você ligar **Observar e oferecer ajuda**, ele percebe
+quando uma sequência de cliques se repete e se oferece para aprender.
 
 O que muda a cada vez ele não decora, e o cartão mostra o que entendeu. Se ele achar que um valor é sempre igual e não
 for, toque em **Perguntar todos os valores**. Numa tabela, aprende que ali entram os itens do pedido. Se você escrever
-num lugar que ele não consegue ler, o cartão avisa. Ainda não aprende o que é feito com o botão direito ou arrastando.
+num lugar que ele não consegue ler, o cartão avisa. Ainda não aprende o que é feito com o botão direito ou arrastando,
+nem menu que só abre com o mouse parado em cima.
 
 ## Instalar
 
@@ -76,6 +91,19 @@ Precisa de Windows 10 ou 11 de 64 bits.
 
 Com o Gemini, o microfone fecha poucos segundos depois do pedido e só reabre sozinho quando ele faz uma pergunta. Com a
 escuta no computador, você tem 12 segundos depois da resposta para continuar sem repetir o nome.
+
+### Falar pelo celular
+
+Para o computador sem microfone, ou para falar de longe da mesa. No menu, **Falar pelo celular…** mostra um QR code:
+
+1. Deixe o celular no mesmo Wi-Fi do computador e aponte a câmera dele para o desenho.
+2. Na página que abre, toque no campo, depois no microfone do teclado, e fale. Não precisa dizer "Piko".
+3. A resposta aparece ali, com o cartão de autorização e a lista dos passos quando houver.
+
+O endereço continua valendo nos outros dias: guarde a página na tela inicial do celular. **Desligar o celular**, na mesma
+janela, cancela o acesso. Na primeira vez, o Windows pergunta se o Piko pode usar a rede: permita. Se a página não abrir,
+confira se o Wi-Fi é o mesmo, toque em **Outro endereço** ou libere o Piko em Segurança do Windows > Firewall. Rede de
+visitantes e algumas redes de empresa não deixam um aparelho falar com o outro.
 
 ### Qual IA escolher
 
@@ -123,6 +151,8 @@ usar o seu plano, feche o aplicativo do Claude por completo, escolha essa opçã
 - Se você clicar ou digitar no meio, ele para e olha a tela de novo.
 - Para interromper: toque no mascote, aperte **Esc** duas vezes ou, com a escuta no computador, diga "para".
 - Senhas, gerenciadores de senha e sites de banco ficam fora do alcance.
+- Pelo celular, só entra quem leu o QR code. As mensagens vão cifradas com a chave que está nele, e o "sim" vale só para
+  o cartão que estava na página. Quem tem essa chave manda no computador: não mostre o desenho nem passe o endereço.
 
 ### O que sai do computador
 
@@ -136,6 +166,7 @@ usar o seu plano, feche o aplicativo do Claude por completo, escolha essa opçã
 | Os cliques que ele observa para oferecer ajuda, só na memória | O nome das tarefas ensinadas parecidas com o pedido e os valores que nelas são sempre iguais |
 | As lições, com a aparência dos botões sem nome | Com o Gemini, as instruções do Piko e a lista de ferramentas ficam guardadas no Google por até 30 minutos, para cada resposta custar menos. Nada da tela nem do pedido entra nessa cópia |
 | As teclas que você usa enquanto ensina: ele sabe que você escreveu, não o quê, e depois lê o campo | |
+| O que você manda pelo celular, que vai dele direto para este computador. Já a sua voz, quem transforma em texto é o teclado do celular, e ele pode usar o Google ou a Apple para isso | |
 | O histórico dos pedidos, por uma semana: o que você pediu, os botões e campos que ele usou e o que respondeu, sem o que foi digitado. Dá para desligar em Ajustes | |
 
 Numa empresa, combine antes com a TI e avise quem trabalha perto do microfone.
@@ -181,7 +212,8 @@ piko-terminal planilha pedidos pedidos.xlsx
 A cada mudança, o GitHub roda o Piko num Windows de verdade: formulário e grade de Windows Forms, Bloco de Notas,
 pastas e arquivos, avisos, Chrome e Edge com uma página que imita ERP, conversa e planilha, janela de confirmação, tela
 em 150%, programas no estilo dos antigos, com menu do Windows, campos sem nome, grade de itens e número gerado pelo
-sistema, uma pessoa de mentira ensinando tarefas, também num computador lento, o tour, a oferta de ajuda e o instalador.
+sistema, uma pessoa de mentira ensinando tarefas, também num computador lento, uma tarefa inteira do Chrome ao arquivo
+salvo, repetida com outro nome e com a sessão vencida, a página do celular, o tour, a oferta de ajuda e o instalador.
 As respostas da IA e a transcrição do Gemini são simuladas nesses testes. Com o Gemini de verdade, a medição é à parte,
 só quando alguém manda (`tests/e2e/ia_real.py`), e gasta a chave.
 
@@ -194,6 +226,7 @@ mercado. Quer ajudar? O [roteiro de teste](TESTAR.md) leva uns 40 minutos. Depoi
 - Programa que desenha a própria tela ou roda por acesso remoto depende do que dá para ler na imagem, e fica mais lento.
 - Se o sistema roda como administrador, o Piko precisa rodar também.
 - A voz às vezes troca uma palavra. Confira nomes e números no cartão.
+- O celular só alcança o computador na mesma rede, e com o Windows desbloqueado.
 - Só há versão para Windows. No Linux, ele serve para desenvolver.
 
 ## Desenvolver

@@ -143,24 +143,20 @@ def soltas():
     """Todas as janelas à vista, até as que o Piko não lista: o que tapou o clique está entre elas."""
     import win32gui
 
+    achadas = []
+
     def visitar(h, _):
         if win32gui.IsWindowVisible(h):
-            print(
-                "   ",
-                h,
-                win32gui.GetClassName(h),
-                repr(win32gui.GetWindowText(h)),
-                win32gui.GetWindowRect(h),
-                flush=True,
-            )
+            achadas.append((h, win32gui.GetClassName(h), win32gui.GetWindowText(h), win32gui.GetWindowRect(h)))
 
     win32gui.EnumWindows(visitar, None)
+    return achadas
 
 
 def janela(trecho, prazo=30):
     j = esperar(lambda: next((j for j in mao.janelas() if trecho in j.get("title", "")), None), prazo)
     if not j:
-        soltas()
+        print("  à vista:", *soltas(), sep="\n    ", flush=True)
         raise RuntimeError(f"{trecho} não abriu. Abertas: {[j.get('title') for j in mao.janelas()]}")
     return j
 
@@ -175,6 +171,13 @@ def clicar(x, y):
         time.sleep(0.08)
         u.mouse_event(4, 0, 0, 0, 0)
     time.sleep(1)
+
+
+def com_ctrl(letra):
+    """No ritmo de gente. Um toque de um milésimo de segundo cabe entre duas olhadas do Piko, e ninguém digita assim."""
+    for tecla, solta in ((0x11, 0), (ord(letra), 0), (ord(letra), 2), (0x11, 2)):
+        ctypes.windll.user32.keybd_event(tecla, 0, solta, 0)
+        time.sleep(0.07)
 
 
 def meio(j, nome, prazo=15):
@@ -231,6 +234,26 @@ def entrar(j):
     teclado.digitar("segredo", j["pid"])
     time.sleep(0.4)
     clicar(*meio(j, "Entrar"))
+    if not esperar(lambda: not any("Saibweb - Login" in k.get("title", "") for k in mao.janelas()), 5):
+        print("  a lista de nomes já usados ficou por cima do botão: tenta de novo", flush=True)
+        clicar(*meio(j, "Entrar"))
+    nao_salvar_a_senha(j)
+
+
+def nao_salvar_a_senha(j):
+    """O balão do Chrome fica por cima da página, e a pessoa se livra dele. Não faz parte da tarefa."""
+    balao = esperar(lambda: next((s for s in soltas() if "password" in s[2].lower() or "senha" in s[2].lower()), 0), 6)
+    if not balao:
+        return
+    alca, _, titulo, (x, y, *_) = balao
+    print("  o Chrome perguntou:", titulo, flush=True)
+    time.sleep(1)
+    clicar(x + 60, y + 45)
+    for solta in (0, 2):
+        ctypes.windll.user32.keybd_event(0x1B, 0, solta, 0)
+    if not esperar(lambda: not any(s[0] == alca for s in soltas()), 5):
+        print("  o balão do Chrome continua lá", flush=True)
+        foto("balao-do-chrome")
 
 
 def ultimo_arquivo():
@@ -243,7 +266,7 @@ def a_pessoa_exporta():
     j = janela("Google Chrome")
     time.sleep(2.5)
     foto("1-chrome")
-    mao.teclas("ctrl+l", j["id"], trazer=False)
+    com_ctrl("L")
     time.sleep(0.3)
     teclado.digitar(SITE, j["pid"])
     time.sleep(0.5)
@@ -273,11 +296,11 @@ def a_pessoa_exporta():
     nota = janela(baixado.name)
     time.sleep(2)
     clicar(nota["bounds"]["x"] + 200, nota["bounds"]["y"] + 200)
-    mao.teclas("ctrl+a", nota["id"], trazer=False)
+    com_ctrl("A")
     time.sleep(0.2)
     teclado.digitar("conferido", nota["pid"])
     time.sleep(0.8)
-    mao.teclas("ctrl+s", nota["id"], trazer=False)
+    com_ctrl("S")
     time.sleep(1.5)
     foto("3-arquivo")
     return baixado

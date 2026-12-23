@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from collections.abc import Callable
+
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QColor, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QDialog,
     QHBoxLayout,
@@ -200,6 +203,99 @@ class Escuta(_Escolha):
             "Quem transforma a sua fala em texto? Dá para trocar depois, em Ajustes.",
             ESCUTAS,
         )
+
+
+def desenho_do_link(link: str, lado: int = 264) -> QPixmap:
+    """O QR code, com a margem branca de que a câmera precisa para achar onde ele começa."""
+    import segno
+
+    linhas = segno.make(link, error="m", micro=False).matrix
+    ponto = lado // (len(linhas) + 8)
+    margem = (lado - ponto * len(linhas)) // 2
+    mapa = QPixmap(lado, lado)
+    mapa.fill(QColor("white"))
+    p = QPainter(mapa)
+    for y, linha in enumerate(linhas):
+        for x, preto in enumerate(linha):
+            if preto:
+                p.fillRect(margem + x * ponto, margem + y * ponto, ponto, ponto, QColor("black"))
+    p.end()
+    return mapa
+
+
+class LigarCelular(Janela):
+    """O QR code que abre a página do Piko no celular. Fecha sozinha quando ele chega."""
+
+    def __init__(self, links: list[str], presente: Callable[[], bool]):
+        super().__init__("Piko: falar pelo celular")
+        self.setFixedWidth(620)
+        self.links, self.qual, self.presente = links, 0, presente
+        self.desligar = False
+        self.ja_estava = presente()
+        fora = QVBoxLayout(self)
+        fora.setContentsMargins(28, 24, 28, 24)
+        fora.setSpacing(16)
+        fora.addWidget(_linha("Fale pelo celular", "grande"))
+        meio = QHBoxLayout()
+        meio.setSpacing(24)
+        lado = QVBoxLayout()
+        lado.setSpacing(8)
+        self.desenho = QLabel()
+        self.desenho.setFixedSize(264, 264)
+        lado.addWidget(self.desenho)
+        self.endereco = _linha("", "fraco")
+        self.endereco.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lado.addWidget(self.endereco)
+        meio.addLayout(lado)
+        textos = QVBoxLayout()
+        textos.setSpacing(12)
+        for passo in (
+            "1. Deixe o celular no mesmo Wi-Fi deste computador.",
+            "2. Aponte a câmera dele para este desenho e abra o endereço.",
+            "3. Na página, toque no campo, depois no microfone do teclado, e fale.",
+        ):
+            textos.addWidget(_linha(passo))
+        textos.addWidget(_linha("Se o Windows perguntar, deixe o Piko usar a rede.", "fraco"))
+        textos.addWidget(_linha("Quem ler este desenho pode mandar no computador. Não mostre a ninguém.", "fraco"))
+        textos.addStretch()
+        self.estado = _linha("")
+        textos.addWidget(self.estado)
+        meio.addLayout(textos, 1)
+        fora.addLayout(meio)
+        fila = self.fila("Fechar")
+        for n, (texto, acao) in enumerate((("Desligar o celular", self._desligar), ("Outro endereço", self._outro))):
+            botao = QPushButton(texto)
+            botao.setAutoDefault(False)
+            botao.clicked.connect(acao)
+            botao.setVisible(n == 0 or len(links) > 1)
+            fila.insertWidget(n, botao)
+        fora.addLayout(fila)
+        self._mostrar()
+        self.relogio = QTimer(self)
+        self.relogio.timeout.connect(self._olhar)
+        self.relogio.start(500)
+        self._olhar()
+
+    def _mostrar(self) -> None:
+        link = self.links[self.qual]
+        self.desenho.setPixmap(desenho_do_link(link))
+        self.endereco.setText(link.split("/#")[0].removeprefix("http://"))
+
+    def _outro(self) -> None:
+        """Com VPN ou duas redes, o primeiro endereço pode ser o que o celular não alcança."""
+        self.qual = (self.qual + 1) % len(self.links)
+        self._mostrar()
+
+    def _desligar(self) -> None:
+        self.desligar = True
+        self.reject()
+
+    def _olhar(self) -> None:
+        chegou = self.presente()
+        self.estado.setText("Celular ligado. Pode falar por ele." if chegou else "Esperando o celular…")
+        if chegou and not self.ja_estava:
+            self.ja_estava = True
+            QTimer.singleShot(2500, self, self.accept)
 
 
 class Ajustes(Janela):

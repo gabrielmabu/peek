@@ -117,6 +117,29 @@ def passo_dito(texto: str) -> tuple[str, int, str] | None:
     return "novo", qual, nome[:1].upper() + nome[1:80]
 
 
+_CONTINUA = {"continua", "continue", "continuar", "pode continuar", "segue", "pode seguir", "retoma", "continua dai"}
+_CONTINUA |= {"continua daqui", "continua de onde parou", "continua de onde voce parou", "pode ir", "vai em frente"}
+_JA_FIZ = {
+    "proximo",
+    "proximo passo",
+    "pula",
+    "pula esse",
+    "pula esse passo",
+    "ja fiz",
+    "ja fiz esse",
+    "esse eu ja fiz",
+}
+_JA_FIZ |= {"ja fiz esse passo", "pode pular", "vai pro proximo", "vai para o proximo", "continua do proximo"}
+
+
+def continua_dito(texto: str) -> str:
+    """Depois que uma tarefa parou no meio: “continua” ou, se a pessoa já fez aquele passo, “proximo”."""
+    limpo = normalizar(texto)
+    while (menor := _ENFEITE.sub("", limpo).strip()) != limpo:
+        limpo = menor
+    return "continua" if limpo in _CONTINUA else "proximo" if limpo in _JA_FIZ else ""
+
+
 _APELIDO = re.compile(
     r"quando eu (?:falar|disser|falo|digo|pedir|chamar)(?: de)? (.+?) (?:e|eu quero dizer|quero dizer|significa|quer dizer|"
     r"(?:eu )?(?:estou|to) falando d[aeo]|me refiro a[o]?)(?: (?:o|a|os|as))? (.+)"

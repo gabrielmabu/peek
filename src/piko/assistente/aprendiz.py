@@ -136,6 +136,7 @@ class Olheiro:
         self.somou_em = -100.0  # a hora do gesto do último passo
         # A lista que ela vê: cada etapa junta alguns passos. “”: o próximo passo começa uma, e o nome é com ele.
         self.titulo_novo: str | None = ""
+        self.baixados: set[str] = set()  # os arquivos que chegaram durante a aula
         self.ordens: queue.SimpleQueue[tuple] = queue.SimpleQueue()  # o que ela pediu na lista
         self.folha_antes: Folha | None = None  # como a planilha estava no último passo
         self.folha_agora: Folha | None = None
@@ -717,7 +718,7 @@ class Olheiro:
             passo = replace(passo, espera=True)
         verbo = "Voltar para" if voltou else "Abrir"
         if self.titulo_novo is None or not self.titulo_novo:
-            self.titulo_novo = f"{verbo} {lugares.com_artigo(aqui)}"
+            self.titulo_novo = f"{verbo} {self._nome_do_lugar(aqui)}"
         self._somar(id_, passo)
         self.titulo_novo = ""
 
@@ -729,6 +730,8 @@ class Olheiro:
         self._largar(lambda p: (p.acao, p.programa, p.arquivo) == ("abrir", aqui.programa, ""))
         if caminho:
             nasceu = caminho.is_file() and lugares.acabou_de_nascer(caminho, self.dia)
+            if nasceu:
+                self.baixados.add(aqui.nome)
             return replace(passo, arquivo=lugares.com_curinga(caminho) if nasceu else str(caminho))
         return replace(passo, espera=do_clique)
 
@@ -839,9 +842,13 @@ class Olheiro:
         """O nome de uma etapa que ela não nomeou."""
         if not self.aqui:
             return " ".join(self.janelas[id_].get("title", "").split())[:60] or "Começo"
-        nome = lugares.com_artigo(self.aqui)
+        nome = self._nome_do_lugar(self.aqui)
         onde = f"em {nome}" if nome == self.aqui.nome else f"n{nome}"
         return f"Entrar {onde}" if no_login else onde[:1].upper() + onde[1:]
+
+    def _nome_do_lugar(self, aqui: Onde) -> str:
+        """O arquivo baixado tem outro número a cada dia. O de hoje, na lista, confundiria."""
+        return "o arquivo baixado" if aqui.nome in self.baixados else lugares.com_artigo(aqui)
 
 
 def _sem_atalho(nome: str) -> str:

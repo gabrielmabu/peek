@@ -1,5 +1,23 @@
 # Novidades
 
+## 0.4.0
+
+- **Ensinar passo a passo, com a lista na tela.** Enquanto você faz a tarefa, cada coisa aparece com um número: abrir o
+  Chrome, entrar no sistema, exportar, abrir o arquivo baixado, mudar a planilha, salvar. Dá para apagar o que saiu
+  errado, trocar o nome, tocar em **Novo passo** ou dizer "segundo passo, abrir o sistema". Você confere antes de guardar.
+- **Abre sozinho o que você abriu na aula:** o programa, o site no mesmo navegador e o arquivo baixado, mesmo com outro
+  número no nome. Se o sistema pedir a senha, ele espera você entrar e continua.
+- **Datas que andam:** o primeiro dia do mês, ontem e hoje são guardados assim, e não com o dia em que você ensinou.
+- **Parou no meio? Diga "continua".** Ele segue do passo em que parou. Se você já fez aquele, diga "próximo".
+- **Apelidos.** Peça a tarefa com outras palavras, e ele pergunta uma vez se é a mesma. "Quando eu falar faturamento, é
+  a base de vendas" vale para todos os pedidos. Fica em **O que eu sei de você**, onde dá para apagar.
+- **Falar pelo celular.** Um QR code abre a página do Piko no celular, no mesmo Wi-Fi. Você dita pelo teclado dele, vê a
+  resposta e a lista dos passos, e responde ao cartão. Não instala nada.
+- **O que você muda no Excel** durante a aula vira um passo escrito: que coluna saiu, que fórmula entrou. Quem refaz é a
+  IA, com a planilha do dia.
+- **Menu de site feito de blocos,** que não dizem ser botões, agora tem nome e pode ser clicado.
+- Sem microfone, ele avisa antes de baixar 620 MB para nada, e acha um que você ligou depois de abrir o programa.
+
 ## 0.3.1
 
 - **Não clica mais no lugar de antes.** Depois de cada clique, ele espera a tela responder e olha de novo. O botão mudar

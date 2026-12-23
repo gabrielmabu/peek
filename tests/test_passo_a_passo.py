@@ -97,7 +97,7 @@ def test_cada_programa_site_e_arquivo_vira_um_passo(mesa):
     licao = ensinar("exportar a base de vendas", exportar)
     nomes = [nome for nome, _ in etapas(licao.passos)]
     assert nomes[:4] == ["Abrir o Chrome", "Abrir o Saibweb", "Entrar no Saibweb", "No Saibweb"], nomes
-    assert nomes[4].startswith("Abrir base_vendas_") and nomes[5].startswith("Em base_vendas_"), nomes
+    assert nomes[4:] == ["Abrir o arquivo baixado", "No arquivo baixado"], nomes
     assert resumo(licao) == [
         ("abrir", "Chrome"),
         ("abrir", "Saibweb"),
@@ -170,7 +170,11 @@ def test_sessao_vencida_espera_a_pessoa_entrar(mesa):
         threading.Timer(0.4, lambda: f.pc.acionar("Entrar")).start()
 
     f.falar = falar
+    parada = iter([100, 700, 1500, 2600])  # ela entrou, e ainda fechou o “Salvar a senha?” do navegador
+    olhadas = []
+    f.vez.entrada = lambda: (0, olhadas.append(next(parada, 9000)) or olhadas[-1])
     f.repetir(licao, NOTA)
+    assert olhadas[:4] == [100, 700, 1500, 2600]  # só seguiu depois de dois segundos sem ela mexer
     assert "Entre com a sua senha" in falas[0] and len(f.pc.exportados) == 2
     assert not any("Usuário" in x or "segredo" in x for x in f.pc.diario)  # no login, quem escreve é ela
 
@@ -183,6 +187,42 @@ def test_arquivo_que_nao_chega_para_e_explica(mesa):
     f.pc.acionar = lambda nome: None if nome.startswith("Exportar") else acionar(nome)
     with pytest.raises(ensino.NaoDeu, match=r"passo 11 de 13.*não chegou.*base_vendas\*\.txt"):
         f.repetir(licao, NOTA)
+
+
+def test_continua_de_onde_parou(mesa):
+    f, ensinar = mesa
+    licao = ensinar("exportar a base de vendas", exportar)
+    outro_dia(f)
+    acionar, andou, defeito = f.pc.acionar, [], [ensino.PessoaNoComando()]
+    f.andou = lambda licao, i, estado: andou.append((i, estado))
+
+    def tropecar(nome):
+        if nome.startswith("Exportar") and defeito:
+            raise defeito.pop()
+        return acionar(nome)
+
+    f.pc.acionar = tropecar
+    with pytest.raises(ensino.PessoaNoComando):  # ela mexeu no mouse bem nessa hora
+        f.repetir(licao, NOTA)
+    assert andou[-1] == (9, "parou") and f.parada[2] == 10 and len(f.pc.exportados) == 1
+    f.novo_pedido("continua")
+    f.pc.diario.clear()
+    f.continuar()
+    assert f.pc.exportados == [(DE, ATE)] * 2 and andou[-1] == (13, "pronto") and not f.parada
+    assert not [x for x in f.pc.diario if x[0] in ("abrir", "site")]  # não começou de novo
+    novo = sorted(f.pc.downloads.iterdir())[-1]
+    assert "14,00" in novo.read_text(encoding="utf-8")  # o valor pedido no começo ainda vale
+
+    outro_dia(f)
+    defeito.append(ensino.NaoDeu("a página não respondeu"))
+    with pytest.raises(ensino.NaoDeu, match="passo 10 de 13"):
+        f.repetir(licao, NOTA)
+    acionar("Exportar para Excel")  # ela mesma exporta
+    f.continuar(pula=True)
+    assert len(f.pc.exportados) == 3 and not f.parada
+    f.parada = licao, {}, 13
+    f.continuar(pula=True)  # o que faltava era o último, e ela já fez
+    assert not f.parada and andou[-1] == (13, "pronto")
 
 
 def test_o_caminho_pela_busca_nao_vira_passo(mesa):

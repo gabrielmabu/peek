@@ -16,6 +16,7 @@ for pacote in ("sherpa_onnx", "livekit", "sounddevice", "pypdfium2", "pypdfium2_
 ocultos += collect_submodules("keyring.backends") + collect_submodules("piko")
 # As lições que já vêm com o programa. Ficam ao lado do licoes.py, onde ele procura.
 dados.append((os.path.join(SPECPATH, "..", "src", "piko", "licoes_prontas"), "piko/licoes_prontas"))
+dados.append((os.path.join(SPECPATH, "..", "src", "piko", "assistente", "celular.html"), "piko/assistente"))
 if sys.platform == "win32":
     ocultos += ["win32gui", "win32timezone"]  # o segundo só é pedido quando o Excel devolve uma data
 

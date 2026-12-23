@@ -333,6 +333,8 @@ class Balao(QWidget):
         self.dica = QLabel(objectName="fraco", alignment=Qt.AlignmentFlag.AlignCenter)
         self.dentro.addWidget(self.dica)
         self.perguntando = False
+        self.qual = ""  # o nome do cartão aberto. Cada um tem o seu
+        self.detalhes: list[tuple[str, str]] = []
         self.folga = 0  # espaço para a caixa de resposta, entre ele e o mascote
         self.some = QTimer(self, singleShot=True)
         self.some.timeout.connect(self.hide)
@@ -371,6 +373,7 @@ class Balao(QWidget):
         botoes: tuple[str, str] = ("Não", "Sim, pode"),
     ) -> None:
         self.some.stop()
+        self.qual = f"cartao-{int(self.qual[7:] or 0) + 1}"
         self.nao.setText(botoes[0])
         self.sim.setText(botoes[1])
         proprios = {
@@ -400,8 +403,19 @@ class Balao(QWidget):
             b = QLabel(valor, wordWrap=True, textFormat=Qt.TextFormat.PlainText)
             self.linhas.addWidget(a, i, 0, Qt.AlignmentFlag.AlignTop)
             self.linhas.addWidget(b, i, 1)
+        self.detalhes = [(nome, str(valor)) for nome, valor in detalhes]
         self.grade.setVisible(bool(detalhes))
         self._abrir()
+
+    def cartao(self) -> dict | None:
+        """O cartão aberto, para mostrar em outro lugar."""
+        if not self.perguntando:
+            return None
+        botoes = [["nao", self.nao.text()], ["sim", self.sim.text()]]
+        if self.sempre.isVisibleTo(self):
+            botoes.append(["sempre", self.sempre.text()])
+        detalhes = [[nome, valor] for nome, valor in self.detalhes]
+        return {"qual": self.qual, "titulo": self.texto.text(), "detalhes": detalhes, "botoes": botoes}
 
     def fechar_pergunta(self) -> None:
         self._cartao(False)

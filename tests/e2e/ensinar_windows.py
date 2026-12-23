@@ -95,9 +95,9 @@ def esperar(teste, prazo=20):
     return False
 
 
-def no_balao(nome):
-    """Clique de mouse de verdade num botão do balão."""
-    botao = getattr(a.balao, nome)  # sim ou nao
+def no_balao(nome, onde=None):
+    """Clique de mouse de verdade num botão do balão, ou da lista dos passos."""
+    botao = getattr(onde or a.balao, nome)  # sim ou nao
     p = botao.mapToGlobal(QPoint(botao.width() // 2, botao.height() // 2)) * app.primaryScreen().devicePixelRatio()
     mao.clicar_no_ponto(p.x(), p.y())
 
@@ -179,14 +179,15 @@ def pessoa():
     try:
         print("1. Faz pra eu ver", flush=True)
         pedir("vou te ensinar a baixar o título 4512")
-        conferir("o cartão da aula abriu", esperar(lambda: a.ensinando and a.balao.perguntando))
+        conferir("a lista da aula abriu", esperar(lambda: a.ensinando and a.painel.isVisible()))
         time.sleep(1.5)
         a_pessoa_da_baixa()
         time.sleep(1)
-        no_balao("sim")
-        conferir("mostrou os passos para guardar", esperar(lambda: "Guardo assim" in a.balao.texto.text()))
+        no_balao("sim", a.painel)
+        conferir("mostrou os passos para guardar", esperar(lambda: a.painel.modo == "conferindo"))
+        time.sleep(0.5)
         foto("guardar")
-        no_balao("sim")
+        no_balao("sim", a.painel)
         conferir("aprendeu", esperar(lambda: dito and "Aprendi" in dito[-1]), str(dito))
         (licao,) = f.licoes.lista
         print("  LIÇÃO:", licao.descrever(), flush=True)
@@ -225,13 +226,14 @@ def pessoa():
 
         print("2b. Pedido com itens numa tabela", flush=True)
         pedir("vou te ensinar a lançar pedido")
-        conferir("o cartão da aula abriu", esperar(lambda: a.ensinando and a.balao.perguntando))
+        conferir("a lista da aula abriu", esperar(lambda: a.ensinando and a.painel.isVisible()))
         time.sleep(1.5)
         a_pessoa_do_pedido()
-        no_balao("sim")
-        conferir("mostrou os passos para guardar", esperar(lambda: "Guardo assim" in a.balao.texto.text()))
+        no_balao("sim", a.painel)
+        conferir("mostrou os passos para guardar", esperar(lambda: a.painel.modo == "conferindo"))
+        time.sleep(0.5)
         foto("guardar-pedido")
-        no_balao("sim")
+        no_balao("sim", a.painel)
         conferir("aprendeu", esperar(lambda: "lançar pedido" in dito[-1]), str(dito))
         licao = next(x for x in f.licoes.lista if x.nome == "lançar pedido")
         print("  LIÇÃO:", licao.descrever(), flush=True)

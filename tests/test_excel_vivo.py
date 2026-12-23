@@ -132,6 +132,21 @@ def test_escrever_nao_encolhe_a_coluna_nem_estica_demais(excel):
     assert app.folha.larguras[1] == 40 and app.folha.larguras[2] == excel_vivo.LARGURA_MAXIMA
 
 
+def test_retrato_diz_o_que_ela_mudou(excel):
+    from piko.assistente.mudancas import Folha, o_que_mudou
+
+    app, x = excel(("Produto", "Custo", "Valor"), ("Água", 3.0, 10.0), ("Gás", 5.0, 20.0), ("Copo", 1.0, 4.0))
+    antes = Folha(**x.retrato())
+    assert antes.arquivo == "Vendas.xlsx" and antes.textos[1] == ("Água", "3", "10") and antes.ao_todo == 4
+    app.folha.valores |= {(1, 4): "Dobro", (2, 4): "=C2*2", (3, 4): "=C3*2", (4, 4): "=C4*2"}
+    agora = Folha(**x.retrato())
+    assert agora.formulas[1][3] == agora.formulas[3][3] == "=RC[-1]*2" and agora.como_escritas[1][3] == "=C2*2"
+    mudou = o_que_mudou(antes, agora)
+    assert "Dobro" in mudou and "=C2*2" in mudou
+    vazia = Folha(**excel()[1].retrato())
+    assert vazia.ao_todo == 1 and o_que_mudou(vazia, vazia) == ""
+
+
 def test_grafico_usa_a_faixa_toda_e_nao_cobre_o_outro(excel):
     app, x = excel(*VENDAS)
     assert x.grafico("A1:B4", "colunas", "Galões por mês") == "Gráfico 1"

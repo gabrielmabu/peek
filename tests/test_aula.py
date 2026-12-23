@@ -72,6 +72,23 @@ def test_o_que_ela_diz_enquanto_ensina(dito, entendeu):
     assert passo_dito(dito) == entendeu
 
 
+@pytest.mark.parametrize(
+    ("dito", "entendeu"),
+    [
+        ("Continua.", "continua"),
+        ("Pode continuar, por favor", "continua"),
+        ("Próximo", "proximo"),
+        ("já fiz esse passo", "proximo"),
+        ("continua a música", ""),
+        ("abre o próximo pedido", ""),
+    ],
+)
+def test_continua_dito(dito, entendeu):
+    from piko.assistente.rapido import continua_dito
+
+    assert continua_dito(dito) == entendeu
+
+
 def test_apelido_dito():
     from piko.assistente.rapido import apelido_dito
 
@@ -188,8 +205,8 @@ def com_licao(app, monkeypatch):  # noqa: F811
     f = app._ferramentas()
     f.licoes = Licoes(prontas=None)
     f.licoes.guardar(Licao("como", ("exportar a base de vendas",), "chrome", "Saibweb", tuple(PASSOS[:4])))
-    app.resposta = True
-    monkeypatch.setattr(app, "autorizar", lambda *a: cartoes.append(a[0]) or app.resposta)
+    app.autoriza = True
+    monkeypatch.setattr(app, "autorizar", lambda *a: cartoes.append(a[0]) or app.autoriza)
     f.perguntar_a_pessoa = app.autorizar
     f.repetir = lambda licao, valores: feitas.append(licao.nome)
     metodos = {"modelo": "ia", "conversar": lambda self, pedido: "pela IA", "recomecar": lambda self: None}
@@ -206,9 +223,50 @@ def test_outro_nome_ele_pergunta_uma_vez_e_aprende(app, com_licao):  # noqa: F81
     assert app._atender("Como está o tempo?", True)[1] == "ia" and len(cartoes) == 1
 
 
+def test_abrir_o_sistema_nao_e_a_tarefa_que_comeca_por_ele(app, com_licao):  # noqa: F811
+    f, cartoes, feitas = com_licao
+    abriu = []
+    f.abrir_ensinado = abriu.append
+    dito, como = app._atender("Abre o SabWeb", True)
+    assert dito == "Abri Saibweb." and abriu[0].alvo == "Saibweb" and not cartoes and not feitas
+
+
+def test_parou_no_meio_e_continua(app, com_licao):  # noqa: F811
+    from piko.assistente.ensino import NaoDeu, PessoaNoComando
+
+    f, _, _ = com_licao
+    licao, seguiu, erro = f.licoes.lista[0], [], [PessoaNoComando()]
+
+    def repetir(licao, valores=None):
+        f.parada = licao, {}, 4
+        app._ver_andamento(licao, 3, "parou")
+        raise erro[0]
+
+    f.repetir, f.continuar = repetir, lambda pula: seguiu.append(pula)
+    assert app._atender("continua", True)[1] == "ia"  # nada parou: é conversa
+    dito, _ = app._atender("exportar a base de vendas", True)
+    assert "você mexeu no computador" in dito and "continua" in dito
+    app._respondeu(dito)
+    assert app.painel.nao.text() == "Fechar" and app.painel.sim.text() == "Continuar" and app.painel.isVisible()
+    assert app._retrato()["lista"]["botoes"] == [["nao", "Fechar"], ["sim", "Continuar"]]  # no celular também
+    app.painel.sim.click()
+    assert app.pedidos[-1] == "continua"
+    app._acabou()
+    assert app._atender("continua", True)[0].startswith("Pronto") and seguiu == [False]
+    app._ver_andamento(licao, 3, "agora")
+    assert app.painel.nao.text() == "Parar" and not app.painel.sim.text() and not app._retrato()["lista"]["botoes"]
+    erro[0] = NaoDeu("parei no passo 4 de 4 (clicar em Base de vendas): não achei. Resolva esse passo e continue com")
+    dito, _ = app._atender("exportar a base de vendas", True)
+    assert dito.startswith("Parei no passo 4 de 4 (clicar em Base de vendas): não achei. Quando estiver certo")
+    app._atender("já fiz esse passo", True)
+    assert seguiu == [False, True]
+    app._atender("Como está o tempo?", True)
+    assert app._atender("continua", True)[1] == "ia"  # a conversa já é outra
+
+
 def test_se_nao_era_ele_nao_insiste(app, com_licao):  # noqa: F811
     f, cartoes, feitas = com_licao
-    app.resposta = False
+    app.autoriza = False
     assert app._atender("Exportar relatório do SabWeb", True)[1] == "ia" and not feitas
     assert app._atender("exporta o relatório do SabWeb", True)[1] == "ia" and len(cartoes) == 1
 

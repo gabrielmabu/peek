@@ -45,8 +45,17 @@ from .decisao import escolher
 from .ferramentas import Ferramentas
 from .janelas import ESCUTAS, Ajustes, BoasVindas, Escuta, aviso, pedir_texto, sim_ou_nao
 from .painel import Painel
+from .pelo_celular import PeloCelular
 from .quadro import Quadro
-from .rapido import alvo_na_tela, apelido_dito, aula_pedida, interpretar, programa_pedido, so_concorda
+from .rapido import (
+    alvo_na_tela,
+    apelido_dito,
+    aula_pedida,
+    continua_dito,
+    interpretar,
+    programa_pedido,
+    so_concorda,
+)
 from .registro import dolar
 from .relato import Relato
 from .sugestoes import BomSenso, Observador, Sugestao
@@ -115,6 +124,11 @@ SEM_SOM = (
     "Não chega som do microfone{nome}. Veja se ele não está mudo: no botão dele e em Configurações > Sistema > Som. "
     "Se não for isso, confira em Privacidade e segurança > Microfone se os aplicativos da área de trabalho podem usar."
 )
+SEM_MICROFONE = (
+    "Não achei microfone neste computador. Dá para falar pelo celular: botão direito em mim > Falar pelo celular. "
+    "Se você acabou de ligar um, toque em mim de novo."
+)
+COMO_SEGUIR = "Quando estiver certo, diga “continua”. Se você já fez esse passo, diga “próximo”."
 NOMES = {
     "chrome": "Chrome", "msedge": "Edge", "firefox": "Firefox", "excel": "Excel", "winword": "Word",
     "powerpnt": "PowerPoint", "outlook": "Outlook", "olk": "Outlook", "explorer": "Explorador de arquivos",
@@ -130,7 +144,7 @@ ENQUANTO_ISSO = ("Deixa comigo.", "Um instante.", "Já estou vendo.", "Tá, vou 
 MESES = "janeiro fevereiro março abril maio junho julho agosto setembro outubro novembro dezembro".split()
 
 
-class Assistente(Aula, QObject):
+class Assistente(Aula, PeloCelular, QObject):
     """As threads só conversam com a janela por estes sinais."""
 
     parcial = Signal(str)
@@ -158,6 +172,7 @@ class Assistente(Aula, QObject):
     chave_testada = Signal(str)
     encerrar = Signal()
     aviso = Signal(str)
+    do_celular = Signal(dict)
 
     def __init__(self, cliente=None, mao=None, conector: bool = False):
         super().__init__()
@@ -196,6 +211,7 @@ class Assistente(Aula, QObject):
         self.avatar, self.balao, self.escrever, self.quadro = Avatar(), Balao(), Escrever(), Quadro()
         self.painel = Painel()
         self._preparar_aula()
+        self._preparar_celular()
         self.balao.acompanhar(self.avatar)
         self.avatar.tocado.connect(self.tocar)
         self.avatar.menu.connect(self.abrir_menu)
@@ -262,6 +278,8 @@ class Assistente(Aula, QObject):
             self.bandeja.activated.connect(lambda _: self.abrir_menu(self.avatar.pos()))
             self.bandeja.show()
         self.atalho = escutar_atalho(self.chamado.emit)
+        if self.config.celular:
+            self.ligar_celular()
         with contextlib.suppress(ErroMao):
             if self._arquivo_de_avisos().exists():  # o que foi combinado antes de reiniciar o computador
                 self._ferramentas()
@@ -655,6 +673,10 @@ class Assistente(Aula, QObject):
     def ligar_microfone(self) -> None:
         if self.preparando or (self.ouvido and self.ouvido.vivo):
             return
+        if not self._ha_microfone():
+            self.avatar.mudar("dormindo")
+            self.balao.mostrar("", SEM_MICROFONE, 15)
+            return
         if not self.config.escuta and not self.escolher_escuta():
             return
         if self.nuvem and not ler_chave("gemini") and not self._pedir_chave(CHAVE_DO_GEMINI, "gemini"):
@@ -668,6 +690,12 @@ class Assistente(Aula, QObject):
         self.avatar.mudar("pensando")
         self.balao.mostrar("", "Preparando a escuta…")
         threading.Thread(target=self._preparar, daemon=True, name="preparo").start()
+
+    def _ha_microfone(self) -> bool:
+        """Antes de perguntar quem transcreve e de baixar 620 MB para nada."""
+        from .som import tem_microfone
+
+        return tem_microfone(renovar=not (self.voz and self.voz.falando))
 
     def _preparar(self) -> None:
         try:
@@ -848,6 +876,7 @@ class Assistente(Aula, QObject):
         self._parar.clear()
         self.ocupado, self.resposta = True, ""
         self.avatar.mudar("pensando")
+        self._no_fio("voce", pedido if mostrar is None else mostrar)
         self.balao.mostrar(pedido if mostrar is None else mostrar, "")
         self.vigia.start(50)
         if com_ele:
@@ -858,6 +887,7 @@ class Assistente(Aula, QObject):
         """Fala no meio do trabalho corrige o rumo, sem começar de novo."""
         self.agente.acrescentar(texto)
         self.relato.anotar(f"a pessoa disse no meio: “{texto}”")
+        self._no_fio("voce", texto)
         self.balao.mostrar(ouvido=texto, texto="Certo, vou considerar isso.")
 
     def _trabalhar(self) -> None:
@@ -889,6 +919,8 @@ class Assistente(Aula, QObject):
         """(a resposta, por onde o pedido foi). O que dá para fazer sem a IA vem antes: é na hora e não custa."""
         if (eco := so_concorda(pedido)) is not None and not pergunta(self.resposta_anterior):
             return self._dizer(eco) if eco and com_ele else "", "conversa"
+        if com_ele and (dito := self._continuar(pedido)):
+            return dito, "como ensinado, sem IA"
         if com_ele and (aula := aula_pedida(pedido)) and (dito := self._aula(*aula, pedido)):
             return dito, "aula"
         if com_ele and (apelido := apelido_dito(pedido)):
@@ -906,6 +938,8 @@ class Assistente(Aula, QObject):
             return self._na_hora("abrir", nome), "sem IA"
         self.gastos.pedido()
         agente = self._agente()
+        if self.ferramentas:
+            self.ferramentas.parada = None  # daqui em diante, “continua” é com a IA
         return agente.conversar(pedido if com_ele else f"{pedido}\n{SEM_NOME}"), agente.modelo
 
     def _cabe_no_limite(self) -> bool:
@@ -958,6 +992,8 @@ class Assistente(Aula, QObject):
         f = self._ferramentas()
         if licao := f.licoes.igual(pedido):
             return licao
+        if (nome := programa_pedido(pedido)) and f.licoes.aberto_como(nome):
+            return None  # “abre o Saibweb” é só abrir, e não a tarefa que começa por ele
         if f.licoes.tarefas(pedido) or not (licao := f.licoes.talvez(pedido)):
             return None
         f.novo_pedido(pedido)
@@ -986,10 +1022,24 @@ class Assistente(Aula, QObject):
         """Uma tarefa ensinada em que nada muda: o programa faz sozinho, sem a IA."""
         f = self._ferramentas()
         f.novo_pedido(pedido)
+        return self._ate_o_fim(lambda: f.repetir(licao, {}))
+
+    def _continuar(self, pedido: str) -> str:
+        """“Continua”, depois que uma tarefa ensinada parou no meio. Vazio se não for isso."""
+        f = self.ferramentas
+        if not f or not f.parada or not (como := continua_dito(pedido)):
+            return ""
+        f.novo_pedido(pedido)
+        return self._ate_o_fim(lambda: f.continuar(pula=como == "proximo"))
+
+    def _ate_o_fim(self, fazer: Callable[[], object]) -> str:
         try:
-            f.repetir(licao, {})
-        except (NaoDeu, ErroMao, PessoaNoComando) as erro:
-            return self._dizer(f"Não consegui terminar: {erro}.".split(". Resolva esse passo")[0] + ".")
+            fazer()
+        except PessoaNoComando:
+            return self._dizer("Parei porque você mexeu no computador. Quando quiser, diga “continua”.")
+        except (NaoDeu, ErroMao) as erro:
+            porque = str(erro).split(". Resolva esse passo")[0].rstrip(".")
+            return self._dizer(f"{porque[:1].upper()}{porque[1:]}. {COMO_SEGUIR}")
         return self._dizer("Pronto, fiz como você me ensinou.")
 
     def mostrar_lugar(self, fala: str, alvos: list) -> tuple[float, float] | None:
@@ -1146,6 +1196,7 @@ class Assistente(Aula, QObject):
         self._acabou()
         self._acabou_a_licao()
         self.resposta_anterior = texto.strip()
+        self._no_fio("piko", "Parei." if self._parar.is_set() else "Pronto." if texto.strip() in ("", NADA) else texto)
         self.atencao.prolongar()
         if self._parar.is_set():
             self.balao.mostrar("", "Parei.", 4)
@@ -1165,6 +1216,7 @@ class Assistente(Aula, QObject):
         self._acabou()
         self._acabou_a_licao(texto)
         self.conversa = False
+        self._no_fio("piko", texto)
         self._descansar()
         self.balao.mostrar(texto=texto, segundos=15)
 
@@ -1213,7 +1265,7 @@ class Assistente(Aula, QObject):
             self._esquecer_pedacos()  # escreveu: vale o que está escrito
             self._responder_tour(texto)
         else:
-            self.pedir(texto)
+            self.pedir(tirar_nome(texto) or texto)
 
     def _abrir_caixa(self, exemplo: str = "", focar: bool = False) -> None:
         """A caixa de resposta, entre o mascote e o balão."""
@@ -1527,6 +1579,7 @@ class Assistente(Aula, QObject):
 
         item(menu, f"Escrever um pedido\t{self.atalho}", lambda: self.escrever.abrir(self.avatar))
         item(menu, "Microfone", self.alternar_microfone, self._acordado())
+        item(menu, "Falar pelo celular…", self.abrir_celular, bool(self.celular))
         item(menu, "Demonstração", self.apresentar)
         ensinar = menu.addMenu("Me ensinar")
         item(ensinar, "Contar o meu dia…", self.comecar_tour)
@@ -1645,6 +1698,7 @@ class Assistente(Aula, QObject):
             "chamadas à IA hoje": self.gastos.tamanho(),
             "lições": len((self.ferramentas.licoes if self.ferramentas else Licoes()).lista),
             "microfone": f"{self.config.escuta or 'não escolhido'}, {'ligado' if self._acordado() else 'desligado'}",
+            "celular": ("com a página aberta" if self.celular.presente else "ligado") if self.celular else "desligado",
             "eco": bool(self.ouvido and self.ouvido.eco and self.ouvido.eco.ativo),
             "atalho": self.atalho or "nenhum",
             "leitor de texto do Windows": letras.situacao(),
@@ -1675,6 +1729,8 @@ class Assistente(Aula, QObject):
             self.config.salvar()
         if self.ouvido:
             self.ouvido.desligar()
+        if self.celular:
+            self.celular.desligar()  # a chave fica: na volta, a página do celular se liga sozinha
         QApplication.quit()
 
 

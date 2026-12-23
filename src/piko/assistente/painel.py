@@ -81,6 +81,7 @@ class Painel(QWidget):
         self.dentro.setContentsMargins(18, 14, 14, 14)
         self.dentro.setSpacing(6)
         self.modo = ""  # ensinando, conferindo, repetindo ou vazio
+        self.qual = ""  # cada vez que ele abre tem um nome: um toque atrasado no celular não vale para a seguinte
         self.cabeca = QLabel(objectName="fraco")
         self.nome = QPushButton(objectName="titulo")
         self.nome.setStyleSheet("font-size: 16px;")
@@ -134,8 +135,13 @@ class Painel(QWidget):
         self._botoes("", "Parar", "")
         self.atualizar(passos, None)
 
+    def parar(self, recado: str) -> None:
+        """Ele parou no meio. A lista mostra onde, e dali dá para seguir."""
+        self.dizer(recado)
+        self._botoes("", "Fechar", "Continuar")
+
     def _abrir_em(self, modo: str, cabeca: str, nome: str, recado: str) -> None:
-        self.modo = modo
+        self.modo, self.qual = modo, f"passos-{int(self.qual[7:] or 0) + 1}"
         self.rolagem.verticalScrollBar().setValue(0)
         self.cabeca.setText(cabeca)
         self.chamar(nome)

@@ -30,6 +30,7 @@ GUARDA = PRONTO | {
 }
 LARGA_ISSO = {"cancela", "cancelar", "esquece", "deixa pra la", "desisto"}
 NA_TELA = 7000  # milissegundos que a lista ainda fica depois de tudo pronto
+ESPERA_ELA = 300_000  # e depois de parar no meio, para ela arrumar o que falta e tocar em Continuar
 
 
 class Aula:
@@ -99,7 +100,12 @@ class Aula:
 
     def _no_painel(self, resposta_dela: str) -> None:
         if self.painel.modo == "repetindo":
-            self.interromper() if self.ocupado else self._fechar_painel()
+            if self.ocupado:
+                self.interromper()
+            elif resposta_dela == "sim":
+                self.pedir("continua")
+            else:
+                self._fechar_painel()
             return
         if self.painel.modo == "ensinando":
             if resposta_dela == "sim":
@@ -218,7 +224,8 @@ class Aula:
 
     def _ver_andamento(self, licao: Licao, i: int, estado: str) -> None:
         self.some_painel.stop()
-        if self.painel.modo != "repetindo" or self.painel.passos != list(licao.passos):
+        parada = self.painel.sim.text() and estado == "agora"
+        if self.painel.modo != "repetindo" or self.painel.passos != list(licao.passos) or parada:
             self.painel.acompanhar(self.avatar)
             self.painel.repetir(licao.nome, licao.passos)
         self.painel.andar(i, estado)
@@ -231,9 +238,12 @@ class Aula:
     def _acabou_a_licao(self, texto: str = "") -> None:
         """O pedido terminou. Se ele parou no meio, a lista fica, para ela ver onde foi."""
         if self.painel.modo == "repetindo" and not self.some_painel.isActive():
-            self.painel.dizer(texto)
-            self.painel.nao.setText("Fechar")
-            self.some_painel.start(6 * NA_TELA)
+            if self.ferramentas and self.ferramentas.parada:
+                self.painel.parar(texto)
+            else:  # a IA fez o resto do jeito dela
+                self.painel.dizer(texto)
+                self.painel.nao.setText("Fechar")
+            self.some_painel.start(ESPERA_ELA)
 
 
 def _sem(passos: Sequence[Passo], quais: list[int]) -> list[Passo]:
