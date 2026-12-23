@@ -40,6 +40,7 @@ from .atencao import HA_FALA, PARAR, Atencao, resposta, tirar_nome
 from .atividade import Atividade
 from .aula import LARGA_ISSO, Aula
 from .avatar import Avatar, Balao, Escrever, atravessar, desenhar
+from .combinados import nome as nome_do_sempre
 from .compativel import (
     AUTOMATICO,
     CAPAZ,
@@ -57,7 +58,15 @@ from .compativel import (
     Recusado,
     pedir,
 )
-from .config import Config, abrir_com_o_windows, apagar_chave, guardar_chave, ler_chave, ligar_ao_claude
+from .config import (
+    Config,
+    abrir_com_o_windows,
+    apagar_chave,
+    guardar_chave,
+    ler_chave,
+    ligado_ao_claude,
+    ligar_ao_claude,
+)
 from .decisao import escolher, escolher_de_graca
 from .ferramentas import Ferramentas
 from .janelas import ESCUTAS, Ajustes, BoasVindas, Escuta, aviso, pedir_texto, sim_ou_nao
@@ -133,7 +142,7 @@ PASSOS = {
     "excel_atualizar": "Atualizando as tabelas…",
     "excel_calculo": "Mudando o cálculo…",
     "excel_salvar": "Salvando a planilha…",
-    "excel_andamento": "Esperando o Excel…",
+    "andamento": "Esperando terminar…",
     "lancar_planilha": "Preparando a planilha…",
     "ver_planilha": "Escolha a planilha…",
     "resumir_planilha": "Fazendo as contas…",
@@ -165,9 +174,11 @@ O_QUE_FALTA = (
     "Depois faça uma pergunta só: o que ainda não entendeu ou o que falta para você executar a tarefa que eu mais "
     "repito. Não use ferramenta agora. Quando eu responder, guarde com lembrar o que for regra."
 )
+AQUI = "Aqui no mascote, vale o que está marcado em Modelo."
 PAUSA_NO_TOUR = 2500  # milissegundos. Quem conta do próprio trabalho para no meio da frase para pensar
 ATRAVESSA = 700  # milissegundos em que o mouse ainda passa pelo mascote depois de um clique do Piko
 CONTINUACAO = 4  # segundos em que o Gemini ainda ouve depois de um pedido, para quem fez uma pausa no meio
+CARTAO_NO_CLAUDE = 600  # segundos. Ali a pessoa pode ter saído, e um sim de horas depois já não seria para isto
 DEMOROU = 8  # segundos sem resposta da IA. Daí em diante, a tela conta a espera
 SEM_CREDITO = 600  # segundos sem procurar o Gemini, depois que o crédito dele acabou
 ENQUANTO_ISSO = ("Deixa comigo.", "Um instante.", "Já estou vendo.", "Tá, vou fazer.")
@@ -234,6 +245,7 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
         self._sim: bool | str = False
         self._decidiu = threading.Event()
         self._voz_vale = "sim"  # sim, enviar ou nada: o que a voz pode autorizar no cartão aberto
+        self.cartao_aberto = ""  # o título dele, para o aplicativo do Claude saber o que falta
         self._arquivo = ""
         self._ponto: tuple[float, float] | None = None  # o lugar que a pessoa mostrou
         self.nome_da_aula = ""  # se ela trocar o nome da tarefa enquanto ensina
@@ -557,6 +569,9 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
             self.balao.mostrar("", f"Tudo certo com a chave. Toque em mim para eu ouvir.{nota}", 12 if nota else 8)
 
     def ligar_ao_claude(self) -> bool:
+        if ligado_ao_claude():
+            self.balao.mostrar("", f"Já está ligado: lá, quem responde é o Claude, com o seu plano. {AQUI}", 15)
+            return True
         texto = (
             "Acrescentar o Piko ao aplicativo do Claude?\n\n"
             "Antes, feche o Claude por completo: botão direito no ícone dele, perto do relógio, e Sair. "
@@ -569,7 +584,7 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
         except (OSError, ValueError) as erro:
             self._falhou(f"Não consegui: {erro}")
             return False
-        self.balao.mostrar("", "Pronto. Abra o Claude e peça por lá: “usa o Piko para ver o que está aberto”.", 15)
+        self.balao.mostrar("", f"Pronto. Abra o Claude e peça por lá: “Piko, o que está aberto?”. {AQUI}", 15)
         return True
 
     # --- a IA e as ferramentas ---
@@ -582,11 +597,13 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
             f.para_onde = self._para_onde
             guardar_em = None if self.conector else self._arquivo_de_avisos()
             f.avisos = Avisos(self.aviso.emit, f._escrito_em, guardar_em, lambda: self.ocupado)
-            f.liberados, f.liberar = set(self.config.liberados), self._liberar
+            f.liberar = self._liberar
             f.falar, f.mostrar_lugar, f.acompanhar = self._falar, self.mostrar_lugar, self.acompanhar
             f.conferir_aula, f.andou = self.conferir_aula, self.licao_andou.emit
             f.contar, f.fez = self.relato.ferramenta, self.fez.emit
             self.ferramentas = f
+        self.config.reler("liberados", "ver_tela")  # a pessoa pode ter tirado em outro Piko aberto
+        self.ferramentas.liberados = set(self.config.liberados)
         self.ferramentas.devagar = self.config.devagar
         self.ferramentas.licoes.apelidos = self.config.apelidos()
         return self.ferramentas
@@ -1264,12 +1281,16 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
         self.avatar.mudar("pensando")
         self._decidiu.set()
 
-    def _esperar_a_pessoa(self) -> None:
+    def _esperar_a_pessoa(self, prazo: float = 0) -> bool:
+        """Falso se passaram tantos segundos sem resposta. Zero: espera o quanto for."""
+        desde = time.monotonic()
         while not self._decidiu.wait(0.1):
-            if self._parar.is_set():
+            venceu = bool(prazo) and time.monotonic() - desde > prazo
+            if venceu or self._parar.is_set():
                 self._sim = False
                 self.fecha_pergunta.emit()
-                break
+                return not venceu
+        return True
 
     def _fechar_pergunta(self) -> None:
         self.quadro.fechar_mira()
@@ -1721,11 +1742,15 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
         if self._parar.is_set():
             return False
         self._decidiu.clear()
-        self._sim = False
+        self._sim, self.cartao_aberto = False, titulo
         self.pergunta.emit(titulo, list(detalhes), NOMES.get(sempre, sempre))
-        self._esperar_a_pessoa()
-        self.registro.info("cartão: %s", self._sim or "não")
+        respondeu = self._esperar_a_pessoa(CARTAO_NO_CLAUDE if self.conector else 0)
+        self.cartao_aberto = ""
+        self.registro.info("cartão: %s", self._sim or ("não" if respondeu else "sem resposta"))
         self.relato.cartao(titulo, self._sim)
+        if not respondeu:
+            minutos = CARTAO_NO_CLAUDE // 60
+            raise NaoDeu(f"ninguém respondeu o cartão em {minutos} minutos. Fechei sem fazer nada. Avise a pessoa")
         return self._sim
 
     def _perguntar(self, titulo: str, detalhes: list, sempre: str) -> None:
@@ -1846,7 +1871,10 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
             for a in self.ferramentas.avisos.lista:
                 item(combinados, f"Cancelar: {a.descrever()[:70]}", lambda x=a.codigo: self.ferramentas.avisos.tirar(x))
         menu.addSeparator()
+        if self.conector:
+            menu.addAction("Quem responde aqui é o Claude, com o seu plano").setEnabled(False)
         m = menu.addMenu("Modelo")
+        m.addAction("Quem responde quando você fala com o mascote").setEnabled(False)
         for nome, modelo in MODELOS.items():
             ativo = self.config.modelo == modelo and not self.config.url
             item(m, nome, lambda x=modelo: self._escolher_claude(x), ativo)
@@ -1861,7 +1889,10 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
         item(m, "Trocar a chave do Claude", self.pedir_chave)
         if ler_chave("gemini"):
             item(m, "Trocar a chave do Gemini", self.trocar_chave_do_gemini)
-        item(m, "Usar no aplicativo do Claude, com o meu plano", self.ligar_ao_claude)
+        if self.conector:
+            m.menuAction().setVisible(False)
+        else:
+            item(menu, "Usar no aplicativo do Claude, com o meu plano", self.ligar_ao_claude, ligado_ao_claude())
         a = menu.addMenu("Ajustes")
         item(a, "O que eu sei de você…", self.abrir_ajustes)
         escuta = a.addMenu("Quem transforma a fala em texto")
@@ -1875,8 +1906,8 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
         if self.config.liberados:
             livres = a.addMenu("Liberados com “sempre”")
             for p in self.config.liberados:
-                nome = f"ler a pasta {Path(p[4:]).name}" if p.startswith("ler ") else NOMES.get(p, p)
-                item(livres, nome, lambda x=p: self._proibir(x), True)
+                nome = f"ler a pasta {Path(p[4:]).name}" if p.startswith("ler ") else nome_do_sempre(p)
+                item(livres, nome or NOMES.get(p, p), lambda x=p: self._proibir(x), True)
         if getattr(sys, "frozen", False) and sys.platform == "win32":
             ligado = abrir_com_o_windows()
             item(a, "Abrir junto com o Windows", lambda: abrir_com_o_windows(not ligado), ligado)

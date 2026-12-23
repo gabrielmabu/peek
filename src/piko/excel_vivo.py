@@ -11,6 +11,7 @@ from __future__ import annotations
 import datetime as dt
 import functools
 import itertools
+import logging
 import re
 import sys
 import time
@@ -120,12 +121,18 @@ def conectar():
     raise ExcelIndisponivel(EXCEL_OCUPADO if ocupado else SEM_PLANILHA)
 
 
+def o_que_ele_disse(erro) -> str:
+    """A frase do próprio Excel, como “não encontrei o arquivo Script.xlsx”. Vazio quando ele não disse nada."""
+    detalhe = erro.args[2] if len(erro.args) > 2 else None
+    return " ".join(str(detalhe[2] or "").split())[:300] if detalhe else ""
+
+
 def com_paciencia(metodo):
     """O Excel recusa tudo enquanto alguém edita uma célula ou há uma janela aberta nele."""
 
     @functools.wraps(metodo)
     def tentar(self, *args):
-        for tentativa in range(4):
+        for tentativa in itertools.count(1):
             try:
                 return metodo(self, *args)
             except AttributeError as erro:
@@ -134,11 +141,12 @@ def com_paciencia(metodo):
                 if type(erro).__name__ != "com_error":
                     raise
                 if erro.args[0] not in OCUPADO:
-                    raise ExcelIndisponivel(
-                        "o Excel recusou. A planilha pode estar protegida ou o intervalo não existe"
-                    ) from erro
+                    dito = o_que_ele_disse(erro) or "a planilha pode estar protegida ou o intervalo não existe"
+                    raise ExcelIndisponivel(f"o Excel recusou: {dito}") from erro
                 motivo, causa = EXCEL_OCUPADO, erro
-            if tentativa == 3:
+            if tentativa >= self.tentativas:
+                # Quem lê a mensagem não vê a causa, e ela pode ser um Excel que se comporta de outro jeito.
+                logging.getLogger("piko").warning("Excel: %s", metodo.__name__, exc_info=causa)
                 raise ExcelIndisponivel(motivo) from causa
             time.sleep(0.6)
 
@@ -149,6 +157,8 @@ def com_paciencia(metodo):
 
 
 class Excel:
+    tentativas = 4  # quando ele está ocupado. O que roda à parte tem mais paciência
+
     def __init__(self, app=None):
         self.app = app or conectar()
         self.folha = self.app.ActiveSheet
@@ -418,24 +428,97 @@ class Excel:
                 self._bloco(de, 1, ate, 1).EntireRow.Delete()
             trechos.pop()  # se o Excel se ocupar no meio, a nova tentativa segue daqui
 
-    def atualizar(self) -> int:
-        """Traz os dados novos das tabelas ligadas a arquivos e das tabelas dinâmicas desta aba. Pode levar minutos."""
-        feitas, tabelas = 0, self.folha.ListObjects
+    @com_paciencia
+    def titulos(self, celula: str, colunas: int) -> list[str]:
+        """O que está na primeira linha da aba, em cima destas colunas."""
+        _, coluna, *_ = self._cantos(self._faixa(celula))
+        return [como_texto(v) for v in _tabela(self._bloco(1, coluna, 1, coluna + colunas - 1).Value)[0]]
+
+    @com_paciencia
+    def letras(self, celula: str, colunas: int) -> str:
+        """As colunas de um bloco que começa nesta célula, como A:X."""
+        _, coluna, *_ = self._cantos(self._faixa(celula))
+        return re.sub(r"\d", "", _endereco(self._bloco(1, coluna, 1, coluna + colunas - 1)))
+
+    @com_paciencia
+    def nada_abaixo(self, celula: str, linhas: int, colunas: int) -> bool:
+        """Nas colunas deste bloco, ele é o fim? Só conta o que está nelas: outra lista ao lado pode ir mais longe."""
+        linha, coluna, *_ = self._cantos(self._faixa(celula))
+        _, _, fim, _ = self._cantos(self.folha.UsedRange)
+        if linha + linhas > fim:
+            return True
+        abaixo = self._bloco(linha + linhas, coluna, fim, coluna + colunas - 1)
+        return not self.app.WorksheetFunction.CountA(abaixo)
+
+    @com_paciencia
+    def _a_atualizar(self) -> tuple[list, list, int]:
+        """(as consultas, as memórias das dinâmicas, quantas tabelas mudam com isso)."""
+        consultas, memorias, quantas, tabelas = [], {}, 0, self.folha.ListObjects
         for i in range(1, tabelas.Count + 1):
-            if tabelas(i).SourceType != 1:  # 1 é a tabela digitada, que não vem de lugar nenhum
-                tabelas(i).QueryTable.Refresh(False)  # espera terminar
-                feitas += 1
-        dinamicas, vistas = self.folha.PivotTables(), set()
+            tabela = tabelas(i)
+            if tabela.SourceType == 1:  # a digitada, que não vem de lugar nenhum
+                continue
+            if consulta := tabela.QueryTable:
+                consultas.append(functools.partial(consulta.Refresh, False))  # espera terminar
+            elif modelo := tabela.TableObject:  # a que também alimenta o modelo de dados não tem QueryTable
+                consultas.append(modelo.Refresh)
+            else:
+                continue
+            quantas += 1
+        dinamicas = self.folha.PivotTables()
         for i in range(1, dinamicas.Count + 1):
             memoria = dinamicas.Item(i).PivotCache()
-            if memoria.Index not in vistas:  # as que dividem os mesmos dados são atualizadas juntas
-                vistas.add(memoria.Index)
-                memoria.Refresh()
-            feitas += 1
-        return feitas
+            memorias.setdefault(memoria.Index, memoria.Refresh)  # as que dividem os dados são atualizadas juntas
+            quantas += 1
+        return consultas, list(memorias.values()), quantas
+
+    @com_paciencia
+    def _mandar(self, fazer) -> None:
+        fazer()
+
+    def atualizar(self) -> int:
+        """Traz os dados novos das tabelas ligadas a arquivos e das tabelas dinâmicas desta aba. Pode levar minutos."""
+        consultas, memorias, quantas = self._a_atualizar()
+        for consulta in consultas:
+            self._mandar(consulta)
+        if memorias:
+            # Em automático, cada dinâmica que muda refaz as contas da pasta inteira.
+            self._acabar_as_contas()
+            antes = self._trocar_calculo(CALCULO["manual"])
+            try:
+                for memoria in memorias:
+                    self._mandar(memoria)
+            finally:
+                self._trocar_calculo(antes)
+        return quantas
+
+    @com_paciencia
+    def _acabar_as_contas(self) -> None:
+        """Um clique da pessoa interrompe o cálculo, e a dinâmica atualizada nessa hora guardaria números velhos."""
+        if self.app.Calculation != CALCULO["manual"] and self.app.CalculationState:
+            self.app.Calculate()
+
+    @com_paciencia
+    def _trocar_calculo(self, modo: int) -> int:
+        """Devolve o de antes."""
+        antes = self.app.Calculation
+        if antes != modo:
+            self.app.Calculation = modo
+        return antes
 
     def calculo(self, modo: str) -> None:
-        self.app.Calculation = CALCULO[modo]
+        self._trocar_calculo(CALCULO[modo])
+
+    @com_paciencia
+    def caminho(self) -> str:
+        """Onde fica o arquivo da planilha aberta. Vazio se ela nunca foi salva."""
+        pasta = self.app.ActiveWorkbook
+        return pasta.FullName if pasta.Path else ""
+
+    @com_paciencia
+    def mudou(self) -> bool:
+        """Há algo para salvar?"""
+        return not self.app.ActiveWorkbook.Saved
 
     @com_paciencia
     def arquivo(self) -> str:

@@ -1002,3 +1002,64 @@ def test_trocar_de_modelo_no_meio_de_um_pedido_vale_quando_ele_acaba(app, monkey
     assert app.balao.texto.text() == "Pronto, exportei."  # a troca não esconde a resposta
     app.usar_nvidia()
     assert testou == [modulo.NVIDIA[1]]  # sem pedido em andamento, a chave é conferida na hora
+
+
+# --- aberto pelo aplicativo do Claude ---
+
+
+@pytest.fixture
+def no_claude(app):
+    from piko.assistente.app import Assistente
+
+    a = Assistente(cliente=object(), conector=True)
+    a.mao = type("Mao", (), {"janelas": lambda self: [], "versao": lambda self: "1"})()
+    yield a
+    a.vigia.stop()
+    a.balao.hide()
+
+
+def test_cartao_sem_resposta_fecha_e_nao_vira_sim(no_claude, monkeypatch):
+    """A rotina roda sem ninguém na frente. Um clique na hora do almoço não pode valer para as 8h."""
+    from piko.assistente import app as modulo
+    from piko.executor import NaoDeu
+
+    monkeypatch.setattr(modulo, "CARTAO_NO_CLAUDE", 0.25)
+    titulos, a = [], no_claude
+    a.fecha_pergunta.connect(lambda: titulos.append(a.cartao_aberto))
+    with pytest.raises(NaoDeu, match="ninguém respondeu"):
+        a.autorizar("Salvar a planilha por cima?", [("Arquivo", "x.xlsx")], "salvar x.xlsx")
+    assert titulos == ["Salvar a planilha por cima?"] and a.cartao_aberto == ""
+    assert not a.balao.perguntando and a._sim is False
+    a.decidir("sim")  # atrasado
+    a._decidiu.clear()
+    monkeypatch.setattr(a, "_esperar_a_pessoa", lambda prazo=0: a.decidir("sempre") or True)
+    assert a.autorizar("Salvar a planilha por cima?", [], "salvar x.xlsx") == "sempre"
+
+
+def test_sempre_tirado_em_ajustes_volta_a_perguntar_em_todos(app, no_claude):
+    no_claude._ferramentas().liberar("salvar R:\\Vendas.xlsx")
+    assert "salvar R:\\Vendas.xlsx" in no_claude._ferramentas().liberados
+    assert "salvar R:\\Vendas.xlsx" not in app.config.liberados  # este abriu antes
+    app.config.reler("liberados")
+    livres = next(a.menu() for a in _itens(app._menu()) if a.text() == "Liberados com “sempre”")
+    (salvar,) = livres.actions()
+    assert salvar.text() == "salvar Vendas.xlsx, com cópia de antes" and salvar.isChecked()
+    salvar.trigger()
+    assert no_claude._ferramentas().liberados == set()
+
+
+def test_menu_diz_quem_responde(app, no_claude, monkeypatch):
+    """Com o Claude já ligado, o “Modelo” marcado na NVIDIA parecia dizer que ele não estava em uso."""
+    from piko.assistente import app as modulo
+
+    com_o_claude = "Usar no aplicativo do Claude, com o meu plano"
+    for ligado in (False, True):
+        monkeypatch.setattr(modulo, "ligado_ao_claude", lambda sim=ligado: sim)
+        (item,) = (a for a in app._menu().actions() if a.text() == com_o_claude)
+        assert item.isChecked() is ligado
+    monkeypatch.setattr(modulo, "sim_ou_nao", lambda *_: pytest.fail("já está ligado: não há o que confirmar"))
+    assert app.ligar_ao_claude() and "quem responde é o Claude" in app.balao.texto.text()
+    visiveis = [a.text() for a in no_claude._menu().actions() if a.isVisible()]
+    assert "Quem responde aqui é o Claude, com o seu plano" in visiveis
+    assert "Modelo" not in visiveis and com_o_claude not in visiveis
+    assert "Modelo" in [a.text() for a in app._menu().actions() if a.isVisible()]

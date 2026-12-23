@@ -1,5 +1,23 @@
 # Novidades
 
+## 0.4.6
+
+- **"Sempre" nos cartões de uma rotina do Excel.** Salvar, colar uma aba na outra, escrever no fim da lista, excluir as
+  linhas do dia e trocar o arquivo que acabou de baixar podem pedir o cartão uma vez só. Cada "sempre" vale para aquele
+  arquivo e aquele gesto: excluir, só com a data de hoje; colar, só no fim da aba e com os mesmos títulos. Fora disso, o
+  cartão volta e diz por quê. Para tirar: Ajustes > Liberados com "sempre".
+- **Salvar com "sempre" guarda antes uma cópia** em Documentos > Piko > Antes de salvar. Ficam as 3 últimas.
+- **No aplicativo do Claude, o cartão espera por você.** Antes ele sumia em um minuto, e o Piko fechava junto. Agora fica
+  10 minutos e, sem resposta, fecha sem fazer nada.
+- **Atualiza a consulta que também alimenta o modelo de dados.** Antes respondia "não deu certo: AttributeError".
+- **A tabela dinâmica atualiza com o cálculo em manual,** que volta como estava no fim.
+- **Só diz que salvou se o arquivo mudou no disco,** e não abre cartão quando não há o que salvar.
+- **O erro traz o que o Excel disse,** como o nome do arquivo que ele não achou.
+- **"Sempre" vale em todos os Pikos abertos, e tirar também, na hora.** Antes, fechar o programa podia apagar o que você
+  tinha liberado pelo aplicativo do Claude.
+- **O menu diz quem responde.** "Usar no aplicativo do Claude" aparece marcado quando já está ligado, e o mascote que o
+  Claude abre não mostra mais o modelo do programa.
+
 ## 0.4.5
 
 - **Um mascote só na tela.** O aplicativo do Claude abre um Piko para cada conversa, e cada um mostrava o seu. Agora só

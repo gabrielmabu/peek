@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import datetime as dt
+import logging
 import os
 import re
 import time
@@ -24,6 +25,7 @@ from ..tela import Caixa, Campo, Tela
 from ..texto import contem, normalizar
 from ..visao import EM_VOLTA, Foto, carregou, fotografar, ja_mudava, mudou
 from . import receitas
+from .combinados import Sempre
 
 GRAVAM = set(PERIGOSOS) | {
     "salvar", "gravar", "confirmar", "ok", "sim", "finalizar", "concluir", "aprovar", "faturar", "comprar",
@@ -307,6 +309,23 @@ class Mesa:
     def autorizar(self, titulo: str, detalhes: list[tuple[str, str]], sempre: str = "") -> bool | str:
         decisao = self.perguntar_a_pessoa(titulo, detalhes, sempre)
         self.vez.terminei()  # o clique dela no cartão não conta como interrupção
+        return decisao
+
+    def autorizar_na_rotina(self, titulo: str, detalhes: list[tuple[str, str]], s: Sempre) -> bool | str:
+        """O cartão que uma rotina repetiria todo dia. Com o “sempre” dela, e sendo o mesmo gesto, não abre."""
+        liberado = s.chave in self.liberados
+        if liberado and not s.fora:
+            logging.getLogger("piko").info("sem cartão, liberado com “sempre”: %s %s", titulo, s.chave)
+            self.avisar(f"{titulo.rstrip('?')}: você já liberou.")
+            return "sempre"
+        if liberado:
+            detalhes = [*detalhes, ("Por que pergunto", s.fora)]
+        elif not s.fora:
+            detalhes = [*detalhes, ("Com “sempre”", s.vale)]
+        decisao = self.autorizar(titulo, detalhes, "" if s.fora else s.chave)
+        if decisao == "sempre" and not s.fora:
+            self.liberados.add(s.chave)
+            self.liberar(s.chave)
         return decisao
 
     def _janela(self, id_: str) -> dict:

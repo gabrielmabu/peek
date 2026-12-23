@@ -405,13 +405,26 @@ class Consulta(Objeto):
         self.tabela.vezes += 1
 
 
+class DoModelo(Objeto):
+    """TableObject: o de uma consulta que também alimenta o modelo de dados. Espera sempre, e não aceita argumento."""
+
+    MEMBROS = (("Refresh", membro(CHAMAR, retorno=11)),)
+
+    def __init__(self, tabela):
+        self.tabela = tabela
+
+    def chamar_Refresh(self):
+        self.tabela.vezes += 1
+
+
 class Tabela(Objeto):
-    """ListObject. Tipo 1 é digitada, 3 vem de uma consulta."""
+    """ListObject. Tipo 1 é digitada, 3 vem de uma consulta, 4 também está no modelo de dados."""
 
     MEMBROS = (
         ("Range", membro(LER, retorno=OBJETO)),
         ("SourceType", membro(LER, retorno=NUMERO)),
         ("QueryTable", membro(LER, retorno=OBJETO)),
+        ("TableObject", membro(LER, retorno=OBJETO)),
         ("Resize", membro(CHAMAR, OBJ, retorno=NADA)),
     )
 
@@ -427,7 +440,10 @@ class Tabela(Objeto):
     def ler_QueryTable(self):
         if self.tipo == 1:
             raise recusa()
-        return Consulta(self)
+        return Consulta(self) if self.tipo == 3 else None
+
+    def ler_TableObject(self):
+        return DoModelo(self) if self.tipo == 4 else None
 
     def chamar_Resize(self, faixa):
         self.cantos = faixa.cantos
@@ -614,12 +630,24 @@ class Forma(Objeto):
         return "Retângulo 1"
 
 
+class Funcoes(Objeto):
+    MEMBROS = (("CountA", membro(CHAMAR, EXIGIDO, *[OPC] * 29, retorno=5)),)
+
+    def chamar_CountA(self, faixa):
+        l1, c1, l2, c2 = faixa.cantos
+        usadas = (p for p, v in faixa.folha.valores.items() if v is not None)
+        return float(sum(l1 <= y <= l2 and c1 <= x <= c2 for y, x in usadas))
+
+
 class Aplicativo(Objeto):
     MEMBROS = tuple(
-        (n, membro(LER, retorno=OBJETO)) for n in ("ActiveSheet", "ActiveWorkbook", "Selection", "Application")
+        (n, membro(LER, retorno=OBJETO))
+        for n in ("ActiveSheet", "ActiveWorkbook", "Selection", "Application", "WorksheetFunction")
     ) + (
         ("Calculation", membro(LER, retorno=NUMERO)),
         ("Calculation", membro(GRAVAR, (NUMERO, EXIGIDO))),
+        ("CalculationState", membro(LER, retorno=NUMERO)),
+        ("Calculate", membro(CHAMAR, retorno=NADA)),
     )
 
     def __init__(self, *linhas, codigos="ingles"):
@@ -628,6 +656,7 @@ class Aplicativo(Objeto):
         self.selecao = Faixa(self.folhas[0], 1, 1, 1, 1)
         self.sem_planilha = False
         self.aberta, self.calculo = 0, -4105
+        self.faltam_contas = 0  # 0: tudo calculado. 2: alguém interrompeu
         self.pasta, self.so_leitura, self.salvo = "R:\\Comercial", False, False
 
     def ler_Calculation(self):
@@ -635,6 +664,15 @@ class Aplicativo(Objeto):
 
     def gravar_Calculation(self, modo):
         self.calculo = modo
+
+    def ler_CalculationState(self):
+        return self.faltam_contas
+
+    def chamar_Calculate(self):
+        self.faltam_contas = 0
+
+    def ler_WorksheetFunction(self):
+        return Funcoes()
 
     @property
     def folha(self):
