@@ -2,6 +2,9 @@
 
 ## 0.4.4
 
+- **Só com a NVIDIA, um reserva entra quando a fila enche.** O modelo principal dela chegou a levar um minuto por resposta.
+  Agora, em até 8 segundos, passa para outro da NVIDIA, que é rápido e acerta menos, e avisa na tela. O principal volta
+  quando responder depressa.
 - **Toda fala sua entra no histórico na hora,** com ou sem resposta, e com os tempos: quanto levou para entender a fala,
   quanto esperou a IA e em que segundo fez cada coisa. O pedido que ainda está com a IA aparece com a espera até agora.
   Do que foi dito sem "Piko", fica só a conta, sem o texto.
@@ -13,11 +16,13 @@
 - **Desistir solta na hora,** com o Gemini e a NVIDIA: um toque no mascote, ou Esc duas vezes, e o próximo pedido já vale.
   Antes, ele continuava preso até a resposta chegar, por até um minuto.
 - **Diz de quem acabou o crédito,** do Gemini ou da NVIDIA, e já na hora de trocar de modelo. Antes dizia "Tudo certo", e o
-  primeiro pedido falhava. Se a NVIDIA estiver lenta, também avisa ali.
+  primeiro pedido falhava. Se a NVIDIA estiver cheia, também avisa ali.
 - **NVIDIA e Gemini juntos não espera pela NVIDIA lenta.** O Gemini assume em 8 segundos, e ela só volta quando mostra que
   está rápida.
 - **Trocar de modelo no meio de um pedido** vale assim que ele acaba. Antes, a troca se perdia.
 - **Falar com um cartão aberto** não cai mais no vazio: ele diz as horas, ou lembra que o cartão espera a sua resposta.
+- **Página que veio vazia é lida de novo.** Na primeira leitura do navegador, ele às vezes respondia que não conseguia ler.
+- **Entende "preenche Quantidade" e "grava no F10"** quando a IA diz o nome do campo ou confunde uma tecla com um botão.
 
 ## 0.4.3
 

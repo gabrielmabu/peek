@@ -130,6 +130,11 @@ O econômico custa menos da metade do outro, e um quinto a partir de janeiro de 
 3.6 e do 3.8. Ele ainda não foi medido com o Piko: se errar muito, passe para o mais capaz. Se um modelo estiver cheio,
 demorar ou não existir na sua conta, o Piko tenta outro.
 
+Só com a **NVIDIA**, quem atende é o Nemotron 3 Ultra. O serviço é grátis, e a fila dele às vezes enche: numa manhã de
+dezembro de 2026, cada resposta levou de 15 segundos a mais de um minuto. Quando isso acontece, o Piko passa em até 8
+segundos para um reserva, o Nemotron 3.5 Super VL, que é rápido e acerta menos, e avisa na tela. O Ultra volta quando
+responder depressa. O histórico diz quem atendeu.
+
 Com **NVIDIA e Gemini juntos**, a NVIDIA atende primeiro, de graça. O Gemini econômico assume quando o pedido:
 
 - tem vários itens para uma tabela, como "50 de Água 20L e 10 de Água 500ml";
