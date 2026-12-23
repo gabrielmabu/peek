@@ -23,6 +23,7 @@ import piko.nucleo.Portao
 import piko.nucleo.QUADRO
 import piko.nucleo.TAXA
 import piko.nucleo.chamado
+import piko.nucleo.semONome
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -65,9 +66,11 @@ private class Microfone : Fonte {
 /**
  * Espera alguém dizer “Piko”. O som não sai daqui enquanto ninguém fala. Quando uma fala começa, o trecho vai para o reconhecimento de voz
  * do Android, que é quem entende, e para de ir assim que se vê que não é comigo. Só a linha principal chama os métodos.
+ *
+ * `apelidos` são os nomes que ele escreve quando esta pessoa me chama.
  */
 @TargetApi(Escuta.ANDROID)
-class Escuta(private val contexto: Context, private val chamaram: (pedido: String, acabou: Boolean) -> Unit) {
+class Escuta(private val contexto: Context, private val apelidos: () -> Set<String>, private val chamaram: (pedido: String, acabou: Boolean) -> Unit) {
     private val principal = Handler(Looper.getMainLooper())
     private var quemEntende: ComponentName? = null
 
@@ -94,6 +97,13 @@ class Escuta(private val contexto: Context, private val chamaram: (pedido: Strin
     /** Por que não está dando certo, para a pessoa ver na tela. */
     var problema = ""
         private set
+
+    /** O começo da última fala que ouvi: mostra à pessoa por que não atendi. Fica só aqui, e some comigo. */
+    var ultima = ""
+        private set
+
+    /** Enquanto a pessoa me ensina a voz dela, quem recebe os textos de cada fala. Nesse tempo eu não atendo. */
+    var aprendiz: ((textos: List<String>) -> Unit)? = null
 
     fun ligar() {
         if (ligada) return
@@ -134,6 +144,7 @@ class Escuta(private val contexto: Context, private val chamaram: (pedido: Strin
             val atual = trecho
             if (atual != null) {
                 atual.som += quadro
+                if (portao.silencio == SILENCIO) principal.post(atual::calou)
             } else if (comecou && SystemClock.uptimeMillis() > descanso) {
                 val novo = Trecho(antes)
                 trecho = novo
@@ -148,6 +159,8 @@ class Escuta(private val contexto: Context, private val chamaram: (pedido: Strin
         private var cano: ParcelFileDescriptor? = null // por onde quem entende lê o som
         private var ouvido: SpeechRecognizer? = null
         private var entendido = ""
+        private val textos = mutableListOf<String>()
+        private var calou = false
         private val desiste = Runnable { fechar() }
 
         @Volatile
@@ -161,7 +174,7 @@ class Escuta(private val contexto: Context, private val chamaram: (pedido: Strin
             val (le, escreve) = ParcelFileDescriptor.createPipe()
             cano = le
             thread(name = "escuta-som") { mandar(escreve) }
-            principal.postDelayed(desiste, 8000)
+            esperar(8000)
             ouvido = SpeechRecognizer.createSpeechRecognizer(contexto, quemEntende).also {
                 it.setRecognitionListener(this)
                 it.startListening(pedido(le))
@@ -197,24 +210,42 @@ class Escuta(private val contexto: Context, private val chamaram: (pedido: Strin
             val chamou = comigo
             val pedido = entendido
             largar()
+            aprendiz?.let { return it(textos) }
             if (chamou) chamaram(pedido, true)
+        }
+
+        /** A pessoa se calou. Quem entende leva uns segundos para perceber sozinho, e ela está esperando. */
+        fun calou() {
+            if (acabou || calou) return
+            calou = true
+            ouvido?.stopListening()
+            esperar(4000)
+        }
+
+        private fun esperar(ms: Long) {
+            principal.removeCallbacks(desiste)
+            principal.postDelayed(desiste, ms)
         }
 
         private fun entendeu(dados: Bundle?, fim: Boolean) {
             if (acabou) return
-            val texto = dados?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty().trim()
-            if (BuildConfig.DEBUG) Espiao.escutou(texto, fim)
+            // No fim vêm várias opções, e o meu nome pode não estar na primeira.
+            val opcoes = dados?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty().map { it.trim() }.filter { it.isNotEmpty() }
+            val texto = opcoes.firstOrNull { chamado(it, fim, apelidos()) is Chamado.Comigo } ?: opcoes.firstOrNull().orEmpty()
+            if (BuildConfig.DEBUG) Espiao.escutou(opcoes.joinToString(" / "), fim)
             problema = ""
             if (texto.isEmpty()) return if (fim) fechar() else Unit
-            when (val quem = chamado(texto, fim)) {
+            textos += texto
+            if (aprendiz != null) return if (fim) fechar() else Unit
+            if (!comigo) ultima = texto.split(' ').take(4).joinToString(" ")
+            when (val quem = chamado(texto, fim, apelidos())) {
                 is Chamado.Comigo -> {
                     entendido = quem.pedido
-                    if (!comigo) principal.removeCallbacks(desiste).also { principal.postDelayed(desiste, 20_000) }
+                    if (!comigo && !calou) esperar(20_000)
                     comigo = true
                     if (!fim) chamaram(entendido, false)
                 }
-                // Ouvi o meu nome antes, e agora o começo mudou: vale o que veio depois dele.
-                Chamado.Outro, Chamado.Talvez -> if (comigo) entendido = texto.substringAfter(' ', "").trim() else if (quem == Chamado.Outro) return largar()
+                Chamado.Outro, Chamado.Talvez -> if (comigo) entendido = semONome(texto, entendido) else if (quem == Chamado.Outro) return largar()
             }
             if (fim) fechar()
         }
@@ -224,8 +255,8 @@ class Escuta(private val contexto: Context, private val chamaram: (pedido: Strin
         override fun onResults(dados: Bundle?) = entendeu(dados, true)
 
         override fun onEndOfSpeech() {
-            principal.removeCallbacks(desiste)
-            principal.postDelayed(desiste, 5000)
+            calou = true
+            esperar(4000)
         }
 
         override fun onError(codigo: Int) {
@@ -261,7 +292,7 @@ class Escuta(private val contexto: Context, private val chamaram: (pedido: Strin
     private fun pedido(som: ParcelFileDescriptor) = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
         .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
         .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR").putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-        .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, contexto.packageName)
+        .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, contexto.packageName).putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
         .putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, arrayListOf("Piko", "Pix", "WhatsApp"))
         .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, som).putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
         .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
@@ -274,6 +305,7 @@ class Escuta(private val contexto: Context, private val chamaram: (pedido: Strin
     companion object {
         const val ANDROID = Build.VERSION_CODES.TIRAMISU // antes dele, quem entende só ouve pelo microfone
         private const val ANTES = 50 // quadros, um segundo
+        private const val SILENCIO = 60 // quadros. Menos que isso corta quem para no meio da frase para pensar
 
         // Na versão de teste, uma gravação no lugar do microfone, e alguém de mentira para entender.
         var fonte: () -> Fonte = ::Microfone

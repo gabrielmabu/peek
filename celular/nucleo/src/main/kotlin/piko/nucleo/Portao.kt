@@ -25,6 +25,10 @@ class Portao {
     private var falando = false
     private var quietos = 0
 
+    /** Há quantos quadros ninguém fala. */
+    var silencio = 0
+        private set
+
     /** Recebe 20 ms de som. Devolve true quando uma fala começa, depois de uma pausa. */
     fun ouvir(quadro: ShortArray): Boolean {
         val nivel = guardar(quadro)
@@ -35,6 +39,7 @@ class Portao {
         fortes += forte
         vozes.removeFirst()
         vozes += forte && temTom()
+        silencio = if (falando) 0 else silencio + 1
         if (falando) {
             quietos = if (nivel < chao + FECHA) quietos + 1 else 0
             if (quietos >= PAUSA) recomecar()

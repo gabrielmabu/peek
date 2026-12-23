@@ -842,7 +842,7 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
         if (!celular.tocar(mesmo.no, false)) throw NaoDeu("a câmera não aceitou o toque")
         celular.dormir(1500)
         if (antes != null) {
-            for (i in 1..6) {
+            for (i in 1..20) { // de noite, ou num celular lento, ela leva segundos para ser guardada
                 val nova = celular.arquivos("", "foto")?.firstOrNull { it.origem !in antes }
                 if (nova != null) return "tirei a foto. Ela está na galeria: ${codigo(nova)} ${nova.nome}"
                 celular.dormir(500)

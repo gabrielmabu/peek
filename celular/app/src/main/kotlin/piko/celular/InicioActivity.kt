@@ -19,9 +19,14 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Switch
 import piko.nucleo.App
+import piko.nucleo.Chamado
+import piko.nucleo.PARA_APRENDER
 import piko.nucleo.Regras
+import piko.nucleo.chamado
 import piko.nucleo.gastoEmReais
+import piko.nucleo.nomeOuvido
 import piko.nucleo.normalizar
+import piko.nucleo.serveDeApelido
 import kotlin.concurrent.thread
 
 /** A tela do Piko: o que falta para ele funcionar, os ajustes e o que ele guardou. */
@@ -122,16 +127,66 @@ class InicioActivity : Pagina() {
 
     private fun chamarPeloNome() {
         if (Build.VERSION.SDK_INT < Escuta.ANDROID) return etapa("Chamar pelo nome", "Precisa do Android 13 ou mais novo.", false)
-        val problema = PikoServico.vivo?.atendimento?.escuta?.problema.orEmpty()
-        val explica = if (config.peloNome) "Diga “Piko” e o que você quer, sem tocar em nada. $problema".trim() else
-            "Diga “Piko, abre o WhatsApp” sem tocar em nada. Só com a tela acesa, e gasta mais bateria. Para eu saber se é comigo, o começo do que for " +
-                "dito perto do celular passa pelo reconhecimento de fala do Google, que pode usar a internet."
-        passo("Chamar pelo nome", explica, null, if (config.peloNome) "Desligar" else "Ligar") {
+        val trocar = {
             config.peloNome = !config.peloNome
             if (config.peloNome && !tem(Manifest.permission.RECORD_AUDIO)) pedir(Manifest.permission.RECORD_AUDIO)
             PikoServico.vivo?.atendimento?.cuidarDaEscuta()
             refazer()
         }
+        if (!config.peloNome) {
+            return etapa(
+                "Chamar pelo nome",
+                "Diga “Piko, abre o WhatsApp” sem tocar em nada. Só com a tela acesa, e gasta mais bateria. Para eu saber se é comigo, o começo do que " +
+                    "for dito perto do celular passa pelo reconhecimento de fala do Google, que pode usar a internet.",
+                false, "Ligar" to trocar,
+            )
+        }
+        val escuta = PikoServico.vivo?.atendimento?.escuta
+        val explica = listOf(
+            "Diga o meu nome e o pedido de uma vez: “Piko, abre o WhatsApp”. Se eu não atender, me ensine a sua voz.",
+            if (config.apelidos.isEmpty()) "" else "Também atendo quando ouço ${config.apelidos.joinToString(" ou ") { "“$it”" }}.",
+            escuta?.ultima?.takeIf { it.isNotEmpty() }?.let { "A última fala que ouvi começava com “$it”." }.orEmpty(),
+            escuta?.problema.orEmpty(),
+        )
+        etapa("Chamar pelo nome", explica.filter { it.isNotEmpty() }.joinToString(" "), false, "Ensinar a minha voz" to ::ensinarVoz, "Desligar" to trocar)
+    }
+
+    /** O reconhecimento escreve “Piko” de um jeito para cada voz. A pessoa diz três frases, e eu guardo como o meu nome chega na dela. */
+    private fun ensinarVoz() {
+        val escuta = PikoServico.vivo?.atendimento?.escuta?.takeIf { tem(Manifest.permission.RECORD_AUDIO) }
+        if (escuta == null) {
+            AlertDialog.Builder(this).setMessage("Antes, ligue “Ver e tocar na tela” e permita o microfone.").setPositiveButton("Fechar", null).show()
+            return
+        }
+        val nomes = mutableListOf<String>()
+        fun frase(n: Int) = "${n + 1} de ${PARA_APRENDER.size}. Diga como você falaria comigo:\n\n“${PARA_APRENDER[n]}”"
+        val aviso = AlertDialog.Builder(this).setTitle("Ensinar a minha voz").setMessage(frase(0)).setPositiveButton("Fechar", null).show()
+        aviso.setOnDismissListener {
+            escuta.aprendiz = null
+            refazer()
+        }
+        escuta.aprendiz = { textos ->
+            val nome = nomeOuvido(textos, PARA_APRENDER[nomes.size])
+            if (nome != null) nomes += nome
+            aviso.setMessage(
+                when {
+                    nome == null -> "Não ouvi o começo. Chegue mais perto e diga tudo de uma vez.\n\n${frase(nomes.size)}"
+                    nomes.size < PARA_APRENDER.size -> "Ouvi “$nome”.\n\n${frase(nomes.size)}"
+                    else -> aprendi(nomes).also { escuta.aprendiz = null }
+                },
+            )
+        }
+    }
+
+    /** Guarda os nomes que eu ainda não atendia e conta à pessoa como ficou. */
+    private fun aprendi(nomes: List<String>): String {
+        val novos = nomes.filter { chamado(it, acabou = true) !is Chamado.Comigo }.toSet()
+        val (servem, comuns) = novos.partition(::serveDeApelido)
+        config.apelidos += servem
+        val fica = if (servem.isEmpty()) "Pronto. A sua voz chega bem." else "Pronto. Agora também atendo quando ouvir ${servem.joinToString(" ou ") { "“$it”" }}."
+        if (comuns.isEmpty()) return fica
+        val chega = "Às vezes o meu nome chega como ${comuns.joinToString(" ou ") { "“$it”" }}, e aí eu não atendo, porque é palavra de todo dia. Diga o P com mais força, ou “Ei, Piko”."
+        return if (servem.isEmpty()) chega else "$fica\n\n$chega"
     }
 
     private fun cabecalho() {

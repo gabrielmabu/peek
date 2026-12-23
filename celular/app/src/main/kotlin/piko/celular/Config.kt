@@ -41,6 +41,11 @@ class Config(contexto: Context) : Memoria, Gasto {
         get() = guardado.getBoolean("peloNome", false)
         set(valor) = guardado.edit().putBoolean("peloNome", valor).apply()
 
+    /** O que o reconhecimento de fala escreve quando esta pessoa diz “Piko”, se não é o de sempre. */
+    var apelidos: Set<String>
+        get() = guardado.getStringSet("apelidos", emptySet())!!.toSet()
+        set(valor) = guardado.edit().putStringSet("apelidos", valor).apply()
+
     /** O Claude do plano já chegou aqui com a chave deste celular? */
     var claudeVeio: Boolean
         get() = guardado.getBoolean("claudeVeio", false)

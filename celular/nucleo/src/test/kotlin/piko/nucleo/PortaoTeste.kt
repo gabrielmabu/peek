@@ -6,6 +6,7 @@ import kotlin.math.sin
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PortaoTeste {
@@ -33,6 +34,15 @@ class PortaoTeste {
     }
 
     @Test
+    fun `conta o silencio depois de cada fala, e uma pausa entre as palavras nao conta`() {
+        val portao = Portao()
+        portao.passar(som(1.0, 0.001), som(0.5, 0.001, 0.05, 130.0), som(0.15, 0.001), som(0.5, 0.001, 0.05, 130.0))
+        assertEquals(0, portao.silencio)
+        portao.passar(som(1.0, 0.001))
+        assertTrue(portao.silencio in 30..45, "${portao.silencio}")
+    }
+
+    @Test
     fun `barulho sem voz nao abre, nem quando aumenta`() {
         assertEquals(emptyList(), Portao().passar(som(3.0, 0.001), som(3.0, 0.05), som(3.0, 0.001), som(3.0, 0.2)))
         assertEquals(emptyList(), Portao().passar(List(100) { ShortArray(QUADRO) }), "nem o silêncio total")
@@ -50,21 +60,55 @@ class PortaoTeste {
     fun `so e comigo quando comeca pelo meu nome`() {
         val casos = mapOf(
             "Piko, liga a lanterna" to "liga a lanterna", "pico manda um oi pro João" to "manda um oi pro João", "Ei, Piko, que horas são?" to "que horas são?",
-            "Piko" to "", "ô Pico" to "", "PICO, abre o Pix" to "abre o Pix",
+            "Piko" to "", "ô Pico" to "", "PICO, abre o Pix" to "abre o Pix", "Kiko Liga a lanterna" to "Liga a lanterna", "epico Tira uma foto" to "Tira uma foto",
+            "é pico Tira uma foto" to "Tira uma foto", "ô Piko, dá um toque nele" to "dá um toque nele", "o pico abre o banco" to "abre o banco",
         )
         for ((frase, pedido) in casos) {
             assertEquals(Chamado.Comigo(pedido), chamado(frase, acabou = true), frase)
             assertEquals(Chamado.Comigo(pedido), chamado(frase, acabou = false), frase)
         }
-        for (frase in listOf("liga a lanterna", "eu falei com o Piko ontem", "típico dele", "picolé de limão", "picou a cebola", "fico em casa", "")) {
-            assertEquals(Chamado.Outro, chamado(frase, acabou = true), frase)
-        }
+        val outras = listOf(
+            "liga a lanterna", "eu falei com o Piko ontem", "típico dele", "picolé de limão", "picou a cebola", "fico em casa", "", "O pico da montanha é bem alto",
+            "o Piko abriu o banco", "O Kiko falou que vem", "Igor, abre a porta",
+        )
+        for (frase in outras) assertEquals(Chamado.Outro, chamado(frase, acabou = true), frase)
+    }
+
+    @Test
+    fun `cada pessoa pode ter um apelido para mim, que e como a voz dela chega`() {
+        val apelidos = setOf("igor", "e igor")
+        assertEquals(Chamado.Comigo("Liga a lanterna"), chamado("Igor Liga a lanterna", acabou = false, apelidos))
+        assertEquals(Chamado.Comigo("que horas são"), chamado("É Igor que horas são", acabou = true, apelidos))
+        assertEquals(Chamado.Comigo("abre o Pix"), chamado("Piko, abre o Pix", acabou = true, apelidos))
+        assertEquals(Chamado.Outro, chamado("Igora vai", acabou = true, apelidos))
+    }
+
+    @Test
+    fun `descobre o apelido pelas frases que a pessoa diz para eu aprender`() {
+        val (horas, abre, liga) = PARA_APRENDER
+        assertEquals("igor", nomeOuvido(listOf("Igor", "Igor Que", "Que horas são"), horas), "o texto final perdeu o nome, e o do meio tinha")
+        assertEquals("pico", nomeOuvido(listOf("pico", "pico abre o", "pico abre o WhatsApp"), abre))
+        assertEquals("e pico", nomeOuvido(listOf("É pico Liga a lanterna"), liga))
+        assertNull(nomeOuvido(listOf("Liga a", "Liga a lanterna"), liga), "o começo não veio")
+        assertNull(nomeOuvido(listOf("outra conversa bem diferente"), liga))
+        assertNull(nomeOuvido(emptyList(), liga))
+        assertTrue(serveDeApelido("igor") && serveDeApelido("e igor"))
+        for (comum in listOf("fico", "tipo", "oi", "é")) assertFalse(serveDeApelido(normalizar(comum)), comum)
+    }
+
+    @Test
+    fun `o pedido fica inteiro quando o reconhecimento muda ou engole o nome`() {
+        assertEquals("abre o WhatsApp", semONome("abre o WhatsApp", antes = "abre o"))
+        assertEquals("Liga a lanterna", semONome("Igor Liga a lanterna", antes = "Liga a"))
+        assertEquals("Igor Liga a lanterna", semONome("Igor Liga a lanterna", antes = ""), "sem saber onde o pedido começa, não corta nada")
+        assertEquals("abra o WhatsApp", semONome("abra o WhatsApp", antes = "abre o"))
     }
 
     @Test
     fun `no comeco da frase, espera mais um pouco antes de desistir`() {
         for (frase in listOf("", "que", "pi", "ei", "eu falei")) assertEquals(Chamado.Talvez, chamado(frase, acabou = false), frase)
         assertEquals(Chamado.Outro, chamado("eu falei com", acabou = false))
-        assertFalse(chamado("o Piko já sabe", acabou = false) == Chamado.Outro)
+        assertEquals(Chamado.Talvez, chamado("O pico", acabou = false), "pode ser o da montanha")
+        assertEquals(Chamado.Comigo(""), chamado("O pico", acabou = true))
     }
 }

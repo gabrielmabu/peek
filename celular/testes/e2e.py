@@ -537,8 +537,9 @@ def conector(pessoa):
         celular("input", "text", "diz%sque%seu%sja%svou")
         toque(caixa["botoes"]["Enviar"])
         volta = volta.result(60)
-        # o teclado do Android 16 põe a maiúscula sozinho
-        conferir("o Claude recebeu a resposta, e o guia", "diz que eu ja vou" in volta.lower() and '"guia"' in volta)
+        # o teclado do Android 16 põe a maiúscula e o acento sozinho
+        chegou = re.search("diz que eu j[aá] vou", volta, re.IGNORECASE)
+        conferir("o Claude recebeu a resposta, e o guia", chegou and '"guia"' in volta)
 
         codigo = re.search(r'"codigo":"(c\d+)"', claude.usar("procurar_contato", nome="João")).group(1)
         claude.usar("whatsapp", contato=codigo, mensagem="Oi, João! Já vou.")
@@ -948,7 +949,8 @@ def pelo_nome(pessoa):
         pessoa.desde = len(pessoa.diario.linhas)
         print("   VOZ:", frase, flush=True)
         apito = [
-            int(8000 * math.sin(2 * math.pi * 130 * n / 16000)) for n in range(16000 * (1 + len(frase.split())) // 3)
+            int(8000 * math.sin(2 * math.pi * 130 * n / 16000))
+            for n in range(16000 * (1 + len(frase.split("|")[0].split())) // 3)
         ]
         gravacao = Path("fala.pcm")
         gravacao.write_bytes(struct.pack(f"<{len(apito)}h", *apito))
@@ -977,8 +979,11 @@ def pelo_nome(pessoa):
     painel = pessoa._proximo("painel", 10)
     fotografar("pelo-nome")
     conferir("mostra que está ouvindo", painel and "Cancelar" in painel["botoes"])
+    calou = time.monotonic() + 5 / 3  # a voz dura isto
     dito = pessoa.terminar()
     conferir("atendeu sem ninguém tocar nele", dito and dito.startswith(("São ", "É ")))
+    demorou = time.monotonic() - calou
+    conferir(f"sem esperar quem entende perceber o silêncio ({demorou:.0f} s)", demorou < 8)
     pessoa.esperar_fechar()
     time.sleep(1)
 
@@ -1001,6 +1006,41 @@ def pelo_nome(pessoa):
     dizer("Piko, para")
     dito = pessoa.terminar()
     conferir("e para quando mandam", dito is not None and "chegar" not in dito)
+    pessoa.esperar_fechar()
+    time.sleep(1)
+
+    dizer("Piko, que horas são?|horas são")
+    dito = pessoa.terminar()
+    conferir("o nome sumiu do texto do fim, e o pedido ficou inteiro", dito and dito.startswith(("São ", "É ")))
+    pessoa.esperar_fechar()
+    time.sleep(1)
+
+    # Na voz desta pessoa, “Piko” vira “Igor”. Ela diz três frases, e ele passa a atender assim também.
+    dizer("Igor, que horas são?")
+    conferir("por outro nome, não atende", pessoa._proximo("escutou", 10, lambda t: len(t["texto"].split()) > 2))
+    time.sleep(3)
+    desligar()  # para achar o botão na tela
+    celular("am", "start", "-W", "-n", f"{PIKO}/piko.celular.InicioActivity")
+    time.sleep(2)
+    botao = rolar_ate("Ensinar a minha voz")
+    ligar(pessoa.diario)
+    recado("--ez", "peloNome", "false", "--es", "gravacao", GRAVACAO, "--es", "entende", MENSAGEIRO)
+    recado("--ez", "peloNome", "true")
+    time.sleep(1)
+    toque(botao)
+    time.sleep(1)
+    fotografar("ensinar-voz")
+    for resto in ("que horas são", "abre o WhatsApp", "liga a lanterna"):
+        dizer(f"Igor {resto}")
+        pessoa._proximo("escutou", 15, lambda t: t["acabou"])
+        time.sleep(2)
+    fotografar("aprendeu-voz")
+    celular("input", "keyevent", "KEYCODE_BACK")
+    celular("input", "keyevent", "KEYCODE_HOME")
+    time.sleep(1)
+    dizer("Igor, que horas são?")
+    dito = pessoa.terminar()
+    conferir("depois de aprender, atende", dito and dito.startswith(("São ", "É ")))
     recado("--ez", "peloNome", "false")
 
 
@@ -1251,6 +1291,16 @@ def na_tela(texto, menos="nenhum"):
         return None
     esquerda, cima, direita, baixo = map(int, achado.groups())
     return (esquerda + direita) // 2, (cima + baixo) // 2
+
+
+def rolar_ate(texto):
+    """Rola a tela até aparecer quem começa com esse texto, e diz onde ele está."""
+    for _ in range(8):
+        if achado := na_tela(texto):
+            return achado
+        celular("input", "swipe", "500", "1500", "500", "900", "400")
+        time.sleep(1)
+    return None
 
 
 def entregue(_):

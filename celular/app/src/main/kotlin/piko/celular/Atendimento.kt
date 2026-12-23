@@ -48,7 +48,7 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
     private var acordado = false // a tela está acesa e desbloqueada
 
     /** Quem espera o meu nome. Falta em Android antigo. */
-    val escuta = if (Build.VERSION.SDK_INT >= Escuta.ANDROID) Escuta(servico, ::chamaram) else null
+    val escuta = if (Build.VERSION.SDK_INT >= Escuta.ANDROID) Escuta(servico, config::apelidos, ::chamaram) else null
     private val cuidar = Runnable { cuidarDaEscuta() }
 
     /** Como está o caminho até a ponte. */

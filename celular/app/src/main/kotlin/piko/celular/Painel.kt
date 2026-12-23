@@ -70,6 +70,7 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
     }
     private var aberto = false
     private var emCima = false
+    private var fala: Pair<TextView, TextView>? = null // o texto e o botão, enquanto o painel é uma fala
     private var vez = 0
     private var voo: ValueAnimator? = null
 
@@ -148,10 +149,18 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
 
     // --- o que aparece no painel ---
 
-    /** Uma fala ou um andamento. */
-    fun dizer(texto: String, botao: String, aoApertar: () -> Unit) = mostrar {
-        rolagem(texto(texto, 18f))
-        linha(botao(botao, forte = false, aoApertar))
+    /** Uma fala ou um andamento. Se já há uma na tela, só troca o texto: refazer o painel no meio de um toque em “Parar” perderia o toque. */
+    fun dizer(texto: String, botao: String, aoApertar: () -> Unit) {
+        val (escrito, aperta) = fala?.takeIf { it.second.text == botao } ?: (texto("", 18f) to botao(botao, forte = false) {}).also {
+            mostrar {
+                rolagem(it.first)
+                linha(it.second)
+            }
+            fala = it
+        }
+        escrito.text = texto
+        aperta.setOnClickListener { aoApertar() }
+        contarAoTeste()
     }
 
     /** Uma pergunta do Claude. Quem não quer falar pelo mascote escreve. */
@@ -212,6 +221,7 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
     }
 
     private fun mostrar(emCima: Boolean = false, comTeclado: Boolean = false, montar: LinearLayout.() -> Unit) {
+        fala = null
         quadro.removeAllViews()
         quadro.montar()
         this.emCima = emCima
@@ -232,6 +242,7 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
     fun fechar() {
         if (!aberto) return
         aberto = false
+        fala = null
         janelas.removeView(quadro)
         quadro.removeAllViews()
         voltarParaCasa()
