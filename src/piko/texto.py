@@ -18,6 +18,18 @@ def contem(trecho: str, texto: str) -> bool:
     return bool(a) and f" {a} " in f" {b} "
 
 
+_NA_JANELA = re.compile(
+    r"\s*(?:n[oa]s?|em|dentro d[oae])\s+(?:(?:janela|tela|programa|sistema)\s+)?(?:d[oae]\s+)?([^,]{3,40}),\s*(.+)",
+    re.I | re.S,
+)
+
+
+def na_janela(texto: str) -> tuple[str, str]:
+    """'No Painel de Vendas, clica em Filtrar' vira ('Painel de Vendas', 'clica em Filtrar')."""
+    m = _NA_JANELA.fullmatch(texto or "")
+    return (m[1].strip(), m[2]) if m else ("", texto)
+
+
 _UNIDADES = "zero um dois tres quatro cinco seis sete oito nove dez onze doze treze quatorze quinze dezesseis dezessete"
 _UNIDADES = {p: i for i, p in enumerate((_UNIDADES + " dezoito dezenove").split())} | {
     "uma": 1,

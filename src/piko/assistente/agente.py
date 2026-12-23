@@ -10,13 +10,16 @@ import time
 from collections.abc import Callable
 
 from ..texto import normalizar
+from .economia import compacto
 from .ferramentas import ESQUEMAS, SO_PREPARAM, Ferramentas
 
 # Um modelo rápido às vezes promete e para, ou termina tudo e ainda fala no futuro. A pessoa não teria como saber.
 PROMETE = re.compile(
-    r"(?:(?:certo|ok|claro|beleza|entendi|combinado|perfeito|pronto) )?(?:eu )?(?:ja |agora )?(?:vou|irei) "
+    r"(?:(?:(?:tudo )?(?:certo|bem)|ok|claro|beleza|entendi(?:do)?|combinado|perfeito|pronto|sim|ta bom) )*"
+    r"(?:eu )?(?:ja |agora )?(?:vou|irei) "
     r"(?!(?:te |lhe )?(?:avis|lembr|esper|aguard|precis|fica|guard|anot))"
 )
+FRASES = re.compile(r"(?<=[.!?])\s+")
 PEDE = re.compile(
     r"\b(?:confirm[ea]|me (?:diga|diz|fala|fale|conta|conte|informe|passa|passe)|informe|preciso (?:saber|que))\b"
 )
@@ -25,10 +28,11 @@ COBRANCA = "Se ainda falta alguma coisa, faça agora. Se já acabou, conte em um
 
 # Já aconteceu de um modelo dizer “preenchi e salvei” sem ter feito nada. Quem sabe o que rodou é o código, não ela.
 FEZ = re.compile(r"\b(?:preenchi|cliquei|escrevi|digitei|coloquei|abri|criei|montei|organizei|movi|apontei)\b")
+_FEITO = r"(?:salv|gravad|lancad|enviad|registrad|cadastrad|baixad|emitid|concluid|finalizad)[oa]s?"
 GRAVOU = re.compile(
     r"\b(?:salvei|gravei|enviei|mandei (?!abrir)|lancei|registrei|cadastrei|finalizei|conclui|baixei|dei baixa|emiti|"
-    r"exclui|apaguei|foi (?:salv|gravad|lancad|enviad|registrad|baixad|emitid|conclui)\w*|"
-    r"(?:salv|gravad|lancad|enviad|registrad|baixad)\w* com sucesso)"
+    rf"exclui|apaguei|(?:foi|foram|esta|estao|ficou|ficaram) {_FEITO}|{_FEITO} (?:com sucesso|agora)|"
+    rf"(?:pedido|titulo|boleto|nota|cadastro|lancamento|registro|mensagem)(?: \S+){{0,3}} {_FEITO})\b"
 )
 NEGA = {"nao", "nem", "nada", "sem", "nunca"}
 # Só cobra quando a pessoa mandou fazer. Em “obrigado” ou “você salvou?”, ela fala do que já passou.
@@ -42,6 +46,7 @@ NAO_FEZ = (
     "que fez sem ter feito."
 )
 NADA_FEITO = "Ainda não fiz isso: nada mudou na tela. Quer que eu tente de novo?"
+NO_LIMITE = "Parei, para não passar do limite de gasto de hoje. Dá para mudar o limite em Ajustes."
 
 INSTRUCAO = """Você é o Piko, um assistente que vive na tela do computador e usa os programas pela pessoa.
 Fala português do Brasil, com simpatia e sem enrolar. Sua resposta é lida em voz alta: uma ou duas frases
@@ -51,6 +56,8 @@ Como trabalhar
 - As janelas abertas vêm em <situacao>. Para mexer num programa, leia a tela e só então preencha ou clique.
 - Chame várias ferramentas de uma vez quando uma não depender do resultado da outra. A pessoa está vendo.
 - Se a leitura da janela da frente já veio em <leitura>, não leia de novo: vá direto ao que foi pedido.
+- Cada clique já devolve a tela nova, ou avisa que nada mudou: não leia nem olhe de novo sem motivo. Não mande junto um
+  segundo clique que dependa de o primeiro ter aberto alguma coisa.
 - Pediu para lançar e salvar? Mande preencher (ou digitar_tabela) e o clicar de salvar juntos, nessa ordem. O clique
   só acontece se tudo ficou certo, e a pessoa ainda confirma no cartão.
 - Prefira ler_tela, preencher e clicar pelo nome: são rápidos e exatos. Use olhar, clicar_em e digitar quando a
@@ -67,7 +74,8 @@ Como trabalhar
 - Para arrumar uma pasta, veja o que há nela e mande tudo num organizar_arquivos só, com poucas pastas de nome claro.
 - Quando a pessoa quer aprender ou não sabe onde fica algo, use apontar e explique um passo por vez.
 - O que a pessoa já ensinou vem em <licoes> e em aprendido, e vale mais do que o seu palpite. Para uma tarefa de
-  <licoes>, use seguir_licao.
+  <licoes>, use seguir_licao. As marcadas com talvez são só os nomes do que ela já ensinou: se o pedido for uma delas
+  com outras palavras, use seguir_licao assim mesmo, que ela confirma num cartão. Se não for, ignore.
 - Não achou um botão ou campo, ou ela disse que você errou o lugar? pedir_para_mostrar com tipo onde. Não sabe fazer
   a tarefa naquele sistema, ou errou os passos? Com tipo como: ela faz uma vez, e você aprende.
 - Se ela corrigir um valor ou um jeito de fazer, corrija e use lembrar com a regra, para não errar de novo.
@@ -115,10 +123,11 @@ class Agente:
         esforco: str = "low",
         contexto: Callable[[], str] = lambda: "",
         gasto: Callable[[str, dict], None] = lambda modelo, uso: None,
+        pode_gastar: Callable[[], bool] = lambda: True,
     ):
         self.cliente, self.ferramentas = cliente, ferramentas
         self.frase, self.texto, self.passo = frase, texto, passo
-        ferramentas.de_zero_a_mil = False
+        ferramentas.de_zero_a_mil, ferramentas.enxerga = False, True
         self.modelo, self.esforco = modelo, esforco
         # Ajustes que melhoram, mas não são o pedido. Se a API recusar um, a conversa segue sem ele.
         self.ajustes = {
@@ -128,11 +137,13 @@ class Agente:
             "cache_control": {"type": "ephemeral"},
         }
         self.esquemas = ESQUEMAS
-        self.contexto_pessoal, self.gasto = contexto, gasto
+        self.contexto_pessoal, self.gasto, self.pode_gastar = contexto, gasto, pode_gastar
         self.historico: list[dict] = []
         self.falas: list[tuple[str, str]] = []  # os últimos pedidos e respostas, só o texto
+        self.no_lugar = ""  # o que a pessoa ouviu em vez da última resposta da IA
         self.ultima = 0.0
         self.contexto = 0
+        self.max_contexto = MAX_CONTEXTO
         self.imagens = 0
         self.cancelado = threading.Event()
         self._agora: list[str] = []
@@ -161,7 +172,9 @@ class Agente:
         parado = time.monotonic() - self.ultima
         if parado > ESQUECER_DEPOIS:
             self.falas = []
-        if parado > RECOMECAR_DEPOIS or self.contexto > MAX_CONTEXTO or self.imagens > MAX_IMAGENS // 2:
+        # Se ele tinha perguntado alguma coisa, a resposta só faz sentido junto do que já foi lido.
+        limite = MAX_CONTEXTO if self.falas and pergunta(self.falas[-1][1]) else self.max_contexto
+        if parado > RECOMECAR_DEPOIS or self.contexto > limite or self.imagens > MAX_IMAGENS // 2:
             self.recomecar()
         self.historico.append({"role": "user", "content": self._abertura(pedido)})
         resposta = "(não terminei: deu erro no meio)"
@@ -179,6 +192,8 @@ class Agente:
     def _trabalhar(self) -> str:
         cobrado = False
         for _ in range(MAX_PASSOS):
+            if not self.pode_gastar():
+                return self._dizer(NO_LIMITE)
             mensagem, resposta = self._turno()
             if mensagem is None:
                 return resposta
@@ -191,6 +206,8 @@ class Agente:
                     continue
                 if not resposta:
                     return self._dizer("Não consegui terminar a resposta. Pode repetir?")
+                if self.ferramentas.falta_perguntar and not pergunta(resposta):
+                    return self._dizer_no_lugar(self.ferramentas.falta_perguntar)
                 if self._inventou(resposta):
                     if cobrado:
                         return self._dizer(NADA_FEITO)
@@ -214,6 +231,7 @@ class Agente:
         agiu, pedido = self.ferramentas.agiu, normalizar(self.ferramentas.pedido)
         if PASSADO.search(pedido) or not ORDEM.search(pedido):
             return False
+        texto = " ".join(f for f in FRASES.split(texto) if not f.rstrip().endswith("?"))  # perguntar não é afirmar
         return agiu <= SO_PREPARAM and _afirma(GRAVOU, texto) or not agiu and _afirma(FEZ, texto)
 
     def _falar(self, frase: str) -> None:
@@ -224,12 +242,17 @@ class Agente:
         self.historico = []
         self.contexto = self.imagens = 0
         self.ferramentas.esquecer_numeros()
+        self.ferramentas.fotos.clear()
         self.ferramentas.lidos.clear()  # a IA esqueceu o que viu, então nada disso pode ir parar em outro lugar
+        self.ferramentas.palavras_lidas.clear()
 
     def _abertura(self, pedido: str) -> str:
         agora = dt.datetime.now()
         dias = ("segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo")
         partes = [f"[{dias[agora.weekday()]}, {agora:%d/%m/%Y %H:%M}] {pedido}"]
+        if self.no_lugar and self.historico:
+            partes.append(f"<agora>Sua última resposta não foi dita. A pessoa ouviu isto: “{self.no_lugar}”</agora>")
+        self.no_lugar = ""
         if not self.historico and (pessoal := self.contexto_pessoal()):
             self.ferramentas.ouvir(pessoal, da_pessoa=True)
             partes.append(f"<preferencias>\n{pessoal}\n</preferencias>")
@@ -238,18 +261,22 @@ class Agente:
             self.ferramentas.ouvir("\n".join(p for p, _ in self.falas), da_pessoa=True)
             partes.append(f"<conversa_anterior>\n{linhas}\n</conversa_anterior>")
         try:
-            situacao = json.dumps(self.ferramentas.situacao(), ensure_ascii=False)
-            partes.append(f"<situacao>{situacao}</situacao>")
+            partes.append(f"<situacao>{compacto(self.ferramentas.situacao())}</situacao>")
         except Exception:  # sem a lista de janelas, a conversa continua
             pass
         if SEM_NOME not in pedido and (licoes := self.ferramentas.tarefas_ensinadas(pedido)):
-            partes.append(f"<licoes>{json.dumps(licoes, ensure_ascii=False)}</licoes>")
+            partes.append(f"<licoes>{compacto(licoes)}</licoes>")
         if SEM_NOME not in pedido and (leitura := self.ferramentas.adiantar(pedido)):
-            partes.append(f"<leitura>{leitura}</leitura>")
+            partes.append(f"<leitura>{compacto(json.loads(leitura))}</leitura>")
         return "\n\n".join(partes)
 
     def _novo_recado(self, texto: str) -> None:
         self.historico.append({"role": "user", "content": f"<agora>{texto}</agora>"})
+
+    def _dizer_no_lugar(self, texto: str) -> str:
+        """A pessoa ouve isto em vez do que a IA escreveu, e a IA fica sabendo no pedido seguinte."""
+        self.no_lugar = texto
+        return self._dizer(texto)
 
     def _dizer(self, texto: str) -> str:
         self.texto(texto)
@@ -325,12 +352,13 @@ class Agente:
             return "não executei: uma ação anterior deste lote falhou", True, ""
         self.passo(nome)
         saida, erro = self.ferramentas.usar(nome, dados)
-        imagem = "" if erro else self.ferramentas.imagem
+        imagem = self.ferramentas.imagem  # um clique recusado porque a tela mudou também traz a imagem nova
         self.imagens += bool(imagem)
-        return saida, erro, imagem
+        return compacto(json.loads(saida)), erro, imagem
 
     def _usar_ferramentas(self, mensagem) -> None:
         resultados, falhou = [], False
+        self.ferramentas.nova_volta()
         for bloco in mensagem.content:
             if bloco.type != "tool_use":
                 continue
@@ -340,7 +368,8 @@ class Agente:
             if imagem:
                 fonte = {"type": "base64", "media_type": "image/jpeg", "data": imagem}
                 conteudo.append({"type": "image", "source": fonte})
-            resultados.append({"type": "tool_result", "tool_use_id": bloco.id, "content": conteudo, "is_error": erro})
+            falha = erro and not imagem  # a API só aceita texto num resultado marcado como erro
+            resultados.append({"type": "tool_result", "tool_use_id": bloco.id, "content": conteudo, "is_error": falha})
         if recado := self._recados():
             resultados.append({"type": "text", "text": f"<agora>{recado}</agora>"})
         self.historico.append({"role": "user", "content": resultados})
@@ -348,12 +377,12 @@ class Agente:
 
 def _afirma(padrao: re.Pattern, texto: str) -> bool:
     limpo = normalizar(texto)
-    return any(not NEGA & set(limpo[: m.start()].split()[-4:]) for m in padrao.finditer(limpo))
+    return any(not NEGA & {*limpo[: m.start()].split()[-4:], *m[0].split()} for m in padrao.finditer(limpo))
 
 
 def pergunta(texto: str) -> bool:
     """Ele está esperando uma resposta? “Confirme a quantidade para eu salvar.” também é pergunta."""
-    fim = re.split(r"(?<=[.!?])\s+", texto.strip())[-2:]  # às vezes ele pergunta e ainda explica por quê
+    fim = FRASES.split(texto.strip())[-2:]  # às vezes ele pergunta e ainda explica por quê
     return any("?" in f or PEDE.search(normalizar(f)) and not SE_QUISER.search(normalizar(f)) for f in fim)
 
 

@@ -177,7 +177,7 @@ def test_conversa_com_outro_modelo_usa_as_mesmas_regras():
     }
     roteiro = [
         {"role": "assistant", "content": None, "tool_calls": [chamada]},
-        {"role": "assistant", "content": "<think>hum</think>Tudo bem, não salvei."},
+        {"role": "assistant", "content": "<think>hum</think>**Tudo bem**, não salvei."},
     ]
     recebidos = []
 
@@ -202,6 +202,46 @@ def test_conversa_com_outro_modelo_usa_as_mesmas_regras():
     assert "não autorizou" in recebidos[1]["messages"][-1]["content"]
     with pytest.raises(RuntimeError):
         AgenteCompativel("http://exemplo.com/v1", "", f, None, None, None, "m")
+
+
+def test_modelo_da_nvidia_responde_direto_e_nunca_recebe_imagem(monkeypatch):
+    from piko.assistente import compativel
+
+    mao, f, _ = preparar()
+    fotos, corpos = [], []
+    monkeypatch.setattr(f, "_fotografar", lambda janela: fotos.append(janela))
+
+    def ler_pagina(**_):
+        f.imagem = "abc"  # uma página digitalizada
+        return {"texto": ""}
+
+    monkeypatch.setattr(f, "_ler_arquivo", ler_pagina)
+
+    def chamar(nome, dados):
+        chamada = {"id": nome, "type": "function", "function": {"name": nome, "arguments": json.dumps(dados)}}
+        return {"role": "assistant", "content": None, "tool_calls": [chamada]}
+
+    roteiro = [
+        chamar("olhar", {"janela": "j1"}),
+        chamar("ler_arquivo", {"arquivo": "a1"}),
+        {"role": "assistant", "content": "Não consigo ler essa página."},
+    ]
+
+    def pedir(url, chave, corpo, prazo=0):
+        corpos.append(json.loads(json.dumps(corpo)))
+        assert prazo == 60
+        return {"choices": [{"message": roteiro[len(corpos) - 1]}]}
+
+    monkeypatch.setattr(compativel, "pedir", pedir)
+    nada = lambda *_: None  # noqa: E731
+    a = compativel.AgenteCompativel(compativel.NVIDIA[1], "k", f, nada, nada, nada, compativel.NVIDIA[0])
+    a.conversar("lê esse arquivo")
+    assert not fotos and "image_url" not in json.dumps(corpos)
+    assert corpos[0]["chat_template_kwargs"] == {"enable_thinking": False}
+    assert "não recebe imagem" in corpos[1]["messages"][-1]["content"]
+    assert "não recebe imagem" in json.dumps(corpos[2]["messages"][-1], ensure_ascii=False)
+    compativel.AgenteCompativel("http://localhost:11434/v1", "", f, nada, nada, nada, "outro")
+    assert f.enxerga
 
 
 def test_gemini_segue_sem_o_ajuste_que_o_modelo_recusar(monkeypatch):
@@ -370,6 +410,66 @@ def test_nao_salva_lancamento_com_quantidade_vazia():
     assert mao.cliques == ["Salvar"] and ("Em branco", "Quantidade") in pedidos[0][1]
 
 
+@pytest.mark.parametrize(
+    ("pedido", "produto", "disse"),
+    [
+        ("Lança 10 caixas de refrigerante pro Bar do Porto e salva", "Água 20L", False),  # aconteceu na medição
+        ("Lança 20 caixas de refrigerante pro Bar do Porto e salva", "Água 20L", False),
+        ("Lança 10 galões de água de vinte litros pro Bar do Porto e salva", "Água 20L", True),
+        ("Lança 10 galões de água de 20 litros pro Bar do Porto e salva", "Água 500ml", False),
+        ("Lança 10 de 500 ml pro Bar do Porto e salva", "Água 500ml", True),
+        ("Lança 10 refri pro Bar do Porto e salva", "Refrigerante 2L", True),
+        ("Lança 10 copos pro Bar do Porto e salva", "Copo descartável", True),
+        ("Lança 10 galões pro Bar do Porto e salva", "Galão Mineral", True),
+    ],
+)
+def test_produto_que_ninguem_disse_nao_passa_calado(pedido, produto, disse):
+    mao, f, cartoes = preparar(True)
+    mao.valores["Produto"] = ""
+    f.novo_pedido(pedido)
+    f.usar("ler_tela", {"janela": "j1"})
+    valores = {"c1": "Bar do Porto", "c2": "20" if "20 caixas" in pedido else "10", "c3": produto}
+    f.usar("preencher", {"janela": "j1", "campos": [{"campo": c, "valor": v} for c, v in valores.items()]})
+    saida, erro = f.usar("clicar", {"janela": "j1", "botao": "Salvar"})
+    if disse:
+        assert not erro and mao.cliques == ["Salvar"] and "Você não disse" not in dict(cartoes[0][1])
+        return
+    assert erro and f"a pessoa não disse Produto {produto}" in saida and not cartoes
+    assert (
+        f.falta_perguntar == f"Ainda não gravei. Em Produto, o mais parecido que achei foi “{produto}”. É esse mesmo?"
+    )
+    f.usar("clicar", {"janela": "j1", "botao": "Salvar"})  # a IA insistiu: a pessoa decide, avisada
+    assert dict(cartoes[0][1])["Você não disse"] == f"Produto {produto}" and not f.falta_perguntar
+
+
+def test_produto_lido_em_outro_lugar_nao_e_palpite():
+    """“Lança o pedido dessa conversa”: a pessoa não disse o produto, mas ele estava escrito."""
+    mao, f, cartoes = preparar(True)
+    mao.valores["Produto"] = ""
+    f.novo_pedido("Lança o pedido que está nessa conversa e salva")
+    f._ver_nomes({"textos": ["me manda 10 caixas de refri", "aqui é do Bar do Porto"]})
+    f.ouvir("10")
+    f.usar("ler_tela", {"janela": "j1"})
+    valores = {"c1": "Bar do Porto", "c2": "10", "c3": "Refrigerante"}
+    f.usar("preencher", {"janela": "j1", "campos": [{"campo": c, "valor": v} for c, v in valores.items()]})
+    assert not f.usar("clicar", {"janela": "j1", "botao": "Salvar"})[1] and "Você não disse" not in dict(cartoes[0][1])
+
+
+def test_so_as_opcoes_da_lista_nao_provam_de_onde_veio_o_nome():
+    _, f, _ = preparar(True)
+    f.novo_pedido("lança 10 caixas de refrigerante")
+    f.palavras_lidas.clear()
+    campos = [{"nome": "Produto", "valor": "", "opcoes": ["Água 20L"]}, {"nome": "Cliente", "valor": "Mercado Lima"}]
+    f._ver_nomes({"conteudo_da_tela": {"campos": campos, "textos": ["Promoção de copos"]}})
+    assert {"lima", "copos"} <= f.palavras_lidas and "agua" not in f.palavras_lidas
+    assert f._palpite("Produto", "Água 20L") and not f._palpite("Produto", "Copo 300ml")
+    assert f._palpite("Cliente", "Bar do Porto") and not f._palpite("Cliente", "Mercado Lima")
+    f.usar("ler_tela", {"janela": "j1"})
+    f.usar("preencher", {"janela": "j1", "campos": [{"campo": "c1", "valor": "Umbelina Modas"}]})
+    f.usar("ler_tela", {"janela": "j1"})  # agora está escrito na tela, mas foi a IA que escreveu
+    assert f._palpite("Cliente", "Umbelina Modas")
+
+
 def test_acha_o_botao_sem_a_ia_grande():
     from piko.assistente.rapido import alvo_na_tela
 
@@ -377,6 +477,8 @@ def test_acha_o_botao_sem_a_ia_grande():
     assert alvo_na_tela("Onde fica o botão de salvar?") == ("apontar", "salvar")
     assert alvo_na_tela("Clica em Faturar") == ("clicar", "faturar")
     assert alvo_na_tela("Clica no botão novo") == ("clicar", "novo")
+    assert alvo_na_tela("No Painel de Vendas, onde eu clico pra exportar?") == ("apontar", "exportar")
+    assert alvo_na_tela("Em Contas a Receber, aciona gerar remessa.") == ("clicar", "gerar remessa")
     for outro in (
         "Onde está o arquivo do contrato?",
         "Clica em salvar e depois fecha",
@@ -396,7 +498,8 @@ def test_acha_o_botao_sem_a_ia_grande():
     assert "Quantidade" in vistos[0] and "Salvar" in vistos[0]
     assert f.no_alvo("x", "apontar", "emitir a nota", decidir(("Faturar", 0.6))) == ""  # na dúvida, a IA lê a tela
     assert f.no_alvo("x", "apontar", "emitir a nota", None) == ""
-    assert f.no_alvo("x", "clicar", "novo", None).startswith(("Cliquei em Novo.", "Tudo bem"))
+    assert f.no_alvo("No Excel, clica em Novo", "clicar", "novo", None) == ""  # quem está na frente é outro programa
+    assert f.no_alvo("No Pedido, clica em Novo", "clicar", "novo", None).startswith(("Cliquei em Novo.", "Tudo bem"))
     mao.cliques.clear()
     assert f.no_alvo("x", "clicar", "salvar", None) == "Tudo bem, não cliquei."  # o cartão vale aqui também
     assert mao.cliques == [] and "Salvar" in pedidos[-1][0]
@@ -423,24 +526,25 @@ def test_gemini_escolhe_o_modelo_pela_tarefa(monkeypatch):
     monkeypatch.setattr(compativel, "pedir", pedir)
     a.conversar("Lança 50 galões")
     a.conversar("Compara as vendas dos dois meses")
-    assert usados == [("gemini-3.6-flash", "minimal"), ("gemini-3.8-flash", "low")]
-    assert len(a.historico) == 2  # trocou de modelo: conversa nova, sem as assinaturas do outro
+    assert usados == [("gemini-3.5-flash-lite", "low"), ("gemini-3.5-flash-lite", "medium")]
+    assert len(a.historico) == 4  # o modelo é o mesmo: a conversa e a cópia guardada continuam valendo
     usados.clear()
-    erros["gemini-3.6-flash"] = Recusado("não achei", 404)
+    erros["gemini-3.5-flash-lite"] = Recusado("não achei", 404)
     assert a.conversar("Abre o cadastro") == "Pronto."
+    assert len(a.historico) == 2  # trocou de modelo: conversa nova, sem as assinaturas do outro
     a.conversar("Abre o cadastro")
-    assert [m for m, _ in usados] == ["gemini-3.6-flash", "gemini-3.8-flash", "gemini-3.8-flash"]
+    assert [m for m, _ in usados] == ["gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-3.6-flash"]
     usados.clear()
-    erros["gemini-3.8-flash"] = Ocupado("cheio", 30)
-    assert a.conversar("Abre o cadastro") == "Pronto." and usados[-1][0] == "gemini-helium"
+    erros["gemini-3.6-flash"] = Ocupado("cheio", 30)
+    assert a.conversar("Abre o cadastro") == "Pronto." and usados[-1][0] == "gemini-3.8-flash"
     usados.clear()
     prazos.clear()
     erros.clear()
     a.sem_acesso.clear()
-    erros["gemini-3.6-flash"] = compativel.Demorou("demorou")  # aconteceu com o Gemini de verdade: 3 minutos parado
-    assert a.conversar("Abre o cadastro") == "Pronto." and usados[-1][0] == "gemini-3.8-flash"
+    erros["gemini-3.5-flash-lite"] = compativel.Demorou("demorou")  # aconteceu com o Gemini: 3 minutos parado
+    assert a.conversar("Abre o cadastro") == "Pronto." and usados[-1][0] == "gemini-3.6-flash"
     assert prazos == [9, 9] and a.sem_acesso == set()
-    erros["gemini-3.6-flash"] = RuntimeError("acabou o crédito dessa chave")
+    erros["gemini-3.5-flash-lite"] = RuntimeError("acabou o crédito dessa chave")
     usados.clear()
     with pytest.raises(RuntimeError, match="crédito"):
         a.conversar("Abre o cadastro")

@@ -1,6 +1,9 @@
 """O tour: uma pergunta por vez, dá para pular, e o que a pessoa contou chega à IA."""
 
-from piko.assistente.tour import MAX_TAREFAS, Rotina, Tour
+import pytest
+
+from piko.assistente.tour import MAX_TAREFAS, VOLTA, Rotina, Tour
+from piko.texto import normalizar
 
 
 def conversar(*respostas, rotina=None):
@@ -58,3 +61,48 @@ def test_arquivo_mexido_a_mao():
         {"funcao": None, "programas": ["ERP", " "], "tarefas": ["x", {"onde": "y"}, {"nome": "z"}], "outra": 1}
     )
     assert r == Rotina("", ["ERP"], [{"nome": "z", "onde": ""}], [])
+
+
+@pytest.mark.parametrize(
+    "fala",
+    [
+        "Enquanto só essas que eu me lembro agora, mas depois eu vou atualizando você",  # dito num teste de verdade
+        "Por enquanto é só isso.",
+        "Só isso mesmo",
+        "Depois eu atualizo",
+        "não lembro de mais nenhuma",
+    ],
+)
+def test_encerrar_com_as_proprias_palavras_nao_vira_tarefa(fala):
+    t = conversar("Vendas", "ERP", "lançar pedido", "ERP, todo dia", fala)
+    assert t.etapa == "regra" and [x["nome"] for x in t.rotina.tarefas] == ["lançar pedido"]
+    t.responder(fala)
+    assert t.acabou and not t.rotina.regras
+
+
+@pytest.mark.parametrize(
+    ("fala", "tarefa"),
+    [
+        ("Conferir o estoque, e por enquanto é só isso", "Conferir o estoque"),
+        ("lançar só essas notas de entrada", "lançar só essas notas de entrada"),
+        ("conferir o que falta para depois eu passar pro gerente",) * 2,
+    ],
+)
+def test_tarefa_dita_junto_do_fim_continua_valendo(fala, tarefa):
+    assert conversar("x", "y", fala).rotina.tarefas == [{"nome": tarefa, "onde": ""}]
+
+
+def test_volta_apaga_a_ultima_resposta():
+    t = conversar("Vendas", "ERP", "lançar pedido", "ERP, todo dia", "ligar pro gerente")
+    assert t.voltar() and t.etapa == "outra" and [x["nome"] for x in t.rotina.tarefas] == ["lançar pedido"]
+    assert t.voltar() and t.etapa == "onde" and t.rotina.tarefas[0]["onde"] == ""
+    assert all(t.voltar() for _ in range(3)) and not t.voltar() and t.rotina == Rotina()
+    for fala, vale in (("Volta!", True), ("apaga a última", True), ("voltar mercadoria pro estoque", False)):
+        assert bool(VOLTA.fullmatch(normalizar(fala))) == vale
+
+
+def test_apagar_o_que_foi_contado():
+    r = Rotina("Vendas", ["ERP", "Excel"], [{"nome": "a", "onde": "ERP"}, {"nome": "b", "onde": ""}], ["à vista"])
+    assert r.linhas()[2:4] == ["Tarefa que repete: a (ERP)", "Tarefa que repete: b"]
+    resto = r.sem(["Tarefa que repete: b", "Usa todo dia: ERP, Excel", "Regra: à vista"])
+    assert resto == Rotina("Vendas", [], [{"nome": "a", "onde": "ERP"}], []) and r.sem([]) == r

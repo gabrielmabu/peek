@@ -144,6 +144,26 @@ def _ia() -> str:
     return f"anthropic {anthropic.__version__}"
 
 
+def _celular() -> str:
+    from http.client import HTTPConnection
+
+    import segno
+
+    from .assistente.celular import Celular, enderecos, nova_chave
+
+    c = Celular(nova_chave(), print, porta=0, onde="127.0.0.1")  # só aqui dentro: não pede licença para usar a rede
+    c.ligar()
+    try:
+        conexao = HTTPConnection("127.0.0.1", c.porta, timeout=5)
+        conexao.request("GET", "/")
+        if b"<title>Piko</title>" not in conexao.getresponse().read():
+            raise OSError("a página não abriu")
+    finally:
+        c.desligar()
+    segno.make(c.link("127.0.0.1"))
+    return f"página do celular, {len(enderecos())} endereço(s) na rede"
+
+
 PARTES = {
     "Cofre de chaves": _cofre,
     "Voz": _voz,
@@ -152,6 +172,7 @@ PARTES = {
     "PDF": _documentos,
     "Claude": _ia,
     "Letras": letras.conferir,
+    "Celular": _celular,
 }
 
 

@@ -122,9 +122,9 @@ def test_instrucoes_guardadas_nao_vao_de_novo():
     a.conversar("oi de novo")
     conversas = [corpo for _, caminho, corpo in recebidos if caminho.endswith("/chat/completions")]
     (guardou,) = [corpo for _, caminho, corpo in recebidos if caminho.endswith("/cachedContents")]
-    assert "tools" in conversas[0] and conversas[0]["messages"][0]["role"] == "system"
-    assert "tools" not in conversas[1] and conversas[1]["messages"][0]["role"] == "user"
-    assert conversas[1]["extra_body"]["google"]["cached_content"] == "cachedContents/abc"
+    for corpo in conversas:  # até a primeira: ela espera a cópia ficar pronta, porque sem ela custa dez vezes mais
+        assert "tools" not in corpo and corpo["messages"][0]["role"] == "user"
+        assert corpo["extra_body"]["google"]["cached_content"] == "cachedContents/abc"
     assert guardou["systemInstruction"]["parts"][0]["text"] == agente.INSTRUCAO
     assert len(guardou["tools"][0]["functionDeclarations"]) == len(a.funcoes)
     assert {"entrada": 6000 + 2000} in gastos  # escrever a cópia, mais meia hora guardada
@@ -134,6 +134,53 @@ def test_instrucoes_guardadas_nao_vao_de_novo():
     esperar_a_copia(a)
     assert [(m, c) for m, c, _ in recebidos if m == "PATCH"] == [("PATCH", "/v1beta/cachedContents/abc")]
     assert a.guardado.copias["m"][1] > time.monotonic() + 1700
+
+
+def tela(janela, textos, campos=(), **resto):
+    conteudo = {"titulo": "Pedido", "campos": [{"id": "c1", "nome": n, "valor": v} for n, v in campos]}
+    return {"janela": janela, "conteudo_da_tela": {**conteudo, "botoes": ["Salvar", "Sair"], "textos": textos}, **resto}
+
+
+def resultado(**dados):
+    return {"role": "tool", "tool_call_id": "1", "name": "x", "content": json.dumps(dados, ensure_ascii=False)}
+
+
+def test_tela_antiga_nao_vai_de_novo_em_cada_volta():
+    menu = [f"Item {i} do menu" for i in range(40)]
+    historico = [
+        {"role": "user", "content": "lança o pedido"},
+        resultado(**tela("j1", menu, [("Cliente", "")])),
+        resultado(**tela("j2", ["Mensagem do cliente: 50 galões"])),  # outra janela: fica
+        resultado(feito=True, janelas_novas=[], tela=tela("j1", menu, [("Cliente", "Ana")])),
+        resultado(feito=True, conteudo_da_tela={"textos_novos": ["Salvo"], "campos_alterados": []}),
+        resultado(**tela("j1", [*menu, "Salvo"], [("Cliente", "Ana")])),
+    ]
+    antes = json.dumps(historico)
+    enxuto = compativel.enxugar(historico)
+    assert json.dumps(historico) == antes  # a conversa guardada não muda
+    primeira, whats, clique, novos, ultima = (json.loads(m["content"]) for m in enxuto[1:])
+    for velha in (primeira, clique["tela"]):
+        assert velha["leitura_antiga"] and not {"textos", "botoes", "campos"} & set(velha["conteudo_da_tela"])
+    assert clique["feito"] is True and enxuto[1]["tool_call_id"] == "1"
+    assert (whats, novos, ultima) == tuple(json.loads(historico[i]["content"]) for i in (2, 4, 5))
+    assert len(json.dumps(enxuto)) < len(antes) * 0.6
+
+
+def test_pagina_rolada_e_arquivo_lido_ficam_inteiros():
+    """Ela leu a primeira parte da conversa, rolou e leu a segunda. As duas fazem falta."""
+    historico = [
+        resultado(**tela("j1", [f"Pedido {i}" for i in range(30)])),
+        resultado(**tela("j1", [f"Pedido {i}" for i in range(30, 60)])),
+        resultado(arquivo="nota.pdf", texto="conteudo_da_tela não é daqui"),
+        {"role": "tool", "content": "conteudo_da_tela que não é JSON"},
+        {"role": "user", "content": [{"type": "text", "text": "Imagem pedida em olhar."}]},
+    ]
+    enxuto = compativel.enxugar(historico)
+    lido = (
+        json.loads(enxuto[0]["content"])["conteudo_da_tela"]["textos"]
+        + json.loads(enxuto[1]["content"])["conteudo_da_tela"]["textos"]
+    )
+    assert lido == [f"Pedido {i}" for i in range(60)] and enxuto[1:] == historico[1:]
 
 
 def test_copia_recusada_nao_atrapalha():
@@ -206,6 +253,54 @@ def test_nao_diz_que_fez_o_que_nao_fez():
     assert ditas == [agente.NADA_FEITO] and mao.cliques == ["Salvar"]
     assert a.conversar("obrigado") == "O pedido 1001 foi salvo com sucesso."  # falou do que já passou
     assert a.conversar("salva então").startswith("Não salvei") and len(recebidos) == 7
+
+
+def test_quando_falta_um_dado_e_a_ia_nao_pergunta_quem_pergunta_e_o_codigo():
+    """Aconteceu com um modelo de verdade: o clique foi recusado, e ele disse “Tudo certo… Salvo agora.”"""
+    mao, f, cartoes = preparar(resposta_da_pessoa=True)
+    campos = [{"campo": "c1", "valor": "Bar do Porto"}, {"campo": "c2", "valor": "1"}]
+    preencher = ("1", "preencher", {"janela": "j1", "campos": campos})
+    clicar = ("2", "clicar", {"janela": "j1", "botao": "Salvar"})
+    mentira = "Tudo certo, vou lançar 1 unidade para o Bar do Porto. Salvo agora."
+    url, recebidos = servir_compativel(
+        [
+            mensagem(None, ("0", "ler_tela", {"janela": "j1"})),
+            mensagem(None, preencher, clicar),
+            mensagem(mentira),
+            mensagem(None, ("3", "preencher", {"janela": "j1", "campos": [{"campo": "c2", "valor": "5"}]}), clicar),
+            mensagem("Salvei 5 para o Bar do Porto."),
+        ]
+    )
+    ditas = []
+    a = AgenteCompativel(url, "k", f, ditas.append, nada, nada, "x")
+    dito = a.conversar("Lança água pro Bar do Porto e salva")
+    assert dito == "Ainda não gravei. Qual é o valor de Quantidade?" and ditas == [dito]
+    assert not mao.cliques and not cartoes and len(recebidos) == 3
+    assert a.conversar("cinco") == "Salvei 5 para o Bar do Porto." and mao.cliques == ["Salvar"]
+    pedido = recebidos[3]["messages"][-1]["content"]  # a IA fica sabendo o que foi perguntado no lugar dela
+    assert "cinco" in pedido and "A pessoa ouviu isto: “Ainda não gravei." in pedido
+    assert "não foi dita" not in json.dumps(recebidos[4]["messages"][-1], ensure_ascii=False)
+
+
+@pytest.mark.parametrize(
+    ("dito", "inventou"),
+    [
+        ("Pronto, o pedido de 1 água de 20 litros para o Bar do Porto está salvo.", True),
+        ("Tudo certo, vou lançar 1 unidade. Salvo agora.", True),
+        ("Título 9981 baixado.", True),
+        ("Os pedidos foram gravados. Quer mais alguma coisa?", True),
+        ("O pedido não foi salvo, porque falta a quantidade.", False),
+        ("O pedido ainda não está salvo.", False),
+        ("Quer que eu deixe o pedido salvo?", False),
+        ("Falta a quantidade para o pedido ficar completo.", False),
+    ],
+)
+def test_reconhece_quem_diz_que_gravou(dito, inventou):
+    _, f, _ = preparar()
+    a = AgenteCompativel("http://localhost:1", "k", f, nada, nada, nada, "x")
+    f.novo_pedido("lança o pedido e salva")
+    f.agiu = {"preencher"}
+    assert a._inventou(dito) is inventou
 
 
 def test_deixar_pronto_nao_e_enviar():
@@ -290,3 +385,77 @@ def test_conversa_que_recomeca_sabe_o_que_foi_dito(monkeypatch):
     a.ultima -= agente.ESQUECER_DEPOIS + 1
     a.conversar("oi")
     assert "relatório" not in json.dumps(pedidos[3]["messages"], ensure_ascii=False)
+
+
+def test_clique_recusado_leva_a_imagem_nova_nos_dois_caminhos():
+    """A tela mudou antes do clique: a IA recebe a imagem de agora, e não gasta outra volta pedindo para olhar."""
+    import anthropic
+
+    clique = {"janela": "j1", "x": 1, "y": 1, "descricao": "x", "tipo": "simples"}
+
+    def ferramentas():
+        _, f, _ = preparar()
+        voltas = []
+        f.nova_volta = lambda: voltas.append(1)
+
+        def usar(nome, dados):
+            f.imagem = "aW1hZ2Vt"
+            return json.dumps({"erro": "não cliquei: a tela mudou"}), True
+
+        f.usar = usar
+        return f, voltas
+
+    f, voltas = ferramentas()
+    url, recebidos = servir_compativel([mensagem(None, ("a", "clicar_em", clique)), mensagem("A tela mudou.")])
+    AgenteCompativel(url, "", f, nada, nada, nada, "m").conversar("oi")
+    assert "aW1hZ2Vt" in json.dumps(recebidos[1]["messages"][-1]) and voltas == [1]
+
+    f, voltas = ferramentas()
+    respostas = [
+        [{"type": "tool_use", "id": "a", "name": "clicar_em", "input": clique}],
+        [{"type": "text", "text": "A tela mudou."}],
+    ]
+    url, pedidos = servir(lambda n, corpo: respostas[n - 1])
+    cliente = anthropic.Anthropic(api_key="teste", base_url=url, max_retries=0)
+    Agente(cliente, f, nada, nada, nada, "claude-sonnet-5-6").conversar("oi")
+    (resultado,) = pedidos[1]["messages"][-1]["content"]
+    # A API do Claude recusa imagem num resultado marcado como erro. O texto já conta que não clicou.
+    assert [c["type"] for c in resultado["content"]] == ["text", "image"] and not resultado["is_error"]
+    assert voltas == [1]
+
+
+def test_limite_de_gasto_vale_antes_de_cada_resposta_da_ia():
+    """Num pedido comprido, o limite pode chegar no meio."""
+    ler = mensagem(None, ("x1", "ler_tela", {"janela": "j1", "procurar": ""}))
+    url, recebidos = servir_compativel([ler, mensagem("oi")])
+    _, f, _ = preparar()
+    pode = [True, False, False]
+    a = AgenteCompativel(url, "", f, nada, nada, nada, "m", pode_gastar=lambda: pode.pop(0))
+    assert a.conversar("abre o Excel") == agente.NO_LIMITE and len(recebidos) == 1
+    assert a.conversar("abre o Excel") == agente.NO_LIMITE and len(recebidos) == 1
+
+
+def test_gemini_mais_capaz_comeca_pelos_outros(monkeypatch):
+    _, f, _ = preparar()
+    a = AgenteCompativel(GEMINI, "k", f, nada, nada, nada, compativel.CAPAZ)
+    assert a.automatico and a.modelo == "gemini-3.6-flash"
+    a._escolher("compara as vendas dos dois meses")
+    assert a.modelo == "gemini-3.8-flash" and a.fila[-1][0] == "gemini-3.5-flash-lite"
+
+
+def test_resposta_a_uma_pergunta_continua_a_conversa():
+    """“Quantos galões?” “Cinquenta.”: recomeçar perderia o que ele já tinha lido para poder perguntar."""
+    grande = (
+        200,
+        {"choices": [{"message": {"role": "assistant", "content": None}}], "usage": {"total_tokens": 30_000}},
+    )
+    perguntou, pronto = json.loads(json.dumps(grande)), json.loads(json.dumps(grande))
+    perguntou[1]["choices"][0]["message"]["content"] = "Quantos galões?"
+    pronto[1]["choices"][0]["message"]["content"] = "Pronto."
+    url, recebidos = servir_compativel([perguntou, pronto, pronto])
+    _, f, _ = preparar()
+    a = AgenteCompativel(url, "", f, nada, nada, nada, "m")
+    a.max_contexto = compativel.MAX_CONTEXTO
+    for pedido in ("manda água pro Bar do Porto", "cinquenta", "e que dia é hoje"):
+        a.conversar(pedido)
+    assert [len(r["messages"]) for r in recebidos] == [2, 4, 2]

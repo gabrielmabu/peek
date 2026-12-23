@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Piko</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#17132b">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="icon" href="/icone.png">
+<link rel="apple-touch-icon" href="/icone.png">
+<style>
+  :root {
+    color-scheme: dark;
+    --fundo: #17132b;
+    --caixa: #2e2750;
+    --borda: #6a5fa8;
+    --limao: #c9f24d;
+    --roxo: #6a4dff;
+    --aviso: #ff8a65;
+    --fraco: #c6c0e3;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; }
+  body {
+    display: flex; flex-direction: column; height: 100dvh; background: var(--fundo); color: #fff;
+    font: 17px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow-wrap: anywhere;
+  }
+  header {
+    display: flex; align-items: center; gap: 12px; padding: 12px 16px;
+    padding-top: max(12px, env(safe-area-inset-top));
+  }
+  header img { width: 44px; height: 44px; }
+  header h1 { font-size: 20px; line-height: 1.2; }
+  #ligacao { font-size: 14px; color: var(--fraco); }
+  #ligacao::before {
+    content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%;
+    background: var(--aviso);
+  }
+  #ligacao.sim::before { background: var(--limao); }
+  #ligacao.meio::before { background: var(--fraco); }
+  main { flex: 1; overflow-y: auto; padding: 8px 16px 16px; display: flex; flex-direction: column; gap: 10px; }
+  main > :first-child { margin-top: auto; }
+  .voce, .piko { max-width: 86%; padding: 10px 14px; border-radius: 18px; white-space: pre-wrap; }
+  .voce { align-self: flex-end; background: var(--roxo); border-bottom-right-radius: 4px; }
+  .piko { align-self: flex-start; background: var(--caixa); border-bottom-left-radius: 4px; }
+  .passa { color: var(--fraco); }
+  .comeco { color: var(--fraco); text-wrap: balance; }
+  section { background: var(--caixa); border-radius: 18px; padding: 16px; }
+  section h2 { font-size: 18px; line-height: 1.3; }
+  section p { color: var(--fraco); font-size: 15px; }
+  ol + p { margin-top: 10px; }
+  dl { margin-top: 10px; display: grid; gap: 8px; }
+  dt { color: var(--fraco); font-size: 14px; }
+  ol { list-style: none; padding: 0; margin-top: 12px; display: grid; gap: 8px; counter-reset: passo; }
+  li { counter-increment: passo; display: flex; gap: 10px; }
+  li::before {
+    content: counter(passo); flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--fundo);
+    color: var(--fraco); font: 600 13px/24px system-ui, sans-serif; text-align: center;
+  }
+  li.agora::before { background: var(--roxo); color: #fff; }
+  li.pronto::before { background: var(--limao); color: var(--fundo); }
+  li.parou::before { background: var(--aviso); color: var(--fundo); }
+  button {
+    font: inherit; font-weight: 600; min-height: 50px; padding: 0 20px; border: 0; border-radius: 25px;
+    background: #40366e; color: #fff; touch-action: manipulation;
+  }
+  button.sim { background: var(--limao); color: var(--fundo); }
+  button.sempre { background: none; border: 1px solid var(--borda); }
+  button:active { opacity: .75; }
+  button:focus-visible, textarea:focus-visible { outline: 3px solid var(--limao); outline-offset: 2px; }
+  .botoes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
+  .botoes .sempre { grid-column: 1 / -1; }
+  footer { padding: 10px 12px; padding-bottom: max(10px, env(safe-area-inset-bottom)); background: #1f1a38; }
+  #recado { color: var(--aviso); font-size: 15px; padding: 0 6px 8px; }
+  #recado:empty { display: none; }
+  #parar { display: block; width: 100%; margin-bottom: 10px; }
+  form { display: flex; align-items: flex-end; gap: 8px; }
+  textarea {
+    flex: 1; min-width: 0; min-height: 50px; max-height: 38dvh; resize: none; padding: 12px 16px; border: 0;
+    border-radius: 25px; background: var(--caixa); color: #fff; font: inherit;
+  }
+  textarea::placeholder { color: var(--fraco); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <img src="/icone.png" alt="" onerror="this.remove()">
+  <div><h1>Piko</h1><div id="ligacao" class="meio" role="status">Procurando o computador…</div></div>
+</header>
+<main id="conversa" aria-live="polite"></main>
+<footer>
+  <div id="recado" role="alert"></div>
+  <button type="button" id="parar" hidden>Parar</button>
+  <form id="falar">
+    <textarea id="campo" rows="1" placeholder="Fale ou escreva" aria-label="O seu pedido"
+      enterkeyhint="send" autocomplete="off" autocapitalize="sentences"></textarea>
+    <button class="sim" id="enviar">Enviar</button>
+  </form>
+</footer>
+<script>
+"use strict";
+// --- a cifra: a mesma do computador. O navegador só tem a dele em https, e esta página vem da rede local. ---
+const K = new Uint32Array([
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2]);
+const gira = (x, n) => (x >>> n) | (x << (32 - n));
+
+function sha256(dados) {
+  const h = new Uint32Array([0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]);
+  const n = dados.length, tudo = new Uint8Array((((n + 8) >> 6) + 1) << 6), v = new DataView(tudo.buffer);
+  tudo.set(dados);
+  tudo[n] = 128;
+  v.setUint32(tudo.length - 8, Math.floor(n / 536870912));
+  v.setUint32(tudo.length - 4, n << 3);
+  const w = new Uint32Array(64);
+  for (let o = 0; o < tudo.length; o += 64) {
+    for (let i = 0; i < 16; i++) w[i] = v.getUint32(o + 4 * i);
+    for (let i = 16; i < 64; i++) {
+      const a = w[i - 15], b = w[i - 2];
+      w[i] = w[i - 16] + (gira(a, 7) ^ gira(a, 18) ^ (a >>> 3)) + w[i - 7] + (gira(b, 17) ^ gira(b, 19) ^ (b >>> 10));
+    }
+    let [a, b, c, d, e, f, g, q] = h;
+    for (let i = 0; i < 64; i++) {
+      const x = (q + (gira(e, 6) ^ gira(e, 11) ^ gira(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + w[i]) | 0;
+      const y = ((gira(a, 2) ^ gira(a, 13) ^ gira(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+      q = g; g = f; f = e; e = (d + x) | 0; d = c; c = b; b = a; a = (x + y) | 0;
+    }
+    [a, b, c, d, e, f, g, q].forEach((x, i) => { h[i] += x; });
+  }
+  const saida = new Uint8Array(32), s = new DataView(saida.buffer);
+  h.forEach((x, i) => s.setUint32(4 * i, x));
+  return saida;
+}
+
+const juntar = (...partes) => {
+  const tudo = new Uint8Array(partes.reduce((n, p) => n + p.length, 0));
+  let o = 0;
+  for (const p of partes) { tudo.set(p, o); o += p.length; }
+  return tudo;
+};
+const emBytes = (texto) => new TextEncoder().encode(texto);
+
+function hmac(chave, ...partes) {
+  const dentro = new Uint8Array(64).fill(0x36), fora = new Uint8Array(64).fill(0x5c);
+  chave.forEach((b, i) => { dentro[i] ^= b; fora[i] ^= b; });
+  return sha256(juntar(fora, sha256(juntar(dentro, ...partes))));
+}
+
+function cifrar(chave, sal, dados) {
+  const saida = new Uint8Array(dados.length), conta = new Uint8Array(4), v = new DataView(conta.buffer);
+  for (let o = 0, n = 0; o < dados.length; o += 32, n++) {
+    v.setUint32(0, n);
+    const bloco = hmac(chave, sal, conta);
+    for (let i = 0; i < 32 && o + i < dados.length; i++) saida[o + i] = dados[o + i] ^ bloco[i];
+  }
+  return saida;
+}
+
+let chaves = null;
+function usarChave(chave) {
+  const raiz = sha256(emBytes("piko:" + chave));
+  chaves = Object.fromEntries(["ida:cifra", "ida:selo", "volta:cifra", "volta:selo"].map((n) => [n, hmac(raiz, emBytes(n))]));
+}
+
+function fechar(dados) {
+  const sal = crypto.getRandomValues(new Uint8Array(16));
+  const fechado = cifrar(chaves["ida:cifra"], sal, emBytes(JSON.stringify(dados)));
+  return { sal, pacote: juntar(sal, fechado, hmac(chaves["ida:selo"], sal, fechado)) };
+}
+
+function abrir(pacote, salDoPedido) {
+  const sal = pacote.slice(0, 16), fechado = pacote.slice(16, -32), selo = pacote.slice(-32);
+  const certo = hmac(chaves["volta:selo"], sal, salDoPedido, fechado);
+  if (selo.length !== 32 || certo.some((b, i) => b !== selo[i])) throw new Error("resposta de outro computador");
+  return JSON.parse(new TextDecoder().decode(cifrar(chaves["volta:cifra"], sal, fechado)));
+}
+
+// --- a conversa com o computador ---
+const $ = (id) => document.getElementById(id);
+const conversa = $("conversa"), campo = $("campo"), recado = $("recado");
+const VELHO = "Este endereço não vale mais. No computador, clique com o botão direito no Piko, escolha Falar pelo celular e leia o desenho de novo.";
+const LONGE = "Sem ligação com o computador. Veja se os dois estão no mesmo Wi-Fi e se o Piko está aberto.";
+let vida = "", n = -1, espera = null, mandando = false, aviso = 0, acordar = () => {};
+
+async function chamar(dados, segundos, corte = new AbortController()) {
+  const { sal, pacote } = fechar(dados);
+  const prazo = setTimeout(() => corte.abort(), segundos * 1000);
+  try {
+    const r = await fetch("/", { method: "POST", body: pacote, signal: corte.signal, cache: "no-store" });
+    if (r.status === 403) throw Object.assign(new Error(VELHO), { velho: true });
+    if (!r.ok) throw new Error("o computador está ocupado");
+    return abrir(new Uint8Array(await r.arrayBuffer()), sal);
+  } finally {
+    clearTimeout(prazo);
+  }
+}
+
+/** Manda uma ordem. Se o Piko reabriu desde a última notícia, tenta de novo com o número novo. */
+async function mandar(dados) {
+  for (let vez = 0; vez < 2; vez++) {
+    const r = await chamar({ ...dados, vida }, 10);
+    vida = r.vida;
+    if (r.certo) return true;
+  }
+  return false;
+}
+
+async function acompanhar() {
+  let caiu = false;
+  for (;;) {
+    try {
+      espera = new AbortController();
+      // Depois de uma queda, pede a situação de agora, que vem na hora. Só depois volta a esperar por novidade.
+      const e = await chamar({ o: "ver", vida, n: caiu ? -1 : n }, caiu ? 10 : 35, espera);
+      caiu = false;
+      ligado(true);
+      if (e.vida !== vida || e.n !== n) mostrar(e);
+      vida = e.vida;
+      n = e.n;
+    } catch (erro) {
+      if (erro.velho) { ligado(false, erro.message); return; }
+      religando();
+      const pausa = caiu ? 1500 : 100;
+      caiu = true;
+      await new Promise((r) => { acordar = r; setTimeout(r, pausa); });
+    }
+  }
+}
+
+/** Sair da página e voltar também derruba a espera: só diz que caiu se não voltar em alguns segundos. */
+function religando(deNovo = false) {
+  const estado = $("ligacao");
+  if (aviso || (!deNovo && !estado.className)) return;
+  if (estado.className !== "meio") estado.textContent = "Ligando de novo…";
+  estado.className = "meio";
+  aviso = setTimeout(() => ligado(false, LONGE), 4000);
+}
+
+function ligado(sim, porque = "") {
+  clearTimeout(aviso);
+  aviso = 0;
+  $("ligacao").textContent = sim ? "Ligado ao seu computador" : "Sem ligação";
+  $("ligacao").className = sim ? "sim" : "";
+  if (!sim || recado.dataset.de === "ligacao") avisar(porque, "ligacao");
+}
+
+function avisar(texto, de = "") {
+  recado.textContent = texto;
+  recado.dataset.de = de;
+}
+
+// --- a tela ---
+function criar(tipo, texto = "", classe = "") {
+  const e = document.createElement(tipo);
+  e.textContent = texto;
+  e.className = classe;
+  return e;
+}
+
+function botoes(lista, qual) {
+  const caixa = criar("div", "", "botoes");
+  for (const [valor, texto] of lista) {
+    const b = criar("button", texto, valor);
+    b.type = "button";
+    b.onclick = async () => {
+      caixa.querySelectorAll("button").forEach((x) => { x.disabled = true; });
+      try {
+        await mandar({ o: "responder", texto: valor, qual });
+        avisar("");
+      } catch (erro) {
+        avisar("Não chegou ao computador. Tente de novo.");
+        caixa.querySelectorAll("button").forEach((x) => { x.disabled = false; });
+      }
+    };
+    caixa.append(b);
+  }
+  return caixa;
+}
+
+function listaDePassos(l) {
+  const s = criar("section");
+  s.append(criar("p", l.titulo), criar("h2", l.nome));
+  const ol = criar("ol");
+  for (const [nome, estado] of l.passos) {
+    const li = criar("li", "", estado);
+    li.append(criar("span", nome));
+    ol.append(li);
+  }
+  if (l.passos.length) s.append(ol);
+  if (l.recado) s.append(criar("p", l.recado));
+  if (l.botoes.length) s.append(botoes(l.botoes, l.qual));
+  return s;
+}
+
+function cartao(c) {
+  const s = criar("section");
+  s.append(criar("h2", c.titulo));
+  if (c.detalhes.length) {
+    const dl = criar("dl");
+    for (const [nome, valor] of c.detalhes) {
+      const linha = criar("div");
+      linha.append(criar("dt", nome), criar("dd", valor));
+      dl.append(linha);
+    }
+    s.append(dl);
+  }
+  s.append(botoes(c.botoes, c.qual));
+  return s;
+}
+
+/** Troca só o que mudou. Refazer tudo tiraria o botão de baixo do dedo no meio do toque. */
+function arrumar(itens) {
+  itens.forEach(([fazer, dado], i) => {
+    const chave = fazer.name + JSON.stringify(dado), velho = conversa.children[i];
+    if (velho && velho.dataset.chave === chave) return;
+    const novo = fazer(dado);
+    novo.dataset.chave = chave;
+    if (velho) velho.replaceWith(novo); else conversa.append(novo);
+  });
+  while (conversa.children.length > itens.length) conversa.lastChild.remove();
+}
+
+const fala = ([quem, texto]) => criar("div", texto, quem);
+const comeco = (texto) => criar("p", texto, "comeco");
+const COMECO = "Toque no campo aqui embaixo, depois no microfone do teclado, e diga o que você quer fazer no computador. Por exemplo: abre o Excel.";
+
+let cartaoDeAntes = null;
+function mostrar(e) {
+  const noFim = conversa.scrollHeight - conversa.scrollTop - conversa.clientHeight < 80;
+  const itens = (e.fio || []).map((f) => [fala, f]);
+  if (e.lista) itens.push([listaDePassos, e.lista]);
+  if (e.agora) itens.push([fala, ["piko passa", e.agora]]);
+  if (e.cartao) itens.push([cartao, e.cartao]);
+  arrumar(itens.length ? itens : [[comeco, COMECO]]);
+  $("parar").hidden = !e.ocupado;
+  const novo = e.cartao && e.cartao.qual !== cartaoDeAntes;
+  cartaoDeAntes = e.cartao ? e.cartao.qual : null;
+  if (novo && navigator.vibrate) navigator.vibrate(80);
+  if (noFim || novo) conversa.scrollTop = conversa.scrollHeight;
+}
+
+function ajustar() {
+  campo.style.height = "auto";
+  campo.style.height = `${campo.scrollHeight}px`;
+}
+
+async function enviar() {
+  const texto = campo.value.trim();
+  if (!texto || mandando || !chaves) return;
+  mandando = true;
+  $("enviar").disabled = true;
+  campo.blur(); // o teclado entrega o que ainda estava ditando, e sai da frente da resposta
+  try {
+    if (!(await mandar({ o: "pedir", texto }))) throw new Error("recusado");
+    campo.value = "";
+    ajustar();
+    avisar("");
+    conversa.scrollTop = conversa.scrollHeight;
+  } catch (erro) {
+    avisar(erro.velho ? erro.message : "Não sei se chegou ao computador. O texto continua aqui: confira e envie de novo.");
+  } finally {
+    mandando = false;
+    $("enviar").disabled = false;
+  }
+}
+
+$("falar").onsubmit = (e) => { e.preventDefault(); enviar(); };
+$("parar").onclick = () => mandar({ o: "parar" }).catch(() => avisar("Não chegou ao computador. Tente de novo."));
+campo.oninput = ajustar;
+campo.onkeydown = (e) => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); enviar(); }
+};
+// No iPhone, o teclado cobre a página em vez de encolhê-la: a altura passa a ser a do que se vê.
+if (window.visualViewport) {
+  visualViewport.addEventListener("resize", () => {
+    document.body.style.height = `${visualViewport.height}px`;
+    window.scrollTo(0, 0);
+    conversa.scrollTop = conversa.scrollHeight;
+  });
+}
+// O celular congela a página no bolso. Na volta, pergunta de novo em vez de esperar a resposta velha.
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden || !espera) return;
+  clearTimeout(aviso);
+  aviso = 0;
+  religando(true);
+  if (recado.dataset.de === "ligacao") avisar("");
+  espera.abort();
+  acordar();
+});
+window.addEventListener("hashchange", () => location.reload());
+
+let chave = location.hash.slice(1);
+try {
+  chave = chave || localStorage.getItem("piko") || "";
+  if (chave) localStorage.setItem("piko", chave);
+} catch { /* navegação anônima: vale o endereço */ }
+if (chave) {
+  usarChave(chave);
+  mostrar({});
+  acompanhar();
+} else {
+  ligado(false, VELHO);
+}
+</script>
+</body>
+</html>

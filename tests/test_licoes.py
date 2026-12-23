@@ -13,6 +13,7 @@ from piko.licoes import (
     Lugar,
     Passo,
     escrever,
+    etapas,
     generalizar,
     interpretar,
     mesma_janela,
@@ -161,3 +162,78 @@ def test_lugar_acompanha_o_canto_mais_perto():
 def test_o_que_vem_com_o_programa_e_valido():
     for arquivo in PRONTAS.glob("*.toml"):
         assert interpretar(arquivo.read_text(encoding="utf-8"), arquivo.stem).nome
+
+
+EXPORTAR = Licao(
+    "como",
+    ("exportar a base de vendas",),
+    "chrome",
+    "Saibweb",
+    (
+        Passo("abrir", "Chrome", etapa="Abrir o Chrome"),
+        Passo("abrir", "Saibweb", "Saibweb - Início", endereco="https://app.saibweb.com.br/", etapa="Abrir o meu ERP"),
+        Passo("escrever", "Usuário", "Saibweb - Login", entrar=True, etapa="Entrar no Saibweb"),
+        Passo("clicar", "Relatórios", "Saibweb - Início", etapa="No Saibweb"),
+        Passo("escrever", "Até", "Saibweb - Vendas", "{hoje:%d/%m/%Y}"),
+        Passo("abrir", "base_1.xlsx", "base_1 - Excel", programa="excel", arquivo="C:\\d\\base*.xlsx", espera=True),
+    ),
+)
+
+
+def test_abrir_etapas_e_login_vao_e_voltam_do_arquivo():
+    assert interpretar(escrever(EXPORTAR), "x") == EXPORTAR and not EXPORTAR.muda
+    para_fora = escrever(EXPORTAR, com_exemplos=False)
+    assert "saibweb.com.br" not in para_fora and "C:" not in para_fora  # o endereço da empresa não sai do computador
+    assert etapas(EXPORTAR.passos) == [
+        ("Abrir o Chrome", [0]),
+        ("Abrir o meu ERP", [1]),
+        ("Entrar no Saibweb", [2]),
+        ("No Saibweb", [3, 4, 5]),
+    ]
+    assert etapas(BAIXA.passos) == [("Começo", [0, 1, 2, 3, 4])]  # lição de antes, sem nomes
+    dito = EXPORTAR.descrever()
+    assert "Até: a data de hoje" in dito and "Usuário: quem digita é você" in dito
+
+
+def test_a_mesma_tarefa_com_outras_palavras(licoes):
+    guardada = licoes.guardar(EXPORTAR)
+    licoes.guardar(BAIXA)
+    for dito in ("Exportar relatório do SabWeb", "exporta o relatório do Saibweb", "Exportar as vendas do meu ERP"):
+        assert not licoes.igual(dito) and licoes.talvez(dito).nome == guardada.nome, dito
+    for outro in (
+        "exportar o contrato em PDF",
+        "quanto o Saibweb custa?",
+        "abre o Saibweb",
+        "manda a base pro João por email",
+    ):
+        assert licoes.talvez(outro) is None, outro
+    nova = licoes.apelidar(guardada, "Exportar relatório do SabWeb.")
+    assert nova.quando == ("exportar a base de vendas", "Exportar relatório do SabWeb")
+    assert (
+        licoes.igual("exporta o relatório do sabweb").nome == "exportar a base de vendas"
+    )  # da próxima vez, nem pergunta
+    assert licoes.apelidar(nova, "exporte os relatórios do SabWeb") == nova  # já sabia
+
+
+def test_o_que_ela_disse_que_nao_e_ele_nao_pergunta_de_novo(licoes):
+    guardada = licoes.guardar(EXPORTAR)
+    licoes.nao_e(guardada, "exportar relatório do Saibweb")
+    assert licoes.talvez("exporta o relatório do Saibweb") is None
+    assert licoes.talvez("exportar as vendas do Saibweb")
+    (relida,) = licoes.lista
+    assert relida.nao == ("exportar relatório do Saibweb",) and relida.quando == guardada.quando
+
+
+def test_apelido_de_coisa_vale_em_todo_pedido(licoes):
+    licoes.guardar(EXPORTAR)
+    assert licoes.igual("exportar o faturamento do mês") is None
+    licoes.apelidos = {"faturamento do mês": "base de vendas"}
+    assert licoes.igual("Exporta o faturamento do mês").nome == "exportar a base de vendas"
+
+
+def test_abre_pelo_nome_que_ela_usou_na_aula(licoes):
+    licoes.guardar(EXPORTAR)
+    for nome in ("saibweb", "SabWeb", "meu ERP"):
+        assert licoes.aberto_como(nome).endereco == "https://app.saibweb.com.br/", nome
+    assert licoes.aberto_como("contas a pagar") is None
+    assert licoes.aberto_como("base") is None  # o arquivo é outro a cada vez

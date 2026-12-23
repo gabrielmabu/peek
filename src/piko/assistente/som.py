@@ -21,6 +21,33 @@ QUADRO = 160  # 10 ms
 ESPERA = 4  # segundos de microfone aberto à espera da internet, para quem fez uma pausa no meio da frase
 
 
+def nome_do_microfone() -> str:
+    """Como ele aparece no Windows. Vazio se não der para saber."""
+    with contextlib.suppress(Exception):
+        import sounddevice as sd
+
+        return str(sd.query_devices(kind="input")["name"])
+    return ""
+
+
+def tem_microfone(renovar: bool = True) -> bool:
+    """Falso só quando o Windows diz que não há nenhum. Na dúvida, quem tentar abrir descobre.
+
+    `renovar`: a lista é de quando o programa abriu, e a pessoa pode ter ligado um depois. Não vale com som tocando."""
+    try:
+        import sounddevice as sd
+
+        for vez in range(2 if renovar else 1):
+            if vez:
+                sd._terminate()
+                sd._initialize()
+            if any(d["max_input_channels"] for d in sd.query_devices()):
+                return True
+        return False
+    except Exception:
+        return True
+
+
 class Eco:
     """Tira do microfone a voz do próprio Piko (WebRTC). Sem a biblioteca, avisa que não dá."""
 

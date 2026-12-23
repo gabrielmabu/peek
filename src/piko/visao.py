@@ -11,12 +11,17 @@ import io
 import os
 import tempfile
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from .mao import Mao
 
 LADO_MAIOR = 1366
+EM_VOLTA = (48, 24)  # quanto olhar para cada lado do ponto, em pixels da imagem: cabe um botão com o nome
+DO_BOTAO = (110, 36)  # até onde vai o botão clicado. Ele se destaca na hora, e isso ainda não é a tela respondendo
+TOM = 32  # diferença de tom que conta. Um botão que clareia quando o mouse passa muda menos do que isso
+PONTOS = 60  # pixels diferentes que já são mudança. O cursor de texto piscando tem uns 40
+UM_RELOGIO = 150  # quadros de 8 pixels. Um relógio grande muda uns 60. Uma tabela que acabou de carregar, mais de 200
 
 
 @dataclass(frozen=True)
@@ -29,6 +34,7 @@ class Foto:
     escala: float  # pixels da imagem por pixel da tela
     jpeg: str  # base64
     moldura: tuple[float, ...] = ()  # a janela na hora da foto: x, y, largura e altura
+    imagem: object = field(default=None, compare=False, repr=False)  # a mesma do jpeg, para comparar com a seguinte
 
     def na_tela(self, x: float, y: float) -> tuple[float, float]:
         return self.x + x / self.escala, self.y + y / self.escala
@@ -92,4 +98,79 @@ def fotografar(mao: Mao, janela: dict | None) -> Foto:
         imagem.width / origem["width"],
         base64.b64encode(saida.getvalue()).decode(),
         tuple(janela["bounds"][k] for k in ("x", "y", "width", "height")) if janela else (),
+        imagem,
     )
+
+
+def _quadros(antes: Foto | None, agora: Foto | None):
+    """Os quadros de 8 pixels que mudaram de uma foto para a outra. None se não dá para comparar."""
+    from PIL import ImageChops
+
+    if not antes or not agora or antes.imagem is None or agora.imagem is None or antes.imagem.size != agora.imagem.size:
+        return None
+    diferenca = ImageChops.difference(antes.imagem.convert("L"), agora.imagem.convert("L"))
+    return diferenca.point(lambda tom: 255 * (tom >= TOM)).reduce(8).point(lambda tom: 255 * (tom > 0))
+
+
+def carregou(antes: Foto | None, agora: Foto | None) -> bool:
+    """Mudou mais do que um relógio mudaria? Então foi a página que terminou de abrir, ou um vídeo."""
+    quadros = _quadros(antes, agora)
+    return quadros is not None and quadros.histogram()[255] > UM_RELOGIO
+
+
+def _em_volta(ponto: tuple[float, float], tamanho: tuple[int, int], folga: tuple[int, int]) -> tuple[int, ...]:
+    (x, y), (largura, altura), (lado, cima) = map(round, ponto), tamanho, folga
+    return max(0, x - lado), max(0, y - cima), min(largura, x + lado), min(altura, y + cima)
+
+
+def ja_mudava(antes: Foto | None, agora: Foto | None, area=None, mouse: tuple[float, float] | None = None):
+    """O que mudou sozinho de uma foto para a outra, com uma folga em volta: o relógio do sistema, o tempo da sessão.
+
+    Se a página carregou, isso não entra: um menu pode abrir por cima do que apareceu. Na tela, `area` é a Caixa da
+    página, e entra também o que está fora dela. `mouse` é onde ele estava: o botão que ele larga perde o destaque.
+    Devolve uma máscara para o `menos` de `mudou`."""
+    from PIL import Image, ImageFilter
+
+    if not agora or agora.imagem is None:
+        return None
+    mascara, quadros = Image.new("L", agora.imagem.size), _quadros(antes, agora)
+    if quadros and not carregou(antes, agora):
+        folga = quadros.filter(ImageFilter.MaxFilter(7))  # três quadros: cabe o algarismo do lado
+        mascara = folga.resize(mascara.size, Image.Resampling.NEAREST)
+    if mouse:
+        ponto = (mouse[0] - agora.x) * agora.escala, (mouse[1] - agora.y) * agora.escala
+        if agora.contem(*ponto):
+            mascara.paste(255, _em_volta(ponto, mascara.size, DO_BOTAO))
+    if not area:
+        return mascara
+    cantos = (area.x - agora.x, area.y - agora.y, area.direita - agora.x, area.base - agora.y)
+    dentro = tuple(round(c * agora.escala) for c in cantos)
+    tudo = Image.new("L", mascara.size, 255)
+    tudo.paste(mascara.crop(dentro), dentro[:2])
+    return tudo
+
+
+def mudou(
+    antes: Foto | None, agora: Foto, ponto: tuple[float, float] | None = None, fora: bool = False, menos=None
+) -> bool:
+    """A tela ficou diferente de uma foto para a outra?
+
+    Com `ponto`, em pixels da imagem, só o que há em volta dele. Com `fora`, só o resto da tela. `menos`: o que já
+    mudava sozinho, e não conta.
+    """
+    from PIL import ImageChops
+
+    if antes is None or antes.imagem is None or agora.imagem is None:
+        return False  # sem as duas imagens não dá para saber
+    if antes.imagem.size != agora.imagem.size:
+        return True
+    diferenca = ImageChops.difference(antes.imagem.convert("L"), agora.imagem.convert("L"))
+    if menos and menos.size == diferenca.size:
+        diferenca.paste(0, None, menos)
+    if ponto:
+        area = _em_volta(ponto, agora.imagem.size, DO_BOTAO if fora else EM_VOLTA)
+        if fora:
+            diferenca.paste(0, area)
+        else:
+            diferenca = diferenca.crop(area)
+    return sum(diferenca.histogram()[TOM:]) > PONTOS

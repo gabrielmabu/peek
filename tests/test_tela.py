@@ -1,6 +1,8 @@
 import pytest
 from arvores import arvore, campo, no, texto
 
+from piko.executor import ler_janela
+from piko.mao import ErroMao
 from piko.tela import TelaMudou, ler, limpar_rotulo
 
 
@@ -113,6 +115,35 @@ def test_botao_so_vale_se_for_unico():
     assert tela.botao("ok") is None
 
 
+def test_menu_de_site_feito_de_blocos_ganha_nome():
+    """Em muito sistema, o menu é um <div> que aceita clique. O navegador conta o bloco sem dizer o nome dele."""
+
+    def bloco(ref, x, *dentro, **extra):
+        return no("group", "", x, 80, 120, 40, ref_id=ref, children=list(dentro), **extra)
+
+    itens = (
+        bloco("@1", 0, texto("Relatórios", 10, 90)),
+        bloco("@2", 130, no("generic", children=[texto("Base de", 140, 90), texto("vendas", 190, 90)])),
+        bloco("@3", 260, campo("Buscar", 270, 90, "@4")),  # tem um campo dentro: é só a moldura dele
+        bloco(
+            "@5", 390, texto("Um aviso comprido, que não é o nome de nenhum menu, mas um parágrafo inteiro", 400, 90)
+        ),
+        texto("Bem-vindo", 10, 300),
+    )
+    endereco = "https://app.saibweb.com.br/inicio?x=1"
+    pagina = no("document", "Saibweb", 0, 70, 800, 500, children=list(itens), value=endereco)
+    pagina["native_id"] = {"value": "RootWebArea"}
+    tela = ler(arvore(no("button", "Voltar", 0, 40, ref_id="@9"), pagina, titulo="Saibweb - Google Chrome"))
+    blocos = [(b.rotulo, b.ref) for b in tela.botoes if b.papel == "clicavel"]
+    assert blocos == [("Relatórios", "@1"), ("Base de vendas", "@2")]
+    assert tela.site == endereco and (tela.area.y, tela.area.altura) == (70, 500)
+    assert tela.no_navegador(10, 45) and not tela.no_navegador(10, 90)  # o Voltar é do navegador
+    assert tela.escrito_em(20, 310) == "Bem-vindo" and tela.onde_esta_escrito("bem-vindo").x == 10
+    assert not tela.onde_esta_escrito("Sair")
+    fora = ler(arvore(bloco("@1", 0, texto("Relatórios", 10, 90))))
+    assert not fora.botoes  # num programa instalado, grupo é moldura
+
+
 def test_janela_minimizada():
     assert ler(arvore(campo("A", 10, 10, "@s:e1", states=["offscreen"]))).escondida
 
@@ -123,3 +154,74 @@ def test_janela_minimizada():
 )
 def test_limpar_rotulo(bruto, limpo):
     assert limpar_rotulo(bruto) == limpo
+
+
+def test_nome_do_arquivo_no_salvar_como_aceita_o_que_a_pessoa_disser():
+    """No Windows ele é uma lista com os nomes usados antes. O Piko procurava o nome novo nela e não achava."""
+
+    def lista(nome, codigo, valor, x):
+        texto = campo(nome, x, 10, f"@s:dentro-{codigo}", valor, native_id={"value": "1001"})
+        return campo(
+            nome, x, 10, f"@s:{codigo}", valor, papel="combobox", children=[texto], native_id={"value": codigo}
+        )
+
+    tela = ler(
+        arvore(lista("File name:", "FileNameControlHost", "relatorio.csv", 10), lista("Vendedor", "77", "Ana", 300))
+    )
+    nome, vendedor = tela.campos
+    assert (nome.tipo, nome.rotulo, nome.valor) == ("texto", "File name", "relatorio.csv")
+    assert nome.ref == "@s:dentro-FileNameControlHost" and vendedor.tipo == "lista"  # a do sistema continua fechada
+
+
+def test_arquivos_da_pasta_nao_viram_campos():
+    """No Windows, cada coluna de cada arquivo é uma caixa de texto. Com a pasta cheia, o nome do arquivo sumia."""
+    colunas = {"ItemNameDisplay": "Name", "DateModified": "Date modified", "Size": "Size"}
+
+    def arquivo(i):
+        valores = {"ItemNameDisplay": f"vendas {i:03}.xlsx"}
+        partes = [
+            campo(n, 10 + 100 * k, 20 * i, f"@s:{i}-{c}", valores.get(c, "9"), native_id={"value": f"System.{c}"})
+            for k, (c, n) in enumerate(colunas.items())
+        ]
+        return no("listitem", f"vendas {i:03}.xlsx", 10, 20 * i, ref_id=f"@s:{i}", children=partes)
+
+    nome = campo("File name:", 10, 9000, "@s:n", "vendas", papel="combobox", native_id={"value": "FileNameControlHost"})
+    tela = ler(arvore(*map(arquivo, range(120)), nome))
+    assert [c.rotulo for c in tela.campos] == ["File name"]
+    assert len(tela.celulas) == 120 and tela.celulas[0] == "vendas 000.xlsx"  # dá para saber o que há na pasta
+
+
+class Montando:
+    """O programa que acabou de abrir. Cada leitura devolve ou lança o próximo da fila, e a última vale para sempre."""
+
+    def __init__(self, *leituras):
+        self.leituras, self.pedidas = list(leituras), 0
+
+    def arvore(self, janela, prazo_ms=0):
+        self.pedidas += 1
+        veio = self.leituras.pop(0) if len(self.leituras) > 1 else self.leituras[0]
+        if isinstance(veio, Exception):
+            raise veio
+        return veio
+
+
+PRONTA = arvore(campo("Cliente", 100, 10, "@s:e1"))
+METADE = arvore(completa=False)
+MUDOU = ErroMao("ACTION_FAILED", "Element tree walk encountered an enumeration failure")
+DEMOROU = ErroMao("TIMEOUT", "o programa não respondeu")
+
+
+@pytest.mark.parametrize("antes", [[MUDOU], [METADE, MUDOU], [DEMOROU], [METADE]])
+def test_pagina_que_muda_no_meio_da_leitura_e_lida_de_novo(monkeypatch, antes):
+    """O navegador ainda montava a página, e a leitura quebrou no meio. O erro ia para a IA, que gastava outra volta."""
+    monkeypatch.setattr("piko.executor.time.sleep", lambda s: None)
+    assert [c.rotulo for c in ler_janela(Montando(*antes, PRONTA), "w-1").campos] == ["Cliente"]
+
+
+@pytest.mark.parametrize(("erro", "vezes"), [(ErroMao("WINDOW_NOT_FOUND", "a janela fechou"), 1), (MUDOU, 2)])
+def test_leitura_que_nao_tem_jeito_conta_o_erro_sem_insistir(monkeypatch, erro, vezes):
+    monkeypatch.setattr("piko.executor.time.sleep", lambda s: None)
+    programa = Montando(erro)
+    with pytest.raises(ErroMao):
+        ler_janela(programa, "w-1")
+    assert programa.pedidas == vezes

@@ -17,15 +17,18 @@ import re
 import tomllib
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
+from difflib import SequenceMatcher
 from pathlib import Path
 
+from . import datas
 from .perfil import pasta_de_dados
 from .texto import normalizar, numeros
 
-ACOES = ("clicar", "escrever", "teclas", "completar")
+ACOES = ("abrir", "clicar", "escrever", "teclas", "completar")
 # Partes que não cabem num campo com nome. Quem completa é a IA, com o que a pessoa pediu; a senha, só a pessoa.
 NA_TABELA, ITENS = "escolher na tabela", "escrever os itens na tabela"
 SEM_CAMPO, SENHA = "escrever num lugar que eu não consigo ler", "a senha"
+PLANILHA = "mudar a planilha"
 CANTOS = ("cima-esquerda", "cima-direita", "baixo-esquerda", "baixo-direita")
 PRONTAS = Path(__file__).parent / "licoes_prontas"  # as que já vêm com o programa
 VAZIAS = set(
@@ -65,10 +68,11 @@ class Lugar:
 
 @dataclass(frozen=True)
 class Passo:
-    acao: str  # clicar, escrever, teclas ou completar
-    alvo: str  # nome do botão, nome do campo, o atalho ou o que completar
+    acao: str  # abrir, clicar, escrever, teclas ou completar
+    alvo: str  # nome do programa, do site ou do arquivo, do botão ou do campo, o atalho ou o que completar
     janela: str = ""  # título da janela em que aconteceu
-    valor: str = ""  # em escrever: o que foi posto no campo. Em completar: a célula em que ela clicou
+    # Em escrever: o que foi posto no campo. Em completar: a célula em que ela clicou, ou o que mudou na planilha.
+    valor: str = ""
     muda: bool = False  # o valor é outro a cada vez
     duplo: bool = False
     abre: bool = False  # ao ensinar, este clique só abriu a tela onde a pessoa preencheu: não precisa de cartão
@@ -78,27 +82,41 @@ class Passo:
     # Os campos que o programa preencheu em seguida. Em escrever, o próprio campo entra se o código virou o nome nele.
     # Em teclas, é o campo em que ela estava, como o do número do pedido.
     calcula: tuple[str, ...] = ()
+    etapa: str = ""  # o nome que a pessoa vê na lista, quando um passo dela começa aqui
+    endereco: str = ""  # em abrir: o site
+    arquivo: str = ""  # em abrir: o documento, com “*” no lugar do que é outro a cada vez
+    espera: bool = False  # em abrir: o passo anterior já abre, ou continua aberto de antes. É só esperar aparecer
+    entrar: bool = False  # faz parte do login: só acontece se o programa pedir
+    # Só na aula: veio de um clique numa tabela, e quem ensina ainda pode dizer se é sempre essa linha.
+    da_tabela: bool = field(default=False, compare=False)
 
     def descrever(self) -> str:
+        if self.acao == "abrir":
+            return f"abrir {self.alvo}{', o que acabou de baixar' if '*' in self.arquivo else ''}"
         if self.acao == "clicar":
             return f"{'dois cliques' if self.duplo else 'clicar'} em {self.alvo or 'um ponto sem nome'}"
         if self.acao == "teclas":
             return f"apertar {self.alvo}" + (f" em {self.calcula[0]}, que o programa preenche" if self.calcula else "")
+        if self.acao == "completar" and self.alvo == PLANILHA:
+            return f"{self.alvo}: {self.valor or 'muda a cada vez'}"
         if self.acao == "completar":
             return f"{self.alvo}: {'quem digita é você' if self.alvo == SENHA else 'muda a cada vez'}"
-        return f"{self.alvo or 'campo sem nome'}: {'muda a cada vez' if self.muda else f'sempre “{self.valor}”'}"
+        if self.entrar:
+            return f"{self.alvo or 'campo sem nome'}: quem digita é você"
+        como = "muda a cada vez" if self.muda else datas.dizer(self.valor) or f"sempre “{self.valor}”"
+        return f"{self.alvo or 'campo sem nome'}: {como}"
 
     def descrever_agora(self) -> str:
         """Enquanto a pessoa faz: o que ela acabou de pôr no campo."""
         if self.acao == "completar":
-            return self.alvo
+            return f"{self.alvo}: {self.valor}" if self.alvo == PLANILHA and self.valor else self.alvo
         return f"{self.alvo or 'campo sem nome'}: {self.valor}" if self.acao == "escrever" else self.descrever()
 
 
 @dataclass(frozen=True)
 class Licao:
     tipo: str  # onde, como ou valor
-    quando: tuple[str, ...]  # o que a pessoa diz
+    quando: tuple[str, ...]  # o que a pessoa diz. O primeiro é o nome, e os outros são apelidos
     programa: str = ""
     janela: str = ""
     passos: tuple[Passo, ...] = ()
@@ -106,6 +124,7 @@ class Licao:
     de: str = ""
     para: str = ""
     criada: str = ""
+    nao: tuple[str, ...] = ()  # pedidos parecidos que ela disse que são outra coisa
     arquivo: str = field(default="", compare=False)
 
     @property
@@ -118,8 +137,8 @@ class Licao:
 
     @property
     def muda(self) -> bool:
-        """Alguma coisa nela é diferente a cada vez?"""
-        return any(p.muda or p.acao == "completar" for p in self.passos)
+        """Alguma coisa nela é diferente a cada vez? O login não conta: esse é sempre com a pessoa."""
+        return any((p.muda or p.acao == "completar") and not p.entrar for p in self.passos)
 
     def descrever(self) -> str:
         onde = f" ({self.janela})" if self.janela else ""
@@ -128,7 +147,18 @@ class Licao:
             return f"“{self.nome}” fica em {alvo}{onde}"
         if self.tipo == "valor":
             return f"{self.campo}: “{self.para}”, e não “{self.de}”{onde}"
-        return f"{self.nome}: " + "; ".join(p.descrever() for p in self.passos)
+        tambem = f" (ou {', '.join(f'“{q}”' for q in self.quando[1:])})" if len(self.quando) > 1 else ""
+        return f"{self.nome}{tambem}: " + "; ".join(p.descrever() for p in self.passos)
+
+
+def etapas(passos: Iterable[Passo]) -> list[tuple[str, list[int]]]:
+    """Os passos juntos, como a pessoa vê na lista: (o nome da etapa, as posições dos passos dela)."""
+    juntos: list[tuple[str, list[int]]] = []
+    for i, p in enumerate(passos):
+        if p.etapa or not juntos:
+            juntos.append((p.etapa or "Começo", []))
+        juntos[-1][1].append(i)
+    return juntos
 
 
 # --- comparar o que a pessoa diz com o que ela ensinou ---
@@ -141,15 +171,34 @@ def _comeco(palavra: str) -> str:
     return p[:3] if curto else p[:4]
 
 
+def _palavras(frase: str) -> list[str]:
+    """As que importam, sem repetir. “Dar” e “dá” não contam: o que importa é a baixa."""
+    limpas = (p for p in normalizar(frase).split() if p not in VAZIAS and not any(c.isdigit() for c in p))
+    return list(dict.fromkeys(limpas))
+
+
 def radicais(frase: str) -> set[str]:
-    """As palavras que importam, só com o começo. “Dar” e “dá” não contam: o que importa é a baixa."""
-    return {_comeco(p) for p in normalizar(frase).split() if p not in VAZIAS and not any(c.isdigit() for c in p)}
+    """As palavras que importam, só com o começo."""
+    return {_comeco(p) for p in _palavras(frase)}
+
+
+def _mesma(a: str, b: str) -> bool:
+    """“Sabweb” e “Saibweb”: quem transcreve a fala escreve o nome do sistema de um jeito diferente a cada vez."""
+    if _comeco(a) == _comeco(b):
+        return True
+    return min(len(a), len(b)) > 4 and a[0] == b[0] and SequenceMatcher(None, a, b).ratio() >= 0.8
+
+
+def _achadas(ditas: list[str], onde: Iterable[str]) -> set[str]:
+    """Quais das palavras ditas estão ali, do mesmo jeito ou quase."""
+    onde = list(onde)
+    return {p for p in ditas if any(_mesma(p, q) for q in onde)}
 
 
 def parecidas(ensinado: str, dito: str) -> float:
     """De 0 a 1: quanto do que foi ensinado aparece no que foi dito."""
-    a, b = radicais(ensinado), radicais(dito)
-    return len(a & b) / len(a) if a else 0.0
+    a = _palavras(ensinado)
+    return len(_achadas(a, _palavras(dito))) / len(a) if a else 0.0
 
 
 def mesma_janela(ensinada: str, titulo: str) -> bool:
@@ -178,6 +227,12 @@ def generalizar(frase: str, valores: Iterable[str] = ()) -> str:
     return " ".join(palavras)[:80] or " ".join(frase.split())[:80]
 
 
+def _assunto(licao: Licao) -> set[str]:
+    """As palavras dos passos: janelas, menus, campos e o nome que a pessoa deu a cada um."""
+    textos = [t for p in licao.passos for t in (p.janela, p.etapa, p.alvo if p.acao != "teclas" else "")]
+    return {palavra for t in textos for palavra in _palavras(t)}
+
+
 # --- arquivo ---
 
 
@@ -192,15 +247,28 @@ def escrever(licao: Licao, com_exemplos: bool = True) -> str:
         f"tipo = {_aspas(licao.tipo)}",
         f"quando = [{', '.join(map(_aspas, licao.quando))}]",
     ]
+    if licao.nao:
+        linhas.append(f"nao = [{', '.join(map(_aspas, licao.nao))}]  # parecem, mas são outra coisa")
     for nome in ("programa", "janela", "campo", "de", "para", "criada"):
         if valor := getattr(licao, nome):
             linhas.append(f"{nome} = {_aspas(valor)}")
     for p in licao.passos:
-        linhas += ["", "[[passos]]", f"janela = {_aspas(p.janela)}", f"{p.acao} = {_aspas(p.alvo)}"]
+        linhas += ["", "[[passos]]"]
+        if p.etapa:
+            linhas.append(f"etapa = {_aspas(p.etapa)}")
+        linhas += [f"janela = {_aspas(p.janela)}", f"{p.acao} = {_aspas(p.alvo)}"]
+        if p.endereco and com_exemplos:
+            linhas.append(f"endereco = {_aspas(p.endereco)}")
+        if p.arquivo and com_exemplos:
+            linhas.append(f"arquivo = {_aspas(p.arquivo)}  # o * é a parte que muda: vale o mais novo")
+        if p.espera:
+            linhas.append("espera = true  # não abre de novo: só espera a janela aparecer")
+        if p.entrar:
+            linhas.append("entrar = true  # login: só se o programa pedir, e quem digita é a pessoa")
         if p.programa:
             linhas.append(f"programa = {_aspas(p.programa)}")
         if p.acao == "escrever":
-            if com_exemplos or not p.muda:
+            if com_exemplos or not (p.muda or p.entrar):
                 linhas.append(f"valor = {_aspas(p.valor)}")
             linhas.append(f"muda = {'true' if p.muda else 'false'}  # true: o valor é outro a cada vez")
         if p.depois:
@@ -209,7 +277,10 @@ def escrever(licao: Licao, com_exemplos: bool = True) -> str:
             nomes = ", ".join(map(_aspas, p.calcula))
             linhas.append(f"calcula = [{nomes}]  # o programa preenche sozinho. Se não preencher, ele para")
         if p.acao == "completar" and p.valor and com_exemplos:
-            linhas.append(f"valor = {_aspas(p.valor)}  # só um exemplo: a célula em que a pessoa clicou")
+            o_que = (
+                "o que a pessoa fez nela" if p.alvo == PLANILHA else "só um exemplo: a célula em que a pessoa clicou"
+            )
+            linhas.append(f"valor = {_aspas(p.valor)}  # {o_que}")
         if p.duplo:
             linhas.append("duplo = true")
         if p.abre:
@@ -256,7 +327,19 @@ def _passo(dados: dict, onde: str) -> Passo:
         depois=depois,
         calcula=tuple(calcula),
         lugar=lugar,
+        etapa=_texto(dados, "etapa", onde),
+        endereco=_texto(dados, "endereco", onde),
+        arquivo=_texto(dados, "arquivo", onde),
+        espera=dados.get("espera") is True,
+        entrar=dados.get("entrar") is True,
     )
+
+
+def _lista(dados: dict, chave: str, nome: str) -> tuple[str, ...]:
+    achada = dados.get(chave, [])
+    if not isinstance(achada, list) or not all(isinstance(q, str) for q in achada):
+        raise LicaoInvalida(f"{nome}: “{chave}” é uma lista de textos")
+    return tuple(q.strip() for q in achada if q.strip())
 
 
 def interpretar(conteudo: str, nome: str) -> Licao:
@@ -265,17 +348,15 @@ def interpretar(conteudo: str, nome: str) -> Licao:
     except tomllib.TOMLDecodeError as erro:
         raise LicaoInvalida(f"{nome}: {erro}") from None
     tipo = dados.get("tipo")
-    quando = dados.get("quando", [])
     if tipo not in ("onde", "como", "valor"):
         raise LicaoInvalida(f"{nome}: “tipo” é onde, como ou valor")
-    if not isinstance(quando, list) or not all(isinstance(q, str) for q in quando):
-        raise LicaoInvalida(f"{nome}: “quando” é uma lista de textos")
     passos = dados.get("passos", [])
     if not isinstance(passos, list) or not all(isinstance(p, dict) for p in passos):
         raise LicaoInvalida(f"{nome}: cada passo começa com [[passos]]")
     licao = Licao(
         tipo=tipo,
-        quando=tuple(q.strip() for q in quando if q.strip()),
+        quando=_lista(dados, "quando", nome),
+        nao=_lista(dados, "nao", nome),
         passos=tuple(_passo(p, f"{nome}, passo {i}") for i, p in enumerate(passos, 1)),
         arquivo=nome,
         **{n: _texto(dados, n, nome) for n in ("programa", "janela", "campo", "de", "para", "criada")},
@@ -295,6 +376,7 @@ class Licoes:
         self.prontas = prontas
         self._vistos: tuple | None = None  # None: ler de novo
         self._lista: list[Licao] = []
+        self.apelidos: dict[str, str] = {}  # o que a pessoa chama de outro jeito, em todos os pedidos
 
     def _arquivos(self) -> list[Path]:
         pastas = [p for p in (self.pasta, self.prontas) if p and p.is_dir()]
@@ -355,7 +437,37 @@ class Licoes:
             Path(licao.arquivo).unlink(missing_ok=True)
             self._vistos = None
 
+    # --- apelidos ---
+
+    def _mudar(self, licao: Licao, **novos) -> Licao:
+        """Troca uma parte da lição, no mesmo arquivo."""
+        nova = replace(licao, **novos)
+        if not self._minha(licao):  # veio com o programa: a mudança fica numa cópia da pessoa
+            return self.guardar(nova)
+        Path(licao.arquivo).write_text(escrever(nova), encoding="utf-8")
+        self._vistos = None
+        return nova
+
+    def apelidar(self, licao: Licao, dito: str) -> Licao:
+        """A pessoa disse que é a mesma tarefa: da próxima vez, com essas palavras, ele não pergunta mais."""
+        apelido = generalizar(dito)
+        if not radicais(apelido) or any(radicais(q) == radicais(apelido) for q in licao.quando):
+            return licao
+        return self._mudar(licao, quando=(*licao.quando, apelido), nao=tuple(q for q in licao.nao if q != apelido))
+
+    def nao_e(self, licao: Licao, dito: str) -> Licao:
+        """Não é essa: não pergunta de novo com as mesmas palavras."""
+        dito = generalizar(dito)
+        return licao if dito in licao.nao else self._mudar(licao, nao=(*licao.nao, dito)[-20:])
+
     # --- procurar ---
+
+    def _claro(self, dito: str) -> str:
+        """Com o nome de sempre no lugar do apelido."""
+        for apelido, nome in self.apelidos.items():
+            if normalizar(apelido) and f" {normalizar(apelido)} " in f" {normalizar(dito)} ":
+                dito = f" {normalizar(dito)} ".replace(f" {normalizar(apelido)} ", f" {nome} ").strip()
+        return dito
 
     def _da_janela(self, tipo: str, programa: str, titulo: str) -> list[Licao]:
         return [
@@ -383,12 +495,39 @@ class Licoes:
 
     def tarefas(self, pedido: str) -> list[Licao]:
         """As tarefas que têm a ver com o pedido, da mais parecida para a menos."""
+        pedido = self._claro(pedido)
         notas = [(max(parecidas(q, pedido) for q in x.quando), x) for x in self.lista if x.tipo == "como"]
         return [x for nota, x in sorted(notas, key=lambda par: -par[0]) if nota >= 0.6][:4]
 
+    def talvez(self, pedido: str) -> Licao | None:
+        """A tarefa de que ela pode estar falando com outras palavras. Só serve para perguntar.
+
+        “Exportar relatório do Saibweb” tem uma palavra só de “exportar a base de vendas”. Mas o nome do sistema e o do
+        menu estão nos passos, e contam quase tanto quanto o nome da tarefa."""
+        ditas, notas = _palavras(self._claro(pedido)), []
+        for x in self.lista:
+            if x.tipo != "como" or any(radicais(q) == radicais(pedido) for q in x.nao):
+                continue
+            no_nome = _achadas(ditas, (p for q in x.quando for p in _palavras(q)))
+            no_resto = _achadas([p for p in ditas if p not in no_nome], _assunto(x))
+            if no_nome and len(no_nome | no_resto) > 1:
+                notas.append(((len(no_nome) + 0.8 * len(no_resto)) / len(ditas), x))
+        melhor = max(notas, key=lambda par: par[0], default=(0.0, None))
+        return melhor[1] if melhor[0] > 0.59 else None
+
+    def aberto_como(self, nome: str) -> Passo | None:
+        """O programa ou o site que ela abriu numa aula, pelo nome que ela usa: “abre o Saibweb”."""
+        ditas = _palavras(self._claro(nome))
+        for x in self.lista:
+            for p in x.passos:
+                if p.acao == "abrir" and "*" not in p.arquivo and ditas:
+                    if _achadas(ditas, _palavras(f"{p.alvo} {p.etapa}")) == set(ditas):
+                        return replace(p, programa=p.programa or x.programa)
+        return None
+
     def igual(self, pedido: str) -> Licao | None:
         """A tarefa que a pessoa pediu com as mesmas palavras. Essa nem precisa da IA, se nada muda nela."""
-        dito, quais = radicais(pedido), numeros(pedido)
+        dito, quais = radicais(self._claro(pedido)), numeros(pedido)
         for x in self.lista:
             if x.tipo == "como" and dito and any(radicais(q) == dito and quais <= numeros(q) for q in x.quando):
                 return x

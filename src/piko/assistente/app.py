@@ -24,9 +24,10 @@ from PySide6.QtWidgets import (
     QSystemTrayIcon,
 )
 
-from .. import letras
+from .. import atalhos, letras
 from ..avisos import Avisos
 from ..executor import NaoDeu
+from ..formatos import ValorInvalido, numero
 from ..licoes import Licoes
 from ..mao import ErroMao, Mao
 from ..perfil import PERIGOSOS, pasta_de_dados
@@ -36,16 +37,31 @@ from . import modelos, registro
 from .agente import NADA, SEM_NOME, Agente, pergunta
 from .atalho import DoisEsc, escutar_atalho
 from .atencao import HA_FALA, PARAR, Atencao, resposta, tirar_nome
+from .atividade import Atividade
+from .aula import LARGA_ISSO, Aula
 from .avatar import Avatar, Balao, Escrever, atravessar, desenhar
-from .compativel import AUTOMATICO, AgenteCompativel, Recusado, pedir
+from .compativel import AUTOMATICO, CAPAZ, FILAS, JUNTOS, NVIDIA, AgenteCompativel, Recusado, pedir
 from .config import Config, abrir_com_o_windows, apagar_chave, guardar_chave, ler_chave, ligar_ao_claude
-from .decisao import escolher
+from .decisao import escolher, escolher_de_graca
 from .ferramentas import Ferramentas
 from .janelas import ESCUTAS, Ajustes, BoasVindas, Escuta, aviso, pedir_texto, sim_ou_nao
+from .juntos import AgenteJunto
+from .painel import Painel
+from .pelo_celular import PeloCelular
 from .quadro import Quadro
-from .rapido import alvo_na_tela, aula_pedida, interpretar
+from .rapido import (
+    alvo_na_tela,
+    apelido_dito,
+    aula_pedida,
+    continua_dito,
+    interpretar,
+    programa_pedido,
+    so_concorda,
+)
+from .registro import dolar
+from .relato import Relato
 from .sugestoes import BomSenso, Observador, Sugestao
-from .tour import Rotina, Tour
+from .tour import VOLTA, Rotina, Tour
 
 MODELOS = {
     "Claude Sonnet 5.6": "claude-sonnet-5-6",
@@ -59,6 +75,12 @@ CHAVE_DO_GEMINI = (
     "Se ela começa com AIza, crie outra lá: o Google está encerrando esse tipo.\n\n"
     "No plano gratuito, o Google pode usar e ler o que for enviado.\n"
     "Com dados da empresa, use uma chave com cobrança ativada."
+)
+
+CHAVE_DA_NVIDIA = (
+    "Cole sua chave da NVIDIA (build.nvidia.com).\n\n"
+    "O acesso grátis é para testar, não para o trabalho de todo dia, e a NVIDIA pode usar o que for enviado.\n"
+    "Não mande dado pessoal nem sigiloso."
 )
 
 PASSOS = {
@@ -101,26 +123,31 @@ PASSOS = {
     "avisos_combinados": "Vendo os avisos…",
 }
 SEM_SOM = (
-    "Não chega som do microfone. No Windows, confira em Configurações > Privacidade e segurança > Microfone "
-    "se os aplicativos da área de trabalho podem usar."
+    "Não chega som do microfone{nome}. Veja se ele não está mudo: no botão dele e em Configurações > Sistema > Som. "
+    "Se não for isso, confira em Privacidade e segurança > Microfone se os aplicativos da área de trabalho podem usar."
 )
+SEM_MICROFONE = (
+    "Não achei microfone neste computador. Dá para falar pelo celular: botão direito em mim > Falar pelo celular. "
+    "Se você acabou de ligar um, toque em mim de novo."
+)
+COMO_SEGUIR = "Quando estiver certo, diga “continua”. Se você já fez esse passo, diga “próximo”."
 NOMES = {
     "chrome": "Chrome", "msedge": "Edge", "firefox": "Firefox", "excel": "Excel", "winword": "Word",
     "powerpnt": "PowerPoint", "outlook": "Outlook", "olk": "Outlook", "explorer": "Explorador de arquivos",
 }  # fmt: skip
-PRONTO = {"pronto", "acabei", "terminei", "ja acabei", "ja terminei", "e isso", "e so isso", "so isso", "pronto acabei"}
 O_QUE_FALTA = (
     "Acabei de contar o meu dia. Está em <preferencias>. Em uma frase, diga o que você já consegue fazer por mim. "
     "Depois faça uma pergunta só: o que ainda não entendeu ou o que falta para você executar a tarefa que eu mais "
     "repito. Não use ferramenta agora. Quando eu responder, guarde com lembrar o que for regra."
 )
-LARGA_ISSO = {"cancela", "cancelar", "esquece", "deixa pra la", "desisto"}
+PAUSA_NO_TOUR = 2500  # milissegundos. Quem conta do próprio trabalho para no meio da frase para pensar
+ATRAVESSA = 700  # milissegundos em que o mouse ainda passa pelo mascote depois de um clique do Piko
 CONTINUACAO = 4  # segundos em que o Gemini ainda ouve depois de um pedido, para quem fez uma pausa no meio
 ENQUANTO_ISSO = ("Deixa comigo.", "Um instante.", "Já estou vendo.", "Tá, vou fazer.")
 MESES = "janeiro fevereiro março abril maio junho julho agosto setembro outubro novembro dezembro".split()
 
 
-class Assistente(QObject):
+class Assistente(Aula, Atividade, PeloCelular, QObject):
     """As threads só conversam com a janela por estes sinais."""
 
     parcial = Signal(str)
@@ -138,7 +165,10 @@ class Assistente(QObject):
     fecha_pergunta = Signal()
     pede_lugar = Signal(str, list)
     pede_aula = Signal(str, bool)
-    passos_vistos = Signal(list)
+    passos_vistos = Signal(object)  # (passos, o nome da etapa que vai começar)
+    pede_conferir = Signal(list)
+    licao_andou = Signal(object, int, str)
+    fez = Signal(str, str)  # o que ele fez, e o que impediu
     sugestao = Signal(object)
     pede_arquivo = Signal()
     faz_na_janela = Signal(str)
@@ -146,12 +176,14 @@ class Assistente(QObject):
     chave_testada = Signal(str)
     encerrar = Signal()
     aviso = Signal(str)
+    do_celular = Signal(dict)
 
     def __init__(self, cliente=None, mao=None, conector: bool = False):
         super().__init__()
         self.registro = registro.iniciar()
         self.gastos = registro.Gastos()
         self.config = Config.ler()
+        self.relato = Relato(self.config.historico)
         self.cliente, self.mao, self.conector = cliente, mao, conector
         self.ferramentas: Ferramentas | None = None
         self.agente: Agente | None = None
@@ -172,14 +204,19 @@ class Assistente(QObject):
         self._voz_vale = "sim"  # sim, enviar ou nada: o que a voz pode autorizar no cartão aberto
         self._arquivo = ""
         self._ponto: tuple[float, float] | None = None  # o lugar que a pessoa mostrou
-        self.ensinando = False
+        self.nome_da_aula = ""  # se ela trocar o nome da tarefa enquanto ensina
         self.ultimo_pedido = self.resposta_anterior = ""
         self.tour: Tour | None = None
+        self.do_tour: list[str] = []  # os pedaços da resposta que a pessoa está falando
         self.observador: Observador | None = None
         self._ao_decidir: Callable[[str], None] | None = None  # cartão que não vem da thread do agente
         self._parar = threading.Event()
 
         self.avatar, self.balao, self.escrever, self.quadro = Avatar(), Balao(), Escrever(), Quadro()
+        self.painel = Painel()
+        self._preparar_aula()
+        self._preparar_atividade()
+        self._preparar_celular()
         self.balao.acompanhar(self.avatar)
         self.avatar.tocado.connect(self.tocar)
         self.avatar.menu.connect(self.abrir_menu)
@@ -199,7 +236,7 @@ class Assistente(QObject):
         self.nivel_voz.connect(lambda n: self._nivel(n, "falando"))
         self.pedaco.connect(self._pedaco)
         self.passo.connect(self._passo)
-        self.andamento.connect(lambda t: self.balao.mostrar(ouvido="", texto=t))
+        self.andamento.connect(self._mostrar_andamento)
         self.respondeu.connect(self._respondeu)
         self.falhou.connect(self._falhou)
         self.voz_acabou.connect(self._descansar)
@@ -207,9 +244,7 @@ class Assistente(QObject):
         self.pergunta.connect(self._perguntar)
         self.fecha_pergunta.connect(self._fechar_pergunta)
         self.pede_lugar.connect(self._abrir_mira)
-        self.pede_aula.connect(self._abrir_aula)
         self.sugestao.connect(self._sugerir)
-        self.passos_vistos.connect(lambda passos: self.ensinando and self.balao.detalhar(passos[-7:]))
         self.pede_arquivo.connect(self._escolher)
         self.faz_na_janela.connect(self._na_janela)
         self.chamado.connect(self._atalho)
@@ -222,6 +257,10 @@ class Assistente(QObject):
         self.vigia.timeout.connect(self._vigiar)
         self.porteiro = QTimer(self)
         self.porteiro.timeout.connect(self._porta)
+        self.juntar = QTimer(self, singleShot=True)
+        self.juntar.timeout.connect(self._fechar_resposta_do_tour)
+        self.volta = QTimer(self, singleShot=True, interval=ATRAVESSA)  # o mascote segura o mouse de novo
+        self.volta.timeout.connect(self._segurar_o_mouse)
         self.demora = QTimer(self, singleShot=True)
         self.demora.timeout.connect(self._avisar_demora)
         threading.Thread(target=self._trabalhar, daemon=True, name="agente").start()
@@ -246,6 +285,8 @@ class Assistente(QObject):
             self.bandeja.activated.connect(lambda _: self.abrir_menu(self.avatar.pos()))
             self.bandeja.show()
         self.atalho = escutar_atalho(self.chamado.emit)
+        if self.config.celular:
+            self.ligar_celular()
         with contextlib.suppress(ErroMao):
             if self._arquivo_de_avisos().exists():  # o que foi combinado antes de reiniciar o computador
                 self._ferramentas()
@@ -253,6 +294,8 @@ class Assistente(QObject):
                 self._observar(True)
         if not self.config.apresentado and not self.cliente:
             QTimer.singleShot(500, self.boas_vindas)
+        elif self.config.escuta == "celular":
+            self.balao.mostrar("", "Oi! Abra a página no celular para falar comigo.", 8)
         elif self.config.microfone_ligado:
             self.ligar_microfone()
         else:
@@ -266,6 +309,8 @@ class Assistente(QObject):
         escolhido = {
             "claude": self.pedir_chave,
             "gemini": self.usar_gemini,
+            "nvidia": self.usar_nvidia,
+            "juntos": self.usar_juntos,
             "app": self.ligar_ao_claude,
             "local": self.pedir_outro_modelo,
         }[janela.escolha]()
@@ -285,8 +330,10 @@ class Assistente(QObject):
         try:
             guardar_chave(chave, conta)
         except Exception as erro:
+            self.registro.warning("não guardei a chave (%s): %s", conta, registro.sem_chave(str(erro)))
             self._falhou(f"Não consegui guardar a chave: {erro}")
             return False
+        self.registro.info("chave guardada (%s)", conta)
         self.agente = self.cliente = None
         return True
 
@@ -300,10 +347,10 @@ class Assistente(QObject):
         self._testar_chave()
         return True
 
-    def usar_gemini(self) -> bool:
+    def usar_gemini(self, modelo: str = AUTOMATICO) -> bool:
         if not ler_chave("gemini") and not self._pedir_chave(CHAVE_DO_GEMINI, "gemini"):
             return False
-        self.trocar_modelo(*GEMINI)
+        self.trocar_modelo(modelo, GEMINI[1])
         self._testar_chave()
         return True
 
@@ -316,12 +363,31 @@ class Assistente(QObject):
         if self.config.url == GEMINI[1]:
             self._testar_chave()
 
+    def usar_nvidia(self) -> bool:
+        if not ler_chave("nvidia") and not self._pedir_chave(CHAVE_DA_NVIDIA, "nvidia"):
+            return False
+        self.trocar_modelo(*NVIDIA)
+        self._testar_chave()
+        return True
+
+    def usar_juntos(self) -> bool:
+        """A NVIDIA começa, de graça, e o Gemini entra no que ela não dá conta."""
+        for conta, texto in (("nvidia", CHAVE_DA_NVIDIA), ("gemini", CHAVE_DO_GEMINI)):
+            if not ler_chave(conta) and not self._pedir_chave(texto, conta):
+                return False
+        self.trocar_modelo(JUNTOS, GEMINI[1])
+        self._testar_chave()
+        return True
+
+    def _nome_do_modelo(self) -> str:
+        return "NVIDIA" if self._conta() == "nvidia" else self.config.modelo
+
     def _conta(self) -> str:
         """Em que gaveta do cofre está a chave do modelo em uso."""
-        return "gemini" if self.config.url == GEMINI[1] else "outro"
+        return {GEMINI[1]: "gemini", NVIDIA[1]: "nvidia"}.get(self.config.url, "outro")
 
     def pedir_outro_modelo(self) -> bool:
-        atual = self.config.url if self.config.url and self.config.url != GEMINI[1] else OLLAMA
+        atual = self.config.url if self.config.url and self._conta() == "outro" else OLLAMA
         url = pedir_texto("Endereço da API. Para o Ollama neste computador, deixe como está.", atual)
         modelo = pedir_texto("Nome do modelo:") if url else ""
         if not modelo:
@@ -339,37 +405,49 @@ class Assistente(QObject):
         self.config.modelo, self.config.url = modelo, url
         self.config.salvar()
         self.agente = None
-        self.balao.mostrar("", f"Agora uso {modelo}.", 5)
+        self.balao.mostrar("", f"Agora uso {self._nome_do_modelo()}.", 5)
 
     def _testar_chave(self) -> None:
-        """Confere a chave na hora, sem gastar: só pede a lista de modelos."""
+        """Confere a chave na hora, sem gastar: pede a lista de modelos, ou uma palavra a quem é de graça."""
         modelo, url, conta = self.config.modelo, self.config.url, self._conta()
-        self.balao.mostrar("", "Conferindo a chave…")
+        juntos = url == GEMINI[1] and modelo == JUNTOS
+        self.balao.mostrar("", "Conferindo as duas chaves…" if juntos else "Conferindo a chave…")
+
+        def conferir(conta: str) -> None:
+            if conta == "nvidia":  # a lista de modelos deles aparece até sem chave
+                oi = {"model": NVIDIA[0], "messages": [{"role": "user", "content": "oi"}], "max_tokens": 1}
+                pedir(NVIDIA[1] + "/chat/completions", ler_chave(conta), oi, prazo=20 if juntos else 60)
+            elif url:
+                lista = pedir(url.rstrip("/") + "/models", ler_chave(conta), prazo=30).get("data") or []
+                nomes = [str(m.get("id", "")).removeprefix("models/") for m in lista]
+                if nomes and modelo not in (*nomes, *FILAS):
+                    raise RuntimeError(f"A chave funciona, mas não achei o modelo {modelo}")
+            else:
+                cliente_do_claude(ler_chave(), 30).models.retrieve(modelo)
 
         def fio() -> None:
-            try:
-                if url:
-                    lista = pedir(url.rstrip("/") + "/models", ler_chave(conta), prazo=30).get("data") or []
-                    nomes = [str(m.get("id", "")).removeprefix("models/") for m in lista]
-                    if nomes and modelo not in (*nomes, AUTOMATICO):
-                        raise RuntimeError(f"A chave funciona, mas não achei o modelo {modelo}")
-                else:
-                    cliente_do_claude(ler_chave(), 30).models.retrieve(modelo)
-                self.chave_testada.emit("")
-            except Exception as erro:
-                self.registro.warning("teste da chave: %s", type(erro).__name__)
-                outra = conta == "gemini" and self._esquecer_chave_recusada(erro)
-                self.chave_testada.emit(
-                    explicar(erro) + (" Para colar outra, escolha Modelo > Gemini." if outra else "")
-                )
+            for da_vez in ("nvidia", "gemini") if juntos else (conta,):
+                try:
+                    conferir(da_vez)
+                except Exception as erro:
+                    self.registro.warning("teste da chave (%s): %s", da_vez, registro.sem_chave(explicar(erro)))
+                    if juntos and da_vez == "nvidia" and not isinstance(erro, Recusado):
+                        continue  # ela está cheia ou lenta agora. Enquanto isso, quem atende é o Gemini
+                    dela = {"gemini": "Gemini", "nvidia": "NVIDIA"}.get(da_vez, "")
+                    dito = f"{dela}: {explicar(erro)}" if juntos else explicar(erro)
+                    if dela and self._esquecer_chave_recusada(erro, da_vez):
+                        dito += f" Para colar outra, escolha Modelo > {JUNTOS + ' juntos' if juntos else dela}."
+                    self.chave_testada.emit(dito)
+                    return
+            self.chave_testada.emit("")
 
         threading.Thread(target=fio, daemon=True).start()
 
     @staticmethod
-    def _esquecer_chave_recusada(erro: Exception) -> bool:
-        """O Gemini não aceitou a chave: apaga, para pedir outra na próxima vez em vez de insistir na errada."""
+    def _esquecer_chave_recusada(erro: Exception, conta: str = "gemini") -> bool:
+        """A chave não foi aceita: apaga, para pedir outra na próxima vez em vez de insistir na errada."""
         if isinstance(erro, Recusado) and erro.codigo in (400, 401, 403):
-            apagar_chave("gemini")
+            apagar_chave(conta)
             return True
         return False
 
@@ -383,7 +461,7 @@ class Assistente(QObject):
         elif primeira and not self.ouvido:
             self.balao.mostrar("", "Tudo certo com a chave!", 6)
             QTimer.singleShot(900, self, self.ligar_microfone)
-        elif self._acordado():
+        elif self._ao_alcance():
             self.balao.mostrar("", "Tudo certo. Pode falar comigo.", 6)
         else:
             self.balao.mostrar("", "Tudo certo com a chave. Toque em mim para eu ouvir.", 8)
@@ -416,8 +494,11 @@ class Assistente(QObject):
             f.avisos = Avisos(self.aviso.emit, f._escrito_em, guardar_em, lambda: self.ocupado)
             f.liberados, f.liberar = set(self.config.liberados), self._liberar
             f.falar, f.mostrar_lugar, f.acompanhar = self._falar, self.mostrar_lugar, self.acompanhar
+            f.conferir_aula, f.andou = self.conferir_aula, self.licao_andou.emit
+            f.contar, f.fez = self.relato.ferramenta, self.fez.emit
             self.ferramentas = f
         self.ferramentas.devagar = self.config.devagar
+        self.ferramentas.licoes.apelidos = self.config.apelidos()
         return self.ferramentas
 
     @staticmethod
@@ -438,14 +519,14 @@ class Assistente(QObject):
 
     def _voltar_ao_repouso(self) -> None:
         if self.avatar.estado == "falando":
-            self.avatar.mudar("repouso" if self.conector or self._acordado() else "dormindo")
+            self.avatar.mudar("repouso" if self._ao_alcance() else "dormindo")
 
     def _para_onde(self) -> str:
         """Quem recebe o que a IA lê. Vazio quando o modelo roda neste computador."""
         if self.conector:
             return "o aplicativo do Claude"
         aqui = self.config.url.startswith(("http://localhost", "http://127.0.0.1"))
-        return "" if aqui else self.config.modelo
+        return "" if aqui else self._nome_do_modelo()
 
     def _pode_ver(self) -> bool:
         if self.config.ver_tela:
@@ -479,10 +560,10 @@ class Assistente(QObject):
         try:
             f = self._ferramentas()
             if time.monotonic() - self.ultimo_uso > 10:
-                f.vez.terminei()  # a pessoa estava conversando no Claude, não interrompendo
+                f.vez.novo_pedido()  # a pessoa estava conversando no Claude, não interrompendo
             texto, erro = f.usar(nome, dados)
             self.ultimo_uso = time.monotonic()
-            return texto, erro, "" if erro else f.imagem
+            return texto, erro, f.imagem
         except ErroMao as falha:
             return explicar(falha), True, ""
 
@@ -490,12 +571,11 @@ class Assistente(QObject):
         if self.agente:
             return self.agente
         falas = (self._falar, self.pedaco.emit, self.passo.emit)
-        comum = {"contexto": self.config.pessoal, "gasto": self.gastos.somar}
+        comum = {"contexto": self.config.pessoal, "gasto": self.gastos.somar, "pode_gastar": self._cabe_no_limite}
         if self.config.url:
-            chave = ler_chave(self._conta())
-            self.agente = AgenteCompativel(
-                self.config.url, chave, self._ferramentas(), *falas, self.config.modelo, **comum
-            )
+            dados = self.config.url, ler_chave(self._conta()), self._ferramentas(), *falas, self.config.modelo
+            gratis = ler_chave("nvidia") if self.config.modelo == JUNTOS else ""
+            self.agente = AgenteJunto(*dados, gratis, **comum) if gratis else AgenteCompativel(*dados, **comum)
             return self.agente
         if not self.cliente:
             chave = ler_chave()
@@ -526,7 +606,7 @@ class Assistente(QObject):
     def tocar(self) -> None:
         """Um toque: manda parar se estiver trabalhando ou falando; senão, liga ou desliga o microfone."""
         if self.ensinando:
-            self.decidir("sim")  # “pronto”
+            self._no_painel("sim") if self.olheiro else self.decidir("sim")  # “pronto”
             return
         if self.ocupado or (self.voz and self.voz.falando):
             self.interromper()
@@ -554,7 +634,9 @@ class Assistente(QObject):
             return
         falando = bool(self.voz and self.voz.falando)
         vez_dela = self.conversa and self.atencao.aberta and not falando
-        if self.ensinando or (self.balao.perguntando and self._voz_vale == "nada"):
+        if self.ensinando or self.revisao:  # pediu a aula falando: pode dizer os passos enquanto faz
+            vez_dela = self.conversa and not falando
+        elif self.balao.perguntando and self._voz_vale == "nada":
             vez_dela = False  # esse cartão só aceita clique
         if vez_dela and not self.ouvido.vivo:
             try:
@@ -573,8 +655,8 @@ class Assistente(QObject):
             if self.avatar.estado == "ouvindo":
                 self.avatar.mudar("repouso")
 
-    def escolher_escuta(self) -> bool:
-        janela = Escuta()
+    def escolher_escuta(self, ha_microfone: bool = True) -> bool:
+        janela = Escuta(ha_microfone)
         if not janela.exec():
             self.balao.mostrar("", "Tudo bem. Para escrever, botão direito em mim > Escrever um pedido.", 8)
             return False
@@ -604,6 +686,11 @@ class Assistente(QObject):
             self.ouvido.desligar()
             self.ouvido = None
 
+    def _microfone_do_menu(self) -> None:
+        if self.config.escuta == "celular" and self._ha_microfone():
+            self.config.escuta = ""  # agora ela quer falar por aqui: escolhe quem transcreve
+        self.alternar_microfone()
+
     def alternar_microfone(self) -> None:
         if self._acordado():
             self.conversa = False
@@ -618,7 +705,15 @@ class Assistente(QObject):
     def ligar_microfone(self) -> None:
         if self.preparando or (self.ouvido and self.ouvido.vivo):
             return
-        if not self.config.escuta and not self.escolher_escuta():
+        ha_microfone = self.config.escuta == "celular" or self._ha_microfone()
+        if not self.config.escuta and not self.escolher_escuta(ha_microfone):
+            return
+        if self.config.escuta == "celular":
+            self._ouvir_pelo_celular()
+            return
+        if not ha_microfone:
+            self.avatar.mudar("dormindo")
+            self.balao.mostrar("", SEM_MICROFONE, 15)
             return
         if self.nuvem and not ler_chave("gemini") and not self._pedir_chave(CHAVE_DO_GEMINI, "gemini"):
             return
@@ -632,9 +727,15 @@ class Assistente(QObject):
         self.balao.mostrar("", "Preparando a escuta…")
         threading.Thread(target=self._preparar, daemon=True, name="preparo").start()
 
+    def _ha_microfone(self) -> bool:
+        """Antes de perguntar quem transcreve e de baixar 620 MB para nada."""
+        from .som import tem_microfone
+
+        return tem_microfone(renovar=not (self.voz and self.voz.falando))
+
     def _preparar(self) -> None:
         try:
-            from .som import Eco, Ouvido, Transcritor
+            from .som import Eco, Ouvido, Transcritor, nome_do_microfone
 
             self.eco = self.eco or Eco()
             if self.nuvem:
@@ -657,7 +758,7 @@ class Assistente(QObject):
                 lambda: bool(self.voz and self.voz.falando),
                 self.calar,
                 self.eco,
-                lambda: self.andamento.emit(SEM_SOM),
+                lambda: self.andamento.emit(SEM_SOM.format(nome=f" “{n}”" if (n := nome_do_microfone()) else "")),
                 lambda erro: self.andamento.emit(f"Não consegui entender a fala: {erro}."),
             )
             self.voz_pronta.emit(None)
@@ -712,13 +813,16 @@ class Assistente(QObject):
             self.avatar.ouvir_nivel(nivel)
 
     def _parcial(self, texto: str) -> None:
-        if self.balao.perguntando:
+        if self.balao.perguntando or self.ensinando or self.revisao:
             return
         # Conversa alheia não aparece: só mostra o que é com ele.
         if texto != HA_FALA:
             if self.atencao.filtrar(texto) is None:
                 return
             self.atencao.prolongar()  # quem começou a falar dentro do prazo termina a frase
+        if self.tour:  # a pergunta continua na tela enquanto a pessoa responde
+            self._mostrar_a_resposta_do_tour("" if texto == HA_FALA else texto)
+            return
         if not self.escrever.linha.text():
             self.escrever.hide()
         if not self.ocupado:
@@ -726,14 +830,15 @@ class Assistente(QObject):
             self.balao.mostrar(texto, "", 15)
 
     def _final(self, texto: str, chamou: bool = False) -> None:
-        if self.ensinando:
-            if (dito := normalizar(texto)) in PRONTO or dito in LARGA_ISSO:
-                self.decidir("sim" if dito in PRONTO else "nao")
+        if self.ensinando or self.revisao:
+            self._na_aula(texto)
             return
         if self.tour:
             if chamou or self.atencao.aberta or tirar_nome(texto) is not None:
                 dito = tirar_nome(texto)
-                self._responder_tour(texto if dito is None else dito)
+                self.do_tour.append(texto if dito is None else dito)
+                self._mostrar_a_resposta_do_tour()
+                self.juntar.start(PAUSA_NO_TOUR)
             return
         if self.balao.perguntando:
             decisao = resposta(texto, para_enviar=self._voz_vale == "enviar")
@@ -757,9 +862,7 @@ class Assistente(QObject):
             if resposta(texto) is False:
                 self.interromper()
             elif pedido and self.agente:
-                # Fala no meio do trabalho corrige o rumo, sem começar de novo.
-                self.agente.acrescentar(pedido)
-                self.balao.mostrar(ouvido=pedido, texto="Certo, vou considerar isso.")
+                self._acrescentar(pedido)
             return
         if not pedido:
             self.avatar.mudar("ouvindo")
@@ -770,7 +873,7 @@ class Assistente(QObject):
     def _atalho(self) -> None:
         """O atalho do teclado: a pessoa fala ou escreve, o que for melhor na hora."""
         if self.ensinando:
-            self.decidir("sim")
+            self._no_painel("sim") if self.olheiro else self.decidir("sim")
             return
         if self.ocupado:
             self.interromper()
@@ -800,44 +903,100 @@ class Assistente(QObject):
         """`com_ele` é falso quando ninguém disse o nome: a IA pode decidir que a conversa era outra."""
         if self._ao_decidir:
             self.decidir("ignorou")  # a pessoa pediu outra coisa: a oferta sai da frente
+        if com_ele and mostrar is None and self._ordem_da_atividade(pedido):
+            return
         if self.ocupado:
             if self.agente:
-                self.agente.acrescentar(pedido)
-                self.balao.mostrar(ouvido=pedido, texto="Certo, vou considerar isso.")
+                self._acrescentar(pedido)
             return
         if self.voz:
             self.voz.parar()
         self._parar.clear()
         self.ocupado, self.resposta = True, ""
         self.avatar.mudar("pensando")
+        self._no_fio("voce", pedido if mostrar is None else mostrar)
         self.balao.mostrar(pedido if mostrar is None else mostrar, "")
         self.vigia.start(50)
+        if com_ele and mostrar is None:
+            self._nova_etapa(pedido)
         if com_ele:
             self.demora.start(1800)
         self.fila.put((pedido, com_ele))
 
+    def _acrescentar(self, texto: str) -> None:
+        """Fala no meio do trabalho corrige o rumo, sem começar de novo."""
+        self.agente.acrescentar(texto)
+        self.relato.anotar(f"a pessoa disse no meio: “{texto}”")
+        self._no_fio("voce", texto)
+        self._nova_etapa(texto)
+        self.balao.mostrar(ouvido=texto, texto="Certo, vou considerar isso.")
+
     def _trabalhar(self) -> None:
         while True:
             pedido, com_ele = self.fila.get()
-            inicio = time.monotonic()
+            inicio, chamadas, gasto = time.monotonic(), self.gastos.chamadas(), self.gastos.gasto()
+            self.relato.comecar(pedido)
+            como = ""
             try:
-                if com_ele and (aula := aula_pedida(pedido)) and (dito := self._aula(*aula, pedido)):
-                    self.respondeu.emit(dito)
-                    continue
-                self.ultimo_pedido = pedido
-                if rapido := interpretar(pedido):
-                    self.respondeu.emit(self._na_hora(*rapido))
-                elif com_ele and (licao := self._ferramentas().licoes.igual(pedido)) and not licao.muda:
-                    self.respondeu.emit(self._repetir(pedido, licao))
-                elif com_ele and (alvo := alvo_na_tela(pedido)) and (dito := self._no_alvo(pedido, *alvo)):
-                    self.respondeu.emit(dito)
-                else:
-                    self.gastos.pedido()
-                    self.respondeu.emit(self._agente().conversar(pedido if com_ele else f"{pedido}\n{SEM_NOME}"))
-                self.registro.info("pedido atendido em %.1f s", time.monotonic() - inicio)
+                dito, como = self._atender(pedido, com_ele)
+                self.respondeu.emit(dito)
+                custou = dolar(self.gastos.gasto() - gasto, 3)
+                self.registro.info("pedido atendido em %.1f s, %s", time.monotonic() - inicio, custou)
+            except (RuntimeError, ErroMao) as erro:  # já vem explicado: o caminho no código não ajudaria ninguém
+                dito = explicar(erro)
+                self.registro.warning("pedido: %s", registro.sem_chave(dito))
+                self.falhou.emit(dito)
             except Exception as erro:
+                dito = explicar(erro)
                 self.registro.exception("pedido")
-                self.falhou.emit(explicar(erro))
+                self.falhou.emit(dito)
+            if dito.strip() == NADA or como == "conversa":
+                self.relato.largar()  # não era com ele, ou não era pedido
+            else:
+                gasto = max(0.0, self.gastos.gasto() - gasto)
+                self.relato.terminar(dito, como, max(0, self.gastos.chamadas() - chamadas), gasto)
+
+    def _atender(self, pedido: str, com_ele: bool) -> tuple[str, str]:
+        """(a resposta, por onde o pedido foi). O que dá para fazer sem a IA vem antes: é na hora e não custa."""
+        if (eco := so_concorda(pedido)) is not None and not pergunta(self.resposta_anterior):
+            return self._dizer(eco) if eco and com_ele else "", "conversa"
+        if com_ele and (dito := self._continuar(pedido)):
+            return dito, "como ensinado, sem IA"
+        if com_ele and (aula := aula_pedida(pedido)) and (dito := self._aula(*aula, pedido)):
+            return dito, "aula"
+        if com_ele and (apelido := apelido_dito(pedido)):
+            return self._apelidar(*apelido), "apelido"
+        self.ultimo_pedido = pedido
+        if rapido := interpretar(pedido):
+            return self._na_hora(*rapido), "sem IA"
+        if com_ele and (licao := self._ensinada(pedido)) and not licao.muda:
+            return self._repetir(pedido, licao), "como ensinado, sem IA"
+        if com_ele and (nome := programa_pedido(pedido)) and (dito := self._abrir_ensinado(pedido, nome)):
+            return dito, "como ensinado, sem IA"
+        if com_ele and (alvo := alvo_na_tela(pedido)) and (dito := self._no_alvo(pedido, *alvo)):
+            return dito, "botão na tela"
+        if com_ele and (nome := programa_pedido(pedido)) and len(atalhos.achar(nome, exato=True, loja=False)) == 1:
+            return self._na_hora("abrir", nome), "sem IA"
+        self.gastos.pedido()
+        agente = self._agente()
+        if self.ferramentas:
+            self.ferramentas.parada = None  # daqui em diante, “continua” é com a IA
+        dito = agente.conversar(pedido if com_ele else f"{pedido}\n{SEM_NOME}")
+        if isinstance(agente, AgenteJunto) and not agente.pagas:
+            self.gastos.de_graca()
+        return dito, getattr(agente, "quem", agente.modelo)
+
+    def _cabe_no_limite(self) -> bool:
+        """Passou do limite do dia, só continua com o sim da pessoa. Vale também no meio de um pedido comprido."""
+        limite = self.config.limite_diario
+        de_graca = self.config.url and self._conta() != "gemini"  # ou cobrado por alguém cujo preço o Piko não conhece
+        if de_graca or self.gastos.cabe(limite):
+            return True
+        detalhes = [("Gasto", self.gastos.hoje()), ("Se continuar", f"pergunto de novo depois de mais {dolar(limite)}")]
+        if not self.autorizar("Passei do limite de gasto de hoje. Continuo?", detalhes):
+            return False
+        self.gastos.liberar()
+        return True
 
     # --- ensinar: a thread do agente espera a pessoa mostrar ---
 
@@ -872,14 +1031,59 @@ class Assistente(QObject):
             dito = f"Aprendi. {feito}"
         return self._dizer(dito)
 
+    def _ensinada(self, pedido: str):
+        """A tarefa que ela pediu, com as mesmas palavras ou com outras. Com outras, ele pergunta uma vez e aprende."""
+        f = self._ferramentas()
+        if licao := f.licoes.igual(pedido):
+            return licao
+        if (nome := programa_pedido(pedido)) and f.licoes.aberto_como(nome):
+            return None  # “abre o Saibweb” é só abrir, e não a tarefa que começa por ele
+        if f.licoes.tarefas(pedido) or not (licao := f.licoes.talvez(pedido)):
+            return None
+        f.novo_pedido(pedido)
+        return f.confirmar_tarefa(licao, pedido)
+
+    def _abrir_ensinado(self, pedido: str, nome: str) -> str:
+        """“Abre o Saibweb”, depois de uma aula em que ela o abriu."""
+        f = self._ferramentas()
+        if not (passo := f.licoes.aberto_como(nome)):
+            return ""
+        f.novo_pedido(pedido)
+        try:
+            f.abrir_ensinado(passo)
+        except (NaoDeu, ErroMao, PessoaNoComando) as erro:
+            return self._dizer(f"Não consegui abrir: {erro}.")
+        return self._dizer(f"Abri {passo.alvo}.")
+
+    def _apelidar(self, apelido: str, nome: str) -> str:
+        """“Quando eu falar base de vendas, é o relatório do Saibweb.” Fica nas anotações, onde dá para apagar."""
+        self._guardar_nota(f"“{apelido}” é o mesmo que “{nome}”")
+        if self.agente:
+            self.agente.recomecar()  # as anotações só vão no começo da conversa
+        return self._dizer(f"Anotado: quando você falar {apelido}, é {nome}.")
+
     def _repetir(self, pedido: str, licao) -> str:
         """Uma tarefa ensinada em que nada muda: o programa faz sozinho, sem a IA."""
         f = self._ferramentas()
         f.novo_pedido(pedido)
+        return self._ate_o_fim(lambda: f.repetir(licao, {}))
+
+    def _continuar(self, pedido: str) -> str:
+        """“Continua”, depois que uma tarefa ensinada parou no meio. Vazio se não for isso."""
+        f = self.ferramentas
+        if not f or not f.parada or not (como := continua_dito(pedido)):
+            return ""
+        f.novo_pedido(pedido)
+        return self._ate_o_fim(lambda: f.continuar(pula=como == "proximo"))
+
+    def _ate_o_fim(self, fazer: Callable[[], object]) -> str:
         try:
-            f.repetir(licao, {})
-        except (NaoDeu, ErroMao, PessoaNoComando) as erro:
-            return self._dizer(f"Não consegui terminar: {erro}.".split(". Resolva esse passo")[0] + ".")
+            fazer()
+        except PessoaNoComando:
+            return self._dizer("Parei porque outra janela veio para a frente. Quando quiser, diga “continua”.")
+        except (NaoDeu, ErroMao) as erro:
+            porque = str(erro).split(". Resolva esse passo")[0].rstrip(".")
+            return self._dizer(f"{porque[:1].upper()}{porque[1:]}. {COMO_SEGUIR}")
         return self._dizer("Pronto, fiz como você me ensinou.")
 
     def mostrar_lugar(self, fala: str, alvos: list) -> tuple[float, float] | None:
@@ -902,41 +1106,6 @@ class Assistente(QObject):
         self.avatar.mudar("pensando")
         self._decidiu.set()
 
-    def acompanhar(self, titulo: str, olheiro) -> bool:
-        """A pessoa mexe no programa até tocar em Pronto. Falso se ela desistir."""
-        self._sim = False
-        self._decidiu.clear()
-        self.ensinando = True
-        if self.observador:
-            self.observador.desligar()  # os dois olhariam os mesmos cliques
-        self.pede_aula.emit(titulo, bool(olheiro))
-        try:
-            if olheiro:
-                olheiro.contar = lambda passos: self.passos_vistos.emit(
-                    [(f"{i}.", p.descrever_agora()) for i, p in enumerate(passos, 1)]
-                )
-                self._falar("Estou olhando. Faz do seu jeito, e no fim toque em Pronto.")
-                olheiro.comecar()
-            else:
-                self._falar(titulo)
-            self._esperar_a_pessoa()
-        finally:
-            if olheiro:
-                if not olheiro.fila.empty():  # num computador lento, a pessoa acaba antes de ele entender tudo
-                    self._falar("Um instante, estou anotando os passos.")
-                olheiro.terminar()
-            self.ensinando = False
-            if self.observador and self.config.observar:
-                self.observador.ligar()
-        return bool(self._sim)
-
-    def _abrir_aula(self, titulo: str, com_passos: bool) -> None:
-        self._ao_decidir = None  # uma oferta aberta sai da frente
-        self.avatar.mudar("ouvindo")
-        dica = "Ou diga “pronto”" if self.ouvido and self.ouvido.vivo and not self.nuvem else ""
-        passos = [("", "Os passos aparecem aqui enquanto você faz.")] if com_passos else []
-        self.balao.perguntar(titulo, passos, "", dica, ("Cancelar", "Pronto"))
-
     def _esperar_a_pessoa(self) -> None:
         while not self._decidiu.wait(0.1):
             if self._parar.is_set():
@@ -947,12 +1116,22 @@ class Assistente(QObject):
     def _fechar_pergunta(self) -> None:
         self.quadro.fechar_mira()
         self.balao.fechar_pergunta()
+        if self.painel.modo in ("ensinando", "conferindo"):
+            self._fechar_painel()
+
+    def _mostrar_andamento(self, texto: str) -> None:
+        """Repetindo uma lição, a lista já diz em que passo ele está."""
+        if not (self.painel.modo == "repetindo" and texto.startswith("Passo ")):
+            self.balao.mostrar(ouvido="", texto=texto)
 
     def _no_alvo(self, pedido: str, acao: str, nome: str) -> str:
         """“Onde eu clico?” e “clica em…”: acha o botão sem a IA grande. Vazio quando não dá para ter certeza."""
-        decidir = None
-        if self.config.url == GEMINI[1] and self.config.modelo == AUTOMATICO:
-            chave = ler_chave(self._conta())
+        decidir, conta, chave = None, self._conta(), ler_chave(self._conta())
+        gratis = ler_chave("nvidia") if "nvidia" == conta or self.config.modelo == JUNTOS else ""
+        if gratis and not (isinstance(self.agente, AgenteJunto) and self.agente.fora_do_ar):
+            if acao == "apontar":  # clicar pelo sentido pede certeza, e a NVIDIA não diz a dela
+                decidir = lambda pergunta, opcoes: escolher_de_graca(gratis, pedido, pergunta, opcoes)  # noqa: E731
+        elif conta == "gemini" and self.config.modelo in FILAS:
             decidir = lambda pergunta, opcoes: escolher(chave, pedido, pergunta, opcoes, self.gastos.somar)  # noqa: E731
         dito = self._ferramentas().no_alvo(pedido, acao, nome, decidir)
         return self._dizer(dito) if dito else ""
@@ -1052,13 +1231,23 @@ class Assistente(QObject):
         if self.voz and self.config.falar:
             self.avatar.mudar("falando")
 
+    def _desistiu_do_nome(self) -> None:
+        """A caixa fechou sem texto. Com texto, quem limpa é `_escreveu_nome`, que vem logo depois de ela fechar."""
+        self.nomeando = None
+
     def _acabou(self) -> None:
         self.ocupado = False
         self.demora.stop()
 
     def _respondeu(self, texto: str) -> None:
         self._acabou()
+        self._acabou_a_licao()
+        self._acabou_a_etapa()
         self.resposta_anterior = texto.strip()
+        if texto.strip() == NADA and self.fio:
+            self.fio.pop()  # não era com ele: a conversa da sala não vai para o celular
+        else:
+            self._no_fio("piko", "Parei." if self._parar.is_set() else texto.strip() or "Pronto.")
         self.atencao.prolongar()
         if self._parar.is_set():
             self.balao.mostrar("", "Parei.", 4)
@@ -1076,7 +1265,10 @@ class Assistente(QObject):
 
     def _falhou(self, texto: str) -> None:
         self._acabou()
+        self._acabou_a_licao(texto)
+        self._acabou_a_etapa(falhou=True)
         self.conversa = False
+        self._no_fio("piko", texto)
         self._descansar()
         self.balao.mostrar(texto=texto, segundos=15)
 
@@ -1088,7 +1280,7 @@ class Assistente(QObject):
         if self.tour or self.balao.perguntando:  # a voz acabou de ler a pergunta: ela continua na tela
             self.avatar.mudar("ouvindo")
             return
-        self.avatar.mudar("repouso" if self.conector or self._acordado() else "dormindo")
+        self.avatar.mudar("repouso" if self._ao_alcance() else "dormindo")
         self.atencao.prolongar()
         self.balao.some.start(90_000 if self.escrever.isVisible() else 9000)
 
@@ -1104,6 +1296,7 @@ class Assistente(QObject):
     def interromper(self) -> None:
         """Para de falar e abandona o que ainda não fez."""
         self._parar.set()
+        self.relato.anotar("a pessoa mandou parar")
         self.interrompido_em = time.monotonic()
         if self.agente:
             self.agente.cancelar()
@@ -1112,16 +1305,30 @@ class Assistente(QObject):
             self.balao.mostrar(texto="Parando…")
 
     def _vidro(self, sim: bool) -> None:
-        for janela in (self.avatar, self.balao):
-            atravessar(janela, sim)
+        """O programa ainda não viu o botão do mouse subir quando o clique já foi. Se nessa hora o mascote volta a tapar
+        o Salvar, é como se a pessoa tivesse soltado fora dele, e nada é salvo. Por isso ele espera um pouco."""
+        if not sim:
+            self.volta.start()
+            return
+        self.volta.stop()
+        for janela in (self.avatar, self.balao, self.painel):
+            atravessar(janela, True)
+
+    def _segurar_o_mouse(self) -> None:
+        self.volta.stop()
+        for janela in (self.avatar, self.balao, self.painel):
+            atravessar(janela, False)
 
     # --- conversa por escrito, no balão ---
 
     def _enviou(self, texto: str) -> None:
-        if self.tour:
+        if self.nomeando is not None:
+            self._escreveu_nome(texto)
+        elif self.tour:
+            self._esquecer_pedacos()  # escreveu: vale o que está escrito
             self._responder_tour(texto)
         else:
-            self.pedir(texto)
+            self.pedir(tirar_nome(texto) or texto)
 
     def _abrir_caixa(self, exemplo: str = "", focar: bool = False) -> None:
         """A caixa de resposta, entre o mascote e o balão."""
@@ -1135,6 +1342,10 @@ class Assistente(QObject):
             self.escrever.hide()
 
     def _sem_caixa(self) -> None:
+        self.painel.folga = 0
+        if self.painel.isVisible():
+            self.painel.acompanhar()
+        QTimer.singleShot(0, self, self._desistiu_do_nome)
         self.balao.folga = 0
         if self.balao.isVisible():
             self.balao.acompanhar()
@@ -1144,7 +1355,9 @@ class Assistente(QObject):
         if self.ocupado or self.balao.perguntando:
             return
         self.tour = Tour(Rotina.de(self.config.rotina))
-        self._perguntar_do_tour("Vamos lá! São quatro perguntas rápidas. Para parar, responda “depois”.\n\n")
+        self._perguntar_do_tour(
+            "Vamos lá! São quatro perguntas rápidas. “Volta” corrige a anterior, e “depois” para.\n\n"
+        )
 
     def _perguntar_do_tour(self, antes: str = "") -> None:
         pergunta, exemplo = self.tour.pergunta
@@ -1154,9 +1367,38 @@ class Assistente(QObject):
         self.atencao.prolongar(60)
         self._abrir_caixa(f"Ex.: {exemplo}", focar=True)
 
+    def _mostrar_a_resposta_do_tour(self, falando: str = "") -> None:
+        """O que ele já ouviu, com a pergunta ainda na tela. Se a pessoa voltou a falar, a espera recomeça."""
+        self.atencao.prolongar(60)
+        self.avatar.mudar("ouvindo")
+        self.balao.mostrar(ouvido=" ".join([*self.do_tour, falando]).strip() or self.tour.quanto)
+        if self.juntar.isActive():
+            self.juntar.start(PAUSA_NO_TOUR)
+
+    def _esquecer_pedacos(self) -> None:
+        self.juntar.stop()
+        self.do_tour = []
+
+    def _fechar_resposta_do_tour(self) -> None:
+        """Passou um tempo sem fala: os pedaços viram uma resposta só."""
+        if self.tour and self.ouvido and self.ouvido.em_fala:
+            self.juntar.start(PAUSA_NO_TOUR)
+            return
+        dito = " ".join(self.do_tour)
+        self._esquecer_pedacos()
+        if self.tour and dito:
+            self._responder_tour(dito)
+
     def _responder_tour(self, texto: str) -> None:
-        if normalizar(texto) in LARGA_ISSO | {"depois", "parar", "para", "agora nao"}:
+        limpo = normalizar(texto)
+        if limpo in LARGA_ISSO | {"depois", "parar", "para", "agora nao"}:
             self._acabar_tour("Tudo bem, guardei o que você já contou. É só me chamar para continuar.")
+            return
+        if VOLTA.fullmatch(limpo):
+            apagou = self.tour.voltar()
+            self.config.rotina = asdict(self.tour.rotina)
+            self.config.salvar()
+            self._perguntar_do_tour("Apaguei a última resposta.\n\n" if apagou else "Esta é a primeira pergunta.\n\n")
             return
         self.tour.responder(texto)
         self.config.rotina = asdict(self.tour.rotina)  # guarda a cada resposta: se parar no meio, nada se perde
@@ -1274,6 +1516,7 @@ class Assistente(QObject):
 
     def _acabar_tour(self, recado: str) -> None:
         self.tour = None
+        self._esquecer_pedacos()
         self.escrever.linha.clear()
         self.escrever.hide()
         self.atencao.prolongar(0)
@@ -1292,9 +1535,11 @@ class Assistente(QObject):
         self.pergunta.emit(titulo, list(detalhes), NOMES.get(sempre, sempre))
         self._esperar_a_pessoa()
         self.registro.info("cartão: %s", self._sim or "não")
+        self.relato.cartao(titulo, self._sim)
         return self._sim
 
     def _perguntar(self, titulo: str, detalhes: list, sempre: str) -> None:
+        self._segurar_o_mouse()  # o clique dela no cartão não pode passar para o programa de trás
         self._ao_decidir = None  # este cartão é de quem está trabalhando: a oferta fica para depois
         palavras = set(normalizar(titulo).split())
         if palavras & (set(PERIGOSOS) - {"enviar"} | {"terminal", "comprar", "site", "executar"}):
@@ -1311,6 +1556,7 @@ class Assistente(QObject):
 
     def oferecer(self, titulo: str, detalhes: list, botoes: tuple[str, str], fazer: Callable[[str], None]) -> None:
         """Um cartão que não segura ninguém: `fazer` recebe sim, nao ou sempre quando a pessoa clicar."""
+        self._segurar_o_mouse()
         self._ao_decidir, self._voz_vale = fazer, "nada"
         self.avatar.mudar("ouvindo")
         self.balao.perguntar(titulo, detalhes, "", "", botoes)
@@ -1327,6 +1573,8 @@ class Assistente(QObject):
         if self.nuvem:
             self.atencao.prolongar(0)
         self.balao.fechar_pergunta()
+        if self.painel.modo == "conferindo":
+            self._fechar_painel()
         self.avatar.mudar("pensando")
         self._decidiu.set()
 
@@ -1395,7 +1643,8 @@ class Assistente(QObject):
             destino.addAction(novo)
 
         item(menu, f"Escrever um pedido\t{self.atalho}", lambda: self.escrever.abrir(self.avatar))
-        item(menu, "Microfone", self.alternar_microfone, self._acordado())
+        item(menu, "Microfone", self._microfone_do_menu, self._acordado())
+        item(menu, "Falar pelo celular…", self.abrir_celular, bool(self.celular))
         item(menu, "Demonstração", self.apresentar)
         ensinar = menu.addMenu("Me ensinar")
         item(ensinar, "Contar o meu dia…", self.comecar_tour)
@@ -1411,8 +1660,13 @@ class Assistente(QObject):
         for nome, modelo in MODELOS.items():
             ativo = self.config.modelo == modelo and not self.config.url
             item(m, nome, lambda x=modelo: self._escolher_claude(x), ativo)
-        item(m, "Gemini, com a sua chave", self.usar_gemini, self.config.url == GEMINI[1])
-        item(m, "Outro: Ollama…", self.pedir_outro_modelo, bool(self.config.url) and self.config.url != GEMINI[1])
+        juntos = self.config.url == GEMINI[1] and self.config.modelo == JUNTOS
+        item(m, "NVIDIA e Gemini juntos, para gastar menos", self.usar_juntos, juntos)
+        for nome, modelo in (("Gemini, econômico", AUTOMATICO), ("Gemini, mais capaz e mais caro", CAPAZ)):
+            ativo = self.config.url == GEMINI[1] and self.config.modelo == modelo
+            item(m, nome, lambda x=modelo: self.usar_gemini(x), ativo)
+        item(m, "NVIDIA, grátis para testar", self.usar_nvidia, self.config.url == NVIDIA[1])
+        item(m, "Outro: Ollama…", self.pedir_outro_modelo, bool(self.config.url) and self._conta() == "outro")
         m.addSeparator()
         item(m, "Trocar a chave do Claude", self.pedir_chave)
         if ler_chave("gemini"):
@@ -1436,7 +1690,12 @@ class Assistente(QObject):
         if getattr(sys, "frozen", False) and sys.platform == "win32":
             ligado = abrir_com_o_windows()
             item(a, "Abrir junto com o Windows", lambda: abrir_com_o_windows(not ligado), ligado)
+        teto = self.config.limite_diario
+        item(a, f"Limite de gasto por dia: {dolar(teto) if teto else 'sem limite'}…", self.mudar_limite)
+        item(a, "Guardar o histórico dos pedidos", self._trocar_historico, self.config.historico)
         item(a, "Copiar diagnóstico", self.copiar_diagnostico)
+        if self.config.historico:
+            item(a, "Copiar diagnóstico com o histórico", lambda: self.copiar_diagnostico(com_historico=True))
         menu.addSeparator()
         if do_mes := self.gastos.mes():
             menu.addAction(do_mes).setEnabled(False)
@@ -1445,6 +1704,18 @@ class Assistente(QObject):
         item(menu, "Sair", self.sair)
         self._menu_aberto = menu  # sem guardar, o Qt apaga o menu
         return menu
+
+    def mudar_limite(self) -> None:
+        agora = f"{self.config.limite_diario:.2f}".replace(".", ",")
+        dito = pedir_texto("Quantos dólares posso gastar por dia com a IA? Com 0, não tem limite.", agora)
+        if not dito:
+            return
+        try:
+            self.config.limite_diario = max(0.0, float(numero(dito)))
+        except ValorInvalido:
+            self.balao.mostrar("", f"Não entendi “{dito}”. Escreva só o valor, como 1,50.", 8)
+            return
+        self.config.salvar()
 
     def _ensinar_pelo_menu(self, tipo: str) -> None:
         como = tipo == "como"
@@ -1469,22 +1740,32 @@ class Assistente(QObject):
     def abrir_ajustes(self) -> None:
         licoes = self.ferramentas.licoes if self.ferramentas else Licoes()
         copiar = lambda: QGuiApplication.clipboard().setText(licoes.para_o_projeto())  # noqa: E731
-        rotina = Rotina.de(self.config.rotina).texto()
-        janela = Ajustes(self.config.instrucoes, self.config.notas, rotina, licoes.lista, copiar)
+        rotina = Rotina.de(self.config.rotina)
+        janela = Ajustes(self.config.instrucoes, self.config.notas, rotina.linhas(), licoes.lista, copiar)
         if janela.exec():
             for licao in janela.apagadas:
                 licoes.apagar(licao)
+            if janela.esquecidas:
+                self.config.rotina = asdict(rotina.sem(janela.esquecidas))
             self.config.instrucoes, self.config.notas = janela.resultado()
             self.config.salvar()
             if self.agente and not self.ocupado:
                 self.agente.recomecar()
 
-    def copiar_diagnostico(self) -> None:
+    def _trocar_historico(self) -> None:
+        self._trocar("historico")
+        self.relato.ligar(self.config.historico)
+        dito = "Vou guardar por uma semana, só aqui." if self.config.historico else "Apaguei e parei de guardar."
+        self.balao.mostrar("", dito, 5)
+
+    def copiar_diagnostico(self, com_historico: bool = False) -> None:
         extra = {
             "endereço": "outro" if self.config.url else "Claude",
             "gasto por dia": self.gastos.por_dia(),
+            "chamadas à IA hoje": self.gastos.tamanho(),
             "lições": len((self.ferramentas.licoes if self.ferramentas else Licoes()).lista),
             "microfone": f"{self.config.escuta or 'não escolhido'}, {'ligado' if self._acordado() else 'desligado'}",
+            "celular": ("com a página aberta" if self.celular.presente else "ligado") if self.celular else "desligado",
             "eco": bool(self.ouvido and self.ouvido.eco and self.ouvido.eco.ativo),
             "atalho": self.atalho or "nenhum",
             "leitor de texto do Windows": letras.situacao(),
@@ -1493,8 +1774,12 @@ class Assistente(QObject):
             extra["transcrição"] = self.ouvido.transcritor.modelos[0]
         with contextlib.suppress(ErroMao):
             extra["agent-desktop"] = ".".join(map(str, (self.mao or Mao()).versao()))
-        QGuiApplication.clipboard().setText(registro.diagnostico(self.config.modelo, extra))
-        self.balao.mostrar("", "Copiei. É só colar onde for pedir ajuda.", 6)
+        texto, dito = registro.diagnostico(self.config.modelo, extra), "Copiei. É só colar onde for pedir ajuda."
+        if com_historico:
+            texto += f"\n\n--- O que foi pedido e o que eu fiz ---\n\n{self.relato.texto() or '(nada ainda)'}"
+            dito = "Copiei, com os últimos pedidos. Tire os nomes de clientes antes de colar num lugar público."
+        QGuiApplication.clipboard().setText(texto)
+        self.balao.mostrar("", dito, 8)
 
     def _trocar(self, nome: str) -> None:
         setattr(self.config, nome, not getattr(self.config, nome))
@@ -1511,6 +1796,8 @@ class Assistente(QObject):
             self.config.salvar()
         if self.ouvido:
             self.ouvido.desligar()
+        if self.celular:
+            self.celular.desligar()  # a chave fica: na volta, a página do celular se liga sozinha
         QApplication.quit()
 
 

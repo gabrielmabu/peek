@@ -15,6 +15,7 @@
 | [PyWinRT](https://github.com/pywinrt/pywinrt) | usar o leitor de texto que já vem no Windows | MIT |
 | [pypdfium2](https://github.com/pypdfium2-team/pypdfium2) e [PDFium](https://pdfium.googlesource.com/pdfium/) (Google) | ler PDF | Apache-2.0 e BSD-3-Clause |
 | [Pillow](https://python-pillow.org) | reduzir a imagem da tela | MIT-CMU |
+| [segno](https://github.com/heuer/segno) | desenhar o QR code do celular | BSD-3-Clause |
 | [Gabarito](https://github.com/naipefoundry/gabarito) (Naipe Foundry) | letra da página do projeto | OFL 1.1 |
 
 No [Piko para celular](celular/README.md) vão só o [Kotlin](https://github.com/JetBrains/kotlin) e o

@@ -9,6 +9,97 @@
 - **Gemini, Claude ou NVIDIA,** com a sua chave. A da NVIDIA é grátis para testar, só lê texto e não serve para o banco.
 - **Banco que se protege:** percebe quando não vê a tela, e pode copiar a chave e se desligar para você terminar.
 
+## 0.4.3
+
+- **Lê a página que acabou de abrir.** Se ela ainda estava montando e mudava no meio da leitura, ele recebia um erro e
+  gastava outra resposta da IA. Agora espera um segundo e lê de novo.
+
+## 0.4.2
+
+- **Escolhe nas listas que o site desenha.** Muito sistema na web não usa a lista do navegador, e o texto escrito nela
+  não vale: só a opção escolhida. O Piko abre a lista, escolhe e confere no campo. Entende o nome aproximado: "vendas
+  com imposto" acha "Vendas com impostos". Se a opção não existir, ele diz quais há, e o que estava escolhido fica.
+- **Na aula, abrir a lista e escolher é um passo só,** com o nome do campo e a opção. Outro dia, dá para pedir outra.
+- **Na aula, a linha clicada numa tabela pode ser sempre a mesma.** Ao ensinar "exportar a base de vendas", o relatório
+  "59 - Relatório de vendas" entra como fixo. Já o cliente ou o pedido, ele pergunta. Dá para trocar na conferência.
+- **Não diz mais que você está mexendo quando ninguém mexeu.** Um mouse ou teclado sem fio pode mandar sinal parado, e o
+  Piko tomava isso por digitação e travava. Agora só conta clique, tecla ou o cursor andando. Se você clicar ou digitar,
+  ele olha a tela de novo uma vez. No resto do pedido, a vez é dele: espera uma pausa curta e segue.
+- **A atividade com nome aparece na tela.** Diga "vamos fazer uma tarefa chamada exportar base de vendas", e cada pedido
+  vira uma etapa na lista, com o que ele fez e o que não deu. Ela continua de um pedido para o outro, e aparece também no
+  celular. Toque no nome para trocar. "Mostra as etapas" traz a lista de volta, e "encerra a atividade" termina.
+- **Clica na caixinha, e não na frase em cima dela,** quando o campo ou a lista do site tem o nome escrito ao lado.
+- **Um clique seu no meio de uma tarefa ensinada** não para mais a tarefa: ele espera você terminar e faz o passo.
+- **O clique em Salvar não se perde mais com o mascote em cima do botão.** Em programa lento, ele voltava a tapar o botão
+  cedo demais.
+- **Pergunta menos sobre produto e cliente:** nome que estava escrito numa tela, ou na aula, não é mais palpite da IA.
+
+## 0.4.1
+
+- **NVIDIA e Gemini juntos**, no menu Modelo. A NVIDIA faz de graça o que consegue. O Gemini econômico entra no resto:
+  vários itens numa tabela, foto, correção, ou quando ela erra, demora ou sai do ar. O histórico diz quem atendeu e por
+  quê, e o gasto do dia mostra quantos pedidos saíram de graça.
+- **NVIDIA na primeira janela**, sozinha ou junto com o Gemini. "Onde eu clico?" agora aponta o botão também com ela.
+- **"Pelo celular" na escolha de quem ouve.** Em computador sem microfone, é a opção que aparece.
+- **A página do celular não diz mais que caiu** quando você sai dela e volta. Antes, o aviso ficava por 20 segundos.
+- **Não diz que gravou sem ter gravado.** Se faltar um dado e a IA não perguntar, o próprio Piko pergunta.
+- **Produto ou cliente que você não disse** aparece no cartão, como já acontecia com a quantidade. Num teste, não havia
+  refrigerante na lista, e a IA pôs água.
+- "No Painel de Vendas, clica em Filtrar" é feito na hora, sem IA, se essa janela estiver na frente.
+
+## 0.4.0
+
+- **Ensinar passo a passo, com a lista na tela.** Enquanto você faz a tarefa, cada coisa aparece com um número: abrir o
+  Chrome, entrar no sistema, exportar, abrir o arquivo baixado, mudar a planilha, salvar. Dá para apagar o que saiu
+  errado, trocar o nome, tocar em **Novo passo** ou dizer "segundo passo, abrir o sistema". Você confere antes de guardar.
+- **Abre sozinho o que você abriu na aula:** o programa, o site no mesmo navegador e o arquivo baixado, mesmo com outro
+  número no nome. Se o sistema pedir a senha, ele espera você entrar e continua. No Excel, responde ao aviso da extensão
+  e habilita a edição, se for preciso. Ligar macro sempre pede o seu sim.
+- **Datas que andam:** o primeiro dia do mês, ontem e hoje são guardados assim, e não com o dia em que você ensinou.
+- **Parou no meio? Diga "continua".** Ele segue do passo em que parou. Se você já fez aquele, diga "próximo".
+- **Apelidos.** Peça a tarefa com outras palavras, e ele pergunta uma vez se é a mesma. "Quando eu falar faturamento, é
+  a base de vendas" vale para todos os pedidos. Fica em **O que eu sei de você**, onde dá para apagar.
+- **Falar pelo celular.** Um QR code abre a página do Piko no celular, no mesmo Wi-Fi. Você dita pelo teclado dele, vê a
+  resposta e a lista dos passos, e responde ao cartão. Não instala nada.
+- **O que você muda no Excel** durante a aula vira um passo escrito: que coluna saiu, que fórmula entrou. Quem refaz é a
+  IA, com a planilha do dia.
+- **Menu de site feito de blocos,** que não dizem ser botões, agora tem nome e pode ser clicado.
+- Sem microfone, ele avisa antes de baixar 620 MB para nada, e acha um que você ligou depois de abrir o programa.
+
+## 0.3.1
+
+- **Não clica mais no lugar de antes.** Depois de cada clique, ele espera a tela responder e olha de novo. O botão mudar
+  de cor, o relógio da página ou a barra do navegador ainda não contam como resposta. Se a tela mudou desde a imagem em
+  que a IA escolheu o ponto, ele não clica: mostra a tela nova e escolhe outra vez. Se a página ainda estava carregando,
+  ele espera um segundo e confere o botão de novo. Em vídeo e animação, que mudam sem parar, o clique vale na segunda
+  tentativa.
+- **Avisa quando nada mudou** depois de um clique, em vez de seguir como se tivesse dado certo.
+- **"Salvar como" e outras janelas que o programa abre por cima** são lidas na hora, também quando quem abre é um site.
+  Enquanto uma delas está aberta, ele não clica na de trás. Se o relatório demora, ele espera e volta assim que ela
+  abre, mesmo que tenha aberto enquanto a IA pensava. Antes, ficava dez segundos parado.
+- **Troca o nome do arquivo** em "Salvar como" escrevendo no campo. Antes, procurava o nome novo na lista dos já usados.
+  Numa pasta cheia, os arquivos contavam como campos e escondiam o do nome. Agora vão à parte, e só o nome deles.
+- **Gasta menos com o Gemini.** A tela lida vai inteira uma vez. Das antigas, vai só o que já não está na nova. Um
+  pedido novo leva o que foi dito, não as telas do anterior. A primeira resposta espera a cópia das instruções, que
+  custa um décimo.
+- **Dois jeitos de usar o Gemini**, no menu Modelo: econômico, com o 3.5 Flash-Lite, que agora é o padrão, e mais
+  capaz, com o 3.6 e o 3.8 Flash de antes.
+- **NVIDIA no menu Modelo**, com a chave grátis de teste deles. Esse modelo só recebe texto: usa o que está escrito na
+  tela, e pede para você mostrar o que não achar. Não serve para dado sigiloso.
+- **Limite de gasto por dia:** passou de US$ 1, ele pergunta antes de continuar, também no meio de um pedido. O valor
+  muda em Ajustes.
+- "Okay", "tá bom" e "obrigado" não vão mais para a IA. "Abre o…", com o nome exato de um atalho, também não.
+- **Histórico dos pedidos:** o que você pediu, onde ele mexeu e o que respondeu. Fica no computador por uma semana, sem
+  o que foi digitado, e vai junto do diagnóstico só se você escolher.
+- **Menos cartões:** o sim para abrir um programa já vale para o mouse e o teclado nele, naquele pedido. A janela que
+  ele abre por cima não pergunta de novo. Site ganhou "sempre". Salvar, enviar e apagar continuam com cartão próprio.
+- **Nome parecido:** "Cloud Desktop" vira a pergunta "Abrir o programa Claude?".
+- **"Contar o meu dia" por voz** espera quem parou para pensar, entende "só essas por enquanto" e volta com "volta". O
+  que foi contado pode ser apagado em **O que eu sei de você**.
+- A chave guardada vale na hora, sem fechar e abrir. O diagnóstico conta quando ela não foi guardada.
+- Em programa que desenha os nomes dos campos, um nome que o leitor de imagem pula não deixa mais o campo sem nome.
+- Quando o microfone está mudo, o aviso diz qual é ele e onde olhar.
+
 ## 0.3.0
 
 - **Usa mouse, teclado e imagem** quando a tela não mostra os controles: clicar num ponto, arrastar, rolar, digitar.

@@ -13,7 +13,8 @@ Interessa saber, principalmente:
 - leitura de senha ou de gerenciador de senha e, no computador, de site de banco;
 - arquivo lido, movido, anexado ou executado sem autorização, ou uma arrumação que perca um arquivo;
 - microfone aberto quando a pessoa não chamou, com o Gemini ouvindo;
+- alguém na mesma rede que consiga ler ou mandar pedidos sem o QR code do celular;
 - dado que saia do computador ou do celular para um lugar que a pessoa não escolheu;
-- no celular, um jeito de o Piko ou outro aplicativo apertar o botão do cartão no lugar da pessoa.
+- no Piko para Android, um jeito de ele ou outro aplicativo apertar o botão do cartão no lugar da pessoa.
 
 Só a versão mais recente recebe correções.

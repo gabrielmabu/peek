@@ -7,6 +7,8 @@ import pytest
 
 class OuvidoFalso:
     local = False
+    eco = None
+    transcritor = type("T", (), {"modelos": ["de mentira"]})
 
     def __init__(self):
         self.vivo = self.em_fala = self.largou = False
@@ -36,6 +38,7 @@ def app(tmp_path, monkeypatch):
     a.ouvido, a.relogio, a.pedidos = OuvidoFalso(), [100.0], []
     a.atencao.relogio = lambda: a.relogio[0]
     a.fila.put = lambda par: a.pedidos.append(par[0])
+    a._ha_microfone = lambda: True
 
     def passar(segundos):
         a.relogio[0] += segundos
@@ -205,6 +208,157 @@ def test_chave_recusada_e_pedida_de_novo(app, monkeypatch):
     assert pediu == ["gemini"] and not app.preparando
 
 
+def test_nvidia_confere_a_chave_de_verdade_e_fica_fora_do_limite(app, monkeypatch):
+    import time
+
+    from PySide6.QtWidgets import QApplication
+
+    from piko.assistente import app as modulo
+    from piko.assistente.compativel import NVIDIA, Recusado
+
+    chaves, envios, coladas, cartoes = {}, [], ["errada", "boa"], []
+
+    def pedir(url, chave, corpo=None, prazo=0):
+        envios.append((url, corpo["max_tokens"]))
+        if chave != "boa":
+            raise Recusado("a chave não foi aceita", 401)
+        return {}
+
+    def colar(texto, conta):
+        assert "não para o trabalho de todo dia" in texto
+        chaves[conta] = coladas.pop(0)
+        return True
+
+    def escolher():
+        assert app.usar_nvidia()
+        fim = time.monotonic() + 5
+        while "Conferindo" in app.balao.texto.text() and time.monotonic() < fim:
+            QApplication.processEvents()
+            time.sleep(0.01)
+        return app.balao.texto.text()
+
+    monkeypatch.setattr(modulo, "pedir", pedir)
+    monkeypatch.setattr(modulo, "ler_chave", lambda conta="anthropic": chaves.get(conta, ""))
+    monkeypatch.setattr(modulo, "apagar_chave", lambda conta: chaves.pop(conta))
+    monkeypatch.setattr(app, "_pedir_chave", colar)
+    monkeypatch.setattr(app, "autorizar", lambda *a: cartoes.append(a) or False)
+    assert "Modelo > NVIDIA" in escolher() and not chaves  # a errada foi esquecida
+    assert "Tudo certo" in escolher() and chaves == {"nvidia": "boa"}
+    assert "Tudo certo" in escolher() and not coladas  # guardada: não pede outra vez
+    assert envios[0] == (NVIDIA[1] + "/chat/completions", 1)
+    assert (modulo.Config.ler().modelo, modulo.Config.ler().url) == NVIDIA and app._para_onde() == "NVIDIA"
+    app.gastos.somar("gemini-3.8-flash", {"entrada": 10_000_000})
+    assert app._cabe_no_limite() and not cartoes  # é de graça
+    app.config.url = modulo.GEMINI[1]
+    assert not app._cabe_no_limite() and cartoes
+
+
+def test_nvidia_e_gemini_juntos(app, monkeypatch):
+    import time
+
+    from PySide6.QtWidgets import QApplication
+
+    from piko.assistente import app as modulo
+    from piko.assistente.compativel import JUNTOS, NVIDIA, Demorou, Recusado
+    from piko.assistente.juntos import AgenteJunto
+
+    chaves, pediu, erros = {}, [], {}
+
+    def pedir(url, chave, corpo=None, prazo=0):
+        conta = "nvidia" if url.startswith(NVIDIA[1]) else "gemini"
+        assert chave == chaves[conta] and (corpo or {}).get("model") in (NVIDIA[0], None)
+        if conta in erros:
+            raise erros[conta]
+        return {"data": [{"id": "models/gemini-3.5-flash-lite"}]}
+
+    def escolher():
+        pediu.clear()
+        assert app.usar_juntos()
+        fim = time.monotonic() + 5
+        while "Conferindo" in app.balao.texto.text() and time.monotonic() < fim:
+            QApplication.processEvents()
+            time.sleep(0.01)
+        return app.balao.texto.text()
+
+    monkeypatch.setattr(modulo, "pedir", pedir)
+    monkeypatch.setattr(modulo, "ler_chave", lambda conta="anthropic": chaves.get(conta, ""))
+    monkeypatch.setattr(modulo, "apagar_chave", lambda conta: chaves.pop(conta))
+    monkeypatch.setattr(
+        app, "_pedir_chave", lambda texto, conta: pediu.append(conta) or bool(chaves.setdefault(conta, "k"))
+    )
+    assert "Tudo certo" in escolher() and pediu == ["nvidia", "gemini"]
+    assert (modulo.Config.ler().modelo, modulo.Config.ler().url) == (JUNTOS, modulo.GEMINI[1])
+    assert app._para_onde() == JUNTOS and any(a.isChecked() and "juntos" in a.text() for a in _itens(app._menu()))
+    erros["nvidia"] = Demorou("o modelo demorou demais para responder")  # a fila deles emperra: o Gemini atende
+    assert "Tudo certo" in escolher() and not pediu and len(chaves) == 2
+    del erros["nvidia"]
+    erros["gemini"] = Recusado("a chave não foi aceita", 401)
+    dito = escolher()
+    assert dito.startswith("Gemini: A chave não foi aceita.") and "Modelo > NVIDIA e Gemini juntos" in dito
+    assert list(chaves) == ["nvidia"]  # só a errada foi esquecida
+    erros.clear()
+    assert "Tudo certo" in escolher() and pediu == ["gemini"]
+    app.mao = type("Mao", (), {"janelas": lambda self: []})()
+    agente = app._agente()
+    assert isinstance(agente, AgenteJunto)
+    # O que saiu de graça aparece na conta do dia.
+    vezes = iter([(0, "abri"), (2, "lancei")])
+
+    def conversar(pedido):
+        agente.pagas, dito = next(vezes)
+        agente.porque = "há itens para uma tabela" if agente.pagas else ""
+        return dito
+
+    monkeypatch.setattr(agente, "conversar", conversar)
+    app.gastos.somar("gemini-3.5-flash-lite", {"entrada": 100_000})  # 0,03
+    app._atender("monta um resumo disso", True)
+    assert app._atender("lança estes produtos no pedido", True)[1].endswith("porque há itens para uma tabela")
+    assert app.gastos.hoje().endswith("em 2 pedidos, 1 de graça")
+    chaves.pop("nvidia")
+    app.agente = None
+    assert not isinstance(app._agente(), AgenteJunto)  # sem a chave dela, o Gemini atende tudo
+
+
+def test_quem_acha_o_botao_na_tela(app, monkeypatch):
+    from piko.assistente import app as modulo
+    from piko.assistente.compativel import AUTOMATICO, JUNTOS, NVIDIA
+
+    chaves, quem = {"nvidia": "n", "gemini": "g"}, []
+    monkeypatch.setattr(modulo, "ler_chave", lambda conta="anthropic": chaves.get(conta, ""))
+    monkeypatch.setattr(modulo, "escolher", lambda chave, *a: quem.append(chave) or (0, 1.0))
+    monkeypatch.setattr(modulo, "escolher_de_graca", lambda chave, *a: quem.append(chave) or (0, 0.85))
+
+    class Ferramentas:
+        def no_alvo(self, pedido, acao, nome, decidir):
+            if decidir:
+                decidir("Qual?", ["Salvar"])
+            return ""
+
+    monkeypatch.setattr(app, "_ferramentas", Ferramentas)
+
+    def usado(modelo, url, acao="apontar"):
+        quem.clear()
+        app.config.modelo, app.config.url = modelo, url
+        app._no_alvo("onde eu gravo?", acao, "gravar")
+        return quem
+
+    google = modulo.GEMINI[1]
+    assert usado(*NVIDIA) == ["n"] and usado(JUNTOS, google) == ["n"]
+    assert usado(AUTOMATICO, google) == ["g"] and usado("claude-opus-5-6", "") == []
+    assert usado(*NVIDIA, "clicar") == [] and usado(JUNTOS, google, "clicar") == []
+    assert usado(AUTOMATICO, google, "clicar") == ["g"]
+    app.agente = object.__new__(modulo.AgenteJunto)
+    app.agente.fora_ate = float("inf")  # a NVIDIA não está respondendo: o Gemini acha, por quase nada
+    assert usado(JUNTOS, google) == ["g"] and usado(JUNTOS, google, "clicar") == ["g"]
+
+
+def _itens(menu):
+    for a in menu.actions():
+        yield a
+        if a.menu():
+            yield from _itens(a.menu())
+
+
 def test_escolher_quem_ouve(app, monkeypatch):
     from piko.assistente import app as modulo
 
@@ -350,7 +504,9 @@ def test_sugestao_espera_a_pessoa_parar_e_nao_insiste(app, monkeypatch):
 
 class FerramentasFalsas:
     def __init__(self):
-        self.ultimo_alvo, self.aulas = None, []
+        from piko.licoes import Licoes
+
+        self.ultimo_alvo, self.aulas, self.licoes, self.parada = None, [], Licoes(prontas=None), None
 
     def novo_pedido(self, texto):
         pass
@@ -413,3 +569,128 @@ def test_pronto_por_voz_ou_toque_termina_a_aula(app):
     app._final("deixa pra lá")
     assert app._decidiu.is_set() and app._sim is False
     app.ensinando = False
+
+
+def test_escolher_o_gemini_mais_capaz_vale_e_fica_marcado(app, monkeypatch):
+    from piko.assistente import app as modulo
+    from piko.assistente.config import Config
+
+    monkeypatch.setattr(modulo, "ler_chave", lambda conta="": "k")
+    monkeypatch.setattr(app, "_testar_chave", lambda: None)
+    for modelo, no_menu in ((modulo.AUTOMATICO, "Gemini, econômico"), (modulo.CAPAZ, "Gemini, mais capaz e mais caro")):
+        app.usar_gemini(modelo)
+        opcoes = next(m for m in app._menu().findChildren(modulo.QMenu) if m.title() == "Modelo").actions()
+        assert [a.text() for a in opcoes if a.isChecked()] == [no_menu] and Config.ler().modelo == modelo
+
+
+def test_passou_do_limite_do_dia_ele_pergunta(app, monkeypatch):
+    from piko.assistente import app as modulo
+
+    cartoes, resposta = [], [False]
+    app.autorizar = lambda titulo, detalhes, sempre="": cartoes.append((titulo, dict(detalhes))) or resposta[0]
+    assert app.config.limite_diario == 1.0 and app._cabe_no_limite() and not cartoes
+    app.gastos.somar("gemini-3.6-flash", {"entrada": 2_000_000})  # 1,50
+    assert not app._cabe_no_limite() and "Passei do limite" in cartoes[0][0]
+    assert cartoes[0][1]["Se continuar"] == "pergunto de novo depois de mais US$ 1,00"
+    resposta[0] = True
+    assert app._cabe_no_limite() and app._cabe_no_limite() and len(cartoes) == 2  # o sim vale até gastar mais um dólar
+    monkeypatch.setattr(modulo, "pedir_texto", lambda *a, **k: "2,50")
+    app.mudar_limite()
+    assert app.config.limite_diario == 2.5 and modulo.Config.ler().limite_diario == 2.5
+    monkeypatch.setattr(modulo, "pedir_texto", lambda *a, **k: "muito")
+    app.mudar_limite()
+    assert app.config.limite_diario == 2.5
+
+
+def test_okay_solto_nao_vai_para_a_ia(app):
+    class IA:
+        modelo, vistos = "m", []
+
+        def conversar(self, pedido):
+            self.vistos.append(pedido)
+            return "Pronto."
+
+    app.ferramentas = FerramentasFalsas()
+    app.agente = IA()
+    assert app._atender("Okay.", True) == ("", "conversa") and app._atender("Valeu, Piko!", True)[0] == "De nada!"
+    app.resposta_anterior = "Achei a Ana Prado. É essa?"
+    assert app._atender("isso", True) == ("Pronto.", "m") and IA.vistos == ["isso"]  # aqui, é a resposta
+
+
+def test_abre_pelo_atalho_sem_a_ia(app, monkeypatch):
+    from piko import atalhos
+
+    app.ferramentas = FerramentasFalsas()
+    app.agente = type("IA", (), {"modelo": "m", "conversar": lambda self, pedido: "pela IA"})()
+    monkeypatch.setattr(app, "_na_hora", lambda acao, valor: f"{acao} {valor}")
+    achados = {"Sistema de Pedidos": "p.lnk"}
+    monkeypatch.setattr(atalhos, "achar", lambda nome, exato=False, loja=True: achados if exato and not loja else {})
+    assert app._atender("Abre o sistema de pedidos", True) == ("abrir sistema de pedidos", "sem IA")
+    achados["Sistema de pedidos"] = "outro.lnk"  # dois iguais: quem pergunta qual é a IA
+    assert app._atender("Abre o sistema de pedidos", True)[1] == "m"
+    assert app._atender("Abre o sistema de pedidos e lança 50 galões", True)[1] == "m"
+
+
+def test_tour_por_voz_espera_quem_parou_para_pensar(app):
+    app.comecar_tour()
+    app._parcial("Coordenador")
+    assert "função" in app.balao.texto.text() and app.balao.ouvido.text() == "Coordenador"  # a pergunta não some
+    app._final("Coordenador comercial,", True)
+    assert app.tour.etapa == "funcao" and app.juntar.isActive()
+    app._parcial("e também")
+    app._final("e também cuido das compras.", False)
+    app.ouvido.em_fala = True
+    app._fechar_resposta_do_tour()  # ainda está falando
+    assert app.tour.etapa == "funcao" and app.juntar.isActive()
+    app.ouvido.em_fala = False
+    app._fechar_resposta_do_tour()
+    assert app.tour.etapa == "programas" and not app.juntar.isActive()
+    assert app.config.rotina["funcao"] == "Coordenador comercial, e também cuido das compras"
+    app._final("volta", False)
+    app._fechar_resposta_do_tour()
+    assert app.tour.etapa == "funcao" and app.config.rotina["funcao"] == "" and "Apaguei" in app.balao.texto.text()
+    app._final("Comprador", False)
+    app._enviou("Vendas")  # escreveu: vale o que está escrito
+    assert app.config.rotina["funcao"] == "Vendas" and not app.juntar.isActive() and not app.do_tour
+
+
+def test_copiar_diagnostico_com_e_sem_o_historico(app, monkeypatch):
+    from piko.assistente import app as modulo
+
+    copiado = []
+    prancheta = type("P", (), {"setText": lambda self, texto: copiado.append(texto)})()
+    monkeypatch.setattr(modulo.QGuiApplication, "clipboard", lambda: prancheta)
+    app.relato.comecar("exporta o relatório da Ana")
+    app.relato.terminar("Pronto, exportei.", "gemini", 3, 0.01)
+    app.copiar_diagnostico()
+    app.copiar_diagnostico(com_historico=True)
+    assert "exporta" not in copiado[0] and "exporta o relatório da Ana" in copiado[1]
+    app._trocar_historico()
+    assert not app.config.historico and app.relato.texto() == ""
+    ajustes = next(a.menu() for a in app._menu().actions() if a.text() == "Ajustes")
+    assert "Copiar diagnóstico com o histórico" not in [a.text() for a in ajustes.actions()]
+
+
+def test_o_mascote_so_volta_a_segurar_o_mouse_depois_que_o_programa_viu_o_clique(app, monkeypatch):
+    """Um programa lento perdia o clique em Salvar quando o mascote estava em cima do botão."""
+    import time
+
+    from PySide6.QtWidgets import QApplication
+
+    feitos = []
+    monkeypatch.setattr("piko.assistente.app.atravessar", lambda janela, sim: feitos.append(sim))
+    app._vidro(True)
+    app._vidro(False)
+    assert feitos == [True] * 3 and app.volta.isActive()
+    app._vidro(True)  # outro clique em seguida: continua deixando passar
+    assert not app.volta.isActive()
+    app._vidro(False)
+    feitos.clear()
+    app._perguntar("Clicar em “Salvar”?", [], "")  # o clique dela no cartão tem de ficar no cartão
+    assert feitos == [False] * 3 and not app.volta.isActive()
+    app.volta.setInterval(1)
+    app._vidro(False)
+    fim = time.monotonic() + 3
+    while len(feitos) < 6 and time.monotonic() < fim:
+        QApplication.processEvents()
+    assert feitos[3:] == [False] * 3

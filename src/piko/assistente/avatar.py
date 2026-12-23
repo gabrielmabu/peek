@@ -133,12 +133,14 @@ def nao_roubar_foco(janela: QWidget) -> None:
 
 def atravessar(janela: QWidget, sim: bool) -> None:
     """Liga ou desliga a passagem do mouse pela janela, para o Piko não clicar nele mesmo."""
-    if not janela.isVisible():
-        return
+    if not janela.isVisible() and (sim or sys.platform != "win32" or not janela.internalWinId()):
+        return  # a que se escondeu no meio tem de voltar a segurar o mouse, para quando aparecer
     if sys.platform == "win32":
         u, alca = ctypes.windll.user32, int(janela.winId())
         estilo = u.GetWindowLongPtrW(alca, -20)
         u.SetWindowLongPtrW(alca, -20, estilo | 0x20 if sim else estilo & ~0x20)  # WS_EX_TRANSPARENT
+        # O Windows pode guardar o estilo antigo até este aviso.
+        u.SetWindowPos(ctypes.c_void_p(alca), None, 0, 0, 0, 0, 0x37)  # só SWP_FRAMECHANGED: não move nem ativa
     else:
         janela.setWindowFlag(Qt.WindowType.WindowTransparentForInput, sim)
         janela.show()
@@ -285,8 +287,8 @@ QPushButton {{ border: 0; border-radius: 16px; min-height: 32px; padding: 0 18px
 QPushButton#sim {{ background: {COR}; color: {ESCURO}; }}
 QPushButton:hover {{ background: #40366E; }}
 QPushButton#sim:hover {{ background: #DDFB7E; }}
-QPushButton#sempre {{ background: transparent; color: #C6C0E3; min-height: 26px; font-weight: 400; }}
-QPushButton#sempre:hover {{ color: white; }}
+QPushButton#sempre {{ background: transparent; border: 1px solid #6A5FA8; min-height: 30px; }}
+QPushButton#sempre:hover {{ background: #40366E; }}
 QLineEdit {{ background: #2E2750; color: white; border: 0; border-radius: 12px; padding: 8px 12px;
   font-size: 14px; }}
 """
@@ -333,6 +335,8 @@ class Balao(QWidget):
         self.dica = QLabel(objectName="fraco", alignment=Qt.AlignmentFlag.AlignCenter)
         self.dentro.addWidget(self.dica)
         self.perguntando = False
+        self.qual = ""  # o nome do cartão aberto. Cada um tem o seu
+        self.detalhes: list[tuple[str, str]] = []
         self.folga = 0  # espaço para a caixa de resposta, entre ele e o mascote
         self.some = QTimer(self, singleShot=True)
         self.some.timeout.connect(self.hide)
@@ -371,11 +375,12 @@ class Balao(QWidget):
         botoes: tuple[str, str] = ("Não", "Sim, pode"),
     ) -> None:
         self.some.stop()
+        self.qual = f"cartao-{int(self.qual[7:] or 0) + 1}"
         self.nao.setText(botoes[0])
         self.sim.setText(botoes[1])
         proprios = {
-            "abrir": "Sempre abrir", "ler": "Sempre nesta pasta", "corrigir": "Corrigir e me ensinar",
-            "perguntar": "Perguntar todos os valores",
+            "abrir": "Sempre abrir", "site": "Sempre abrir este site", "ler": "Sempre nesta pasta",
+            "corrigir": "Corrigir e me ensinar", "perguntar": "Perguntar todos os valores",
         }  # fmt: skip
         self.sempre.setText(proprios.get(sempre.split(" ")[0]) or f"Sempre no {sempre}")
         self.sempre.setVisible(bool(sempre))
@@ -400,8 +405,19 @@ class Balao(QWidget):
             b = QLabel(valor, wordWrap=True, textFormat=Qt.TextFormat.PlainText)
             self.linhas.addWidget(a, i, 0, Qt.AlignmentFlag.AlignTop)
             self.linhas.addWidget(b, i, 1)
+        self.detalhes = [(nome, str(valor)) for nome, valor in detalhes]
         self.grade.setVisible(bool(detalhes))
         self._abrir()
+
+    def cartao(self) -> dict | None:
+        """O cartão aberto, para mostrar em outro lugar."""
+        if not self.perguntando:
+            return None
+        botoes = [["nao", self.nao.text()], ["sim", self.sim.text()]]
+        if self.sempre.isVisibleTo(self):
+            botoes.append(["sempre", self.sempre.text()])
+        detalhes = [[nome, valor] for nome, valor in self.detalhes]
+        return {"qual": self.qual, "titulo": self.texto.text(), "detalhes": detalhes, "botoes": botoes}
 
     def fechar_pergunta(self) -> None:
         self._cartao(False)
@@ -420,21 +436,24 @@ class Balao(QWidget):
     def acompanhar(self, avatar: QWidget | None = None) -> None:
         """Fica acima do mascote, sem sair da tela."""
         self.avatar = avatar or getattr(self, "avatar", None)
-        if not self.avatar:
-            return
-        a = self.avatar.frameGeometry()
-        tela = (QGuiApplication.screenAt(a.center()) or QGuiApplication.primaryScreen()).availableGeometry()
-        x = max(tela.left() + 8, min(a.center().x() - self.width() // 2, tela.right() - self.width() - 8))
-        y = a.top() - self.height() - 6 - self.folga
-        # Quando o mascote está apontando algo, o balão desce para não cobrir o que ele mostra.
-        if y < tela.top() + 8 or getattr(self.avatar, "casa", None) is not None:
-            y = a.bottom() + 6
-            if y + self.height() > tela.bottom():
-                # Nem embaixo cabe: vai para o lado, sem tapar o mascote.
-                y = max(tela.top() + 8, tela.bottom() - self.height() - 8)
-                esquerda = a.left() - self.width() - 10
-                x = esquerda if esquerda >= tela.left() + 8 else min(a.right() + 10, tela.right() - self.width() - 8)
-        self.move(x, y)
+        if self.avatar:
+            perto_do_mascote(self, self.avatar, self.folga)
+
+
+def perto_do_mascote(janela: QWidget, avatar: QWidget, folga: int = 0) -> None:
+    a = avatar.frameGeometry()
+    tela = (QGuiApplication.screenAt(a.center()) or QGuiApplication.primaryScreen()).availableGeometry()
+    x = max(tela.left() + 8, min(a.center().x() - janela.width() // 2, tela.right() - janela.width() - 8))
+    y = a.top() - janela.height() - 6 - folga
+    # Quando o mascote está apontando algo, o balão desce para não cobrir o que ele mostra.
+    if y < tela.top() + 8 or getattr(avatar, "casa", None) is not None:
+        y = a.bottom() + 6
+        if y + janela.height() > tela.bottom():
+            # Nem embaixo cabe: vai para o lado, sem tapar o mascote.
+            y = max(tela.top() + 8, tela.bottom() - janela.height() - 8)
+            esquerda = a.left() - janela.width() - 10
+            x = esquerda if esquerda >= tela.left() + 8 else min(a.right() + 10, tela.right() - janela.width() - 8)
+    janela.move(x, y)
 
 
 class Escrever(QWidget):

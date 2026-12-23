@@ -149,6 +149,7 @@ class Faixa(Objeto):
         ("NumberFormat", membro(GRAVAR, EXIGIDO)),
         ("Value", membro(LER, OPC)),
         ("Value", membro(GRAVAR, OPC, EXIGIDO)),
+        *((n, membro(LER)) for n in ("Formula", "FormulaR1C1")),
         ("AutoFit", membro(CHAMAR)),
         ("Select", membro(CHAMAR)),
     )
@@ -220,6 +221,30 @@ class Faixa(Objeto):
     def ler_Value(self, *_):
         valores = tuple(tuple(self.folha.valores.get(p) for p in linha) for linha in self.celulas())
         return valores[0][0] if len(valores) == len(valores[0]) == 1 else valores
+
+    def ler_Formula(self):
+        """Fórmula como foi escrita, e o valor onde não há nenhuma. Célula vazia vem como texto vazio."""
+        textos = tuple(
+            tuple("" if (v := self.folha.valores.get(p)) is None else str(v) for p in linha) for linha in self.celulas()
+        )
+        return textos[0][0] if len(textos) == len(textos[0]) == 1 else textos
+
+    def ler_FormulaR1C1(self):
+        """A mesma, contada a partir da célula: =B2*2 em C2 vira =RC[-1]*2."""
+
+        def de_longe(texto, y, x):
+            def trocar(m):
+                col = sum((LETRAS.index(c) + 1) * 26**i for i, c in enumerate(reversed(m[1])))
+                linha = f"[{int(m[2]) - y}]" if int(m[2]) != y else ""
+                return f"R{linha}C" + (f"[{col - x}]" if col != x else "")
+
+            return re.sub(r"\b([A-Z]+)(\d+)\b", trocar, texto) if texto.startswith("=") else texto
+
+        lidas = self.ler_Formula()
+        lidas = lidas if isinstance(lidas, tuple) else ((lidas,),)
+        l1, c1, *_ = self.cantos
+        textos = tuple(tuple(de_longe(t, l1 + i, c1 + k) for k, t in enumerate(li)) for i, li in enumerate(lidas))
+        return textos[0][0] if len(textos) == len(textos[0]) == 1 else textos
 
     def gravar_Value(self, *args):
         novo = args[-1]

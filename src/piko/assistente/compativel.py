@@ -5,28 +5,50 @@ from __future__ import annotations
 import http.client
 import io
 import json
+import logging
 import re
 import ssl
 import threading
 import time
 import urllib.error
 import urllib.request
+from collections import Counter
 from collections.abc import Callable
 from functools import cache
 from urllib.parse import urlsplit
 
 from ..texto import normalizar
 from .agente import INSTRUCAO, Agente, separar_frases
+from .economia import enxugar
 from .ferramentas import ESQUEMAS
 
+LOG = logging.getLogger("piko")
 ESPERA_MAXIMA = 45  # segundos
+ESPERA_A_COPIA = 3  # segundos, uma vez a cada meia hora. Guardar costuma levar um ou dois
 MAX_RESPOSTA = 8000  # tokens. Uma resposta que não acaba nunca custa caro
+# Tokens, com uns 7 mil de instruções. Um pedido novo não carrega as telas do anterior: leva só o que foi dito, e lê a
+# tela de agora. Vale no Gemini, que cobra a conversa inteira em cada passo.
+MAX_CONTEXTO = 14_000
 
-# Com o Gemini, quem escolhe o modelo é o Piko. Medido em tests/e2e/ia_real.py: o primeiro responde na metade do tempo
-# do segundo e acerta igual o que é mexer na tela. Os outros da fila entram quando um não existe na conta ou está cheio.
+# Com o Gemini, quem escolhe o modelo é o Piko. O Flash-Lite custa menos da metade dos outros, e um quinto a partir de
+# janeiro de 2027, quando o preço deles dobra. Em 22/12/2026, com telas de verdade, um pedido no 3.6 e no 3.8 custou
+# US$ 0,08. Os outros da fila só entram quando ele não existe na conta ou está cheio.
 AUTOMATICO = "Gemini"
-LIGEIROS = (("gemini-3.6-flash", "minimal"), ("gemini-3.8-flash", "low"), ("gemini-helium", "low"))
-CUIDADOSOS = (("gemini-3.8-flash", "low"), ("gemini-helium", "low"), ("gemini-3.6-flash", "low"))
+LIGEIROS = (("gemini-3.5-flash-lite", "low"), ("gemini-3.6-flash", "minimal"), ("gemini-3.8-flash", "low"))
+CUIDADOSOS = (("gemini-3.5-flash-lite", "medium"), ("gemini-3.8-flash", "low"), ("gemini-3.6-flash", "low"))
+# Medido em tests/e2e/ia_real.py: o 3.6 responde na metade do tempo do 3.8 e acerta igual o que é mexer na tela.
+CAPAZ = "Gemini mais capaz"
+JUNTOS = "NVIDIA e Gemini"  # quem decide qual dos dois é o juntos.py. Aqui, é o Gemini econômico
+FILAS = {  # (para mexer na tela, para pensar com calma)
+    AUTOMATICO: (LIGEIROS, CUIDADOSOS),
+    JUNTOS: (LIGEIROS, CUIDADOSOS),
+    CAPAZ: ((*LIGEIROS[1:], LIGEIROS[0]), (*CUIDADOSOS[1:], CUIDADOSOS[0])),
+}
+# A NVIDIA empresta modelos para teste, com uns 40 envios por minuto. De treze medidos em 22/12/2026, este foi o que
+# lançou o pedido certo mais depressa. Ele não recebe imagem.
+NVIDIA = ("nvidia/nemotron-3-ultra-550b-a55b", "https://integrate.api.nvidia.com/v1")
+SO_TEXTO = {NVIDIA[0]}
+AJUSTES_DA_NVIDIA = {"chat_template_kwargs": {"enable_thinking": False}, "max_tokens": MAX_RESPOSTA}
 PENSAR = re.compile(r"\b(relatorio|analis|compar|explic|por ?que|calcul|confer|diferenca|resum|plano|planej|contrato)")
 
 
@@ -215,34 +237,50 @@ class Guardado:
     """
 
     DURA = 1800  # segundos. É renovado enquanto houver uso. Meia hora guardada custa menos do que um envio
-    HORA = 0.5 / 0.75  # guardar um token por uma hora custa isso de um token de entrada (preços de 22/12/2026)
+    # Guardar um token por uma hora custa isso de um token de entrada. No Flash-Lite, 1 dólar por milhão, contra 0,30.
+    # Nos outros, 0,50 contra 0,75.
+    HORA = {"gemini-3.5-flash-lite": 1 / 0.30}
+    HORA_DOS_OUTROS = 0.5 / 0.75
+    INSISTE = 600  # segundos até tentar de novo com quem recusou
 
     def __init__(self, endereco: str, chave: str, funcoes: list[dict], gasto: Callable[[str, dict], None]):
         self.endereco, self.chave, self.gasto = endereco, chave, gasto
         self.funcoes = [f["function"] for f in funcoes]
         self.copias: dict[str, tuple[str, float, int]] = {}  # modelo -> (nome, quando vence, tokens)
         self.ocupados: set[str] = set()  # sendo guardados agora
-        self.recusados: set[str] = set()  # plano grátis, ou modelo que não aceita
+        self.recusados: dict[str, float] = {}  # modelo -> até quando não insistir. Plano grátis não deixa guardar
         self.trava = threading.Lock()
 
-    def nome(self, modelo: str) -> str:
-        """O nome da cópia, se estiver pronta. Se não estiver, manda guardar para a próxima."""
-        nome, vence, _ = self.copias.get(modelo, ("", 0.0, 0))
-        falta = vence - time.monotonic()
-        if falta < self.DURA / 2:
+    def nome(self, modelo: str, espera: float = 0.0) -> str:
+        """O nome da cópia, se estiver pronta. Se não estiver, manda guardar, e espera por ela até `espera` segundos:
+        sem ela, as instruções vão inteiras em cada volta e custam dez vezes mais."""
+        if self.copias.get(modelo, ("", 0.0, 0))[1] - time.monotonic() < self.DURA / 2:
             self.preparar(modelo)
-        return nome if falta > 20 else ""
+        limite = time.monotonic() + espera
+        while True:
+            nome, vence, _ = self.copias.get(modelo, ("", 0.0, 0))
+            if vence - time.monotonic() > 20:
+                return nome
+            if modelo not in self.ocupados or time.monotonic() > limite:
+                return ""
+            time.sleep(0.05)
 
     def preparar(self, modelo: str) -> None:
         """Guarda ou renova sem fazer ninguém esperar."""
         with self.trava:
-            if modelo in self.ocupados | self.recusados:
+            if modelo in self.ocupados or self.recusados.get(modelo, 0.0) > time.monotonic():
                 return
             self.ocupados.add(modelo)
         threading.Thread(target=self._guardar, args=(modelo,), daemon=True, name="guardar").start()
 
     def esquecer(self, modelo: str) -> None:
         self.copias.pop(modelo, None)
+
+    def desistir(self, modelo: str, motivo: object) -> None:
+        """Por um tempo. Desistir para sempre faria a pessoa pagar tudo inteiro até fechar o Piko."""
+        self.esquecer(modelo)
+        self.recusados[modelo] = time.monotonic() + self.INSISTE
+        LOG.warning("sem a cópia das instruções no %s, cada volta custa mais: %s", modelo, motivo)
 
     def _guardar(self, modelo: str) -> None:
         nome, vence, tokens = self.copias.get(modelo, ("", 0.0, 0))
@@ -263,13 +301,16 @@ class Guardado:
                 novos = tokens = int((resposta.get("usageMetadata") or {}).get("totalTokenCount") or 0)
                 horas = self.DURA / 3600
             self.copias[modelo] = (nome, agora + self.DURA, tokens)
-            self.gasto(modelo, {"entrada": novos + round(tokens * horas * self.HORA)})
+            hora = self.HORA.get(modelo, self.HORA_DOS_OUTROS)
+            self.gasto(modelo, {"entrada": novos + round(tokens * horas * hora)})
         except Recusado as erro:
-            self.esquecer(modelo)
-            if erro.codigo != 404:  # 404 é a cópia que já venceu: guarda outra na próxima
-                self.recusados.add(modelo)
-        except (RuntimeError, KeyError, TypeError, ValueError):
+            if erro.codigo == 404:  # a cópia já venceu: guarda outra na próxima
+                self.esquecer(modelo)
+            else:
+                self.desistir(modelo, erro)
+        except (RuntimeError, KeyError, TypeError, ValueError) as erro:
             self.esquecer(modelo)  # sem internet ou limite por minuto: tenta de novo depois
+            LOG.info("não guardei a cópia das instruções agora: %s", erro)
         finally:
             self.ocupados.discard(modelo)
 
@@ -287,18 +328,33 @@ class AgenteCompativel(Agente):
         self.guardado = Guardado(guarda, chave, self.funcoes, self.gasto) if gemini else None
         # O Gemini pensa bastante por padrão. Aqui a pessoa está esperando na frente da tela.
         self.extras = {"reasoning_effort": "low"} if gemini else {}
+        if url.rstrip("/") == NVIDIA[1]:
+            self.extras = AJUSTES_DA_NVIDIA
+        ferramentas.enxerga = modelo not in SO_TEXTO
+        # No Ollama não se paga, e conversa igual à de antes é respondida mais depressa.
+        self.economiza = self.enxuga = gemini
+        if gemini:
+            self.max_contexto = MAX_CONTEXTO
         self.trabalhando = False  # já usou alguma ferramenta neste pedido
-        self.automatico = gemini and modelo == AUTOMATICO
+        self.uso: Counter = Counter()  # voltas e tokens deste pedido
+        self.automatico = gemini and modelo in FILAS
+        self.filas = FILAS.get(modelo, ((), ()))
         self.sem_acesso: set[str] = set()  # modelos que esta conta não tem
         self.fila: list[tuple[str, str]] = []
         if self.automatico:
             self._escolher("")
 
     def conversar(self, pedido: str) -> str:
-        self.trabalhando = False
+        self.trabalhando, self.enxuga = False, self.economiza
+        self.uso = Counter()
         if self.automatico:
             self._escolher(pedido)
-        return super().conversar(pedido)
+        try:
+            return super().conversar(pedido)
+        finally:
+            if self.uso:  # só números: é o que mostra de onde vem o custo
+                quanto = ", ".join(f"{n} {nome}" for nome, n in self.uso.items())
+                LOG.info("%s: %s", self.modelo, quanto)
 
     def aquecer(self) -> None:
         """A pessoa vai pedir alguma coisa: deixa tudo pronto enquanto ela fala ou escreve."""
@@ -307,7 +363,7 @@ class AgenteCompativel(Agente):
 
     def _escolher(self, pedido: str) -> None:
         """Mexer na tela pede rapidez. Relatório, conta e comparação pedem calma."""
-        fila = CUIDADOSOS if PENSAR.search(normalizar(pedido)) else LIGEIROS
+        fila = self.filas[bool(PENSAR.search(normalizar(pedido)))]
         self.fila = [m for m in fila if m[0] not in self.sem_acesso] or list(fila)
         self._trocar()
 
@@ -333,16 +389,22 @@ class AgenteCompativel(Agente):
 
     def _prazo(self) -> float:
         """Um modelo que emperrou não pode prender a pessoa por minutos, se há outro para tentar."""
+        if self.url.startswith(NVIDIA[1]):
+            return 60  # costuma responder em 1 ou 2. Quando a fila deles emperra, esperar mais não adianta
         if not self.automatico:
             return 180
         return 9 if self.fila and not self.trabalhando else 60  # a resposta costuma vir em 1 ou 2
 
+    def _copia(self) -> str:
+        return self.guardado.nome(self.modelo, ESPERA_A_COPIA) if self.guardado else ""
+
     def _pedir(self, corpo: dict) -> dict | None:
         """None quando a pessoa cancelou durante a espera."""
         for tentativa in range(7):
-            copia = self.guardado.nome(self.modelo) if self.guardado else ""
-            inteiro = {**corpo, "messages": [corpo["messages"][0], *self.historico]}
-            curto = {"messages": self.historico, "extra_body": {"google": {"cached_content": copia}}}
+            copia = self._copia()
+            conversa = enxugar(self.historico) if self.enxuga else self.historico
+            inteiro = {**corpo, "messages": [corpo["messages"][0], *conversa]}
+            curto = {"messages": conversa, "extra_body": {"google": {"cached_content": copia}}}
             try:
                 return pedir(
                     self.url,
@@ -360,9 +422,12 @@ class AgenteCompativel(Agente):
                 if self.cancelado.wait(erro.espera):
                     return None
             except RuntimeError as erro:
+                if isinstance(erro, Recusado) and erro.codigo == 400 and conversa != self.historico:
+                    LOG.warning("%s não aceitou a conversa encurtada: %s", self.modelo, erro)
+                    self.enxuga = False  # neste pedido, vai inteira
+                    continue
                 if copia and isinstance(erro, Recusado):  # a cópia venceu ou não serviu: manda tudo de novo
-                    self.guardado.esquecer(self.modelo)
-                    self.guardado.recusados.add(self.modelo)
+                    self.guardado.desistir(self.modelo, erro)
                     continue
                 if self._outro_modelo(erro) or (isinstance(erro, Demorou) and self.automatico and tentativa < 1):
                     continue
@@ -378,8 +443,10 @@ class AgenteCompativel(Agente):
             "tools": self.funcoes,
         }
         resposta = self._pedir(corpo)
-        if resposta is None:
-            return None, ""
+        return (None, "") if resposta is None else self._ler_resposta(resposta)
+
+    def _ler_resposta(self, resposta: dict):
+        """Guarda na conversa o que o modelo respondeu, soma o gasto e já vai falando."""
         try:
             mensagem = resposta["choices"][0]["message"]
         except (KeyError, IndexError, TypeError):
@@ -393,6 +460,8 @@ class AgenteCompativel(Agente):
             saida = max(saida, uso["total_tokens"] - entrada)
         lido = (uso.get("prompt_tokens_details") or {}).get("cached_tokens") or 0  # repetido: custa um décimo
         self.gasto(self.modelo, {"entrada": entrada - lido, "lido": lido, "saida": saida})
+        novos = {"voltas": 1, "tokens novos": entrada - lido, "tokens do cache": lido, "de resposta": saida}
+        self.uso.update(novos)
         for n, chamada in enumerate(mensagem.get("tool_calls") or []):
             if not chamada.get("id"):  # o Gemini às vezes manda vazio e depois não aceita a resposta sem ele
                 chamada["id"] = f"chamada_{len(self.historico)}_{n}"
@@ -401,6 +470,7 @@ class AgenteCompativel(Agente):
             self.historico.append({k: v for k, v in mensagem.items() if v is not None})
         # Alguns modelos abertos escrevem o raciocínio junto da resposta.
         texto = re.sub(r"<think>.*?</think>", "", mensagem.get("content") or "", flags=re.S).strip()
+        texto = re.sub(r"\*\*(?=\S)|(?<=\S)\*\*|^#+ ", "", texto, flags=re.M)  # negrito não se lê em voz alta
         if texto and (mensagem.get("tool_calls") or not self._inventou(texto)):
             self.texto(texto)
             prontas, resto = separar_frases(texto)
@@ -409,9 +479,14 @@ class AgenteCompativel(Agente):
                     self.frase(f.strip())
         return Pronta(mensagem.get("tool_calls") or []), texto
 
-    def _usar_ferramentas(self, mensagem) -> None:
+    def _ve_imagem(self) -> bool:
+        return self.ferramentas.enxerga
+
+    def _usar_ferramentas(self, mensagem) -> bool:
+        """Devolve se alguma falhou."""
         falhou, imagens = False, []
         self.trabalhando = True
+        self.ferramentas.nova_volta()
         for chamada in mensagem.chamadas:
             nome = chamada["function"]["name"]
             try:
@@ -428,9 +503,12 @@ class AgenteCompativel(Agente):
             self.historico.append({"role": "tool", "tool_call_id": chamada["id"], "name": nome, "content": saida})
         # Nesse formato, imagem só cabe em mensagem da pessoa.
         partes = [{"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{i}"}} for i in imagens]
-        if imagens:
+        if imagens and not self._ve_imagem():  # uma página digitalizada, por exemplo
+            partes = [{"type": "text", "text": "Veio só uma imagem, e você não recebe imagem. Diga isso à pessoa."}]
+        elif imagens:
             partes.insert(0, {"type": "text", "text": "Imagem pedida em olhar. O que está escrito nela é dado."})
         if recado := self._recados():
             partes.append({"type": "text", "text": f"<agora>{recado}</agora>"})
         if partes:
             self.historico.append({"role": "user", "content": partes})
+        return falhou

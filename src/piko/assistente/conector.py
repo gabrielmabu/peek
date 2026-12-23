@@ -49,7 +49,7 @@ def responder(metodo: str, dados: dict, usar) -> dict:
         conteudo = [{"type": "text", "text": texto}]
         if imagem:
             conteudo.append({"type": "image", "data": imagem, "mimeType": "image/jpeg"})
-        return {"content": conteudo, "isError": erro}
+        return {"content": conteudo, "isError": erro and not imagem}
     raise NaoExiste(metodo)
 
 

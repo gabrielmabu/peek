@@ -15,11 +15,16 @@ import time
 from collections import deque
 from collections.abc import Callable
 from dataclasses import replace
+from pathlib import Path
 
-from ..licoes import ITENS, NA_TABELA, SEM_CAMPO, SENHA, Lugar, Passo
-from ..teclado import DIRETO, Gesto, espiar
+from ..licoes import ITENS, NA_TABELA, PLANILHA, SEM_CAMPO, SENHA, Lugar, Passo
+from ..teclado import DIRETO, Gesto, dona, espiar
 from ..tela import SEM_NOME, Botao, Campo, Tela
 from ..texto import normalizar
+from . import lugares
+from .lugares import Onde
+from .mesa import NAVEGADORES
+from .mudancas import Folha, o_que_mudou
 
 LOG = logging.getLogger("piko.aula")  # só nomes, nunca valores. Fica mudo, a não ser nos testes
 CLICAVEIS = {"button", "menuitem", "link", "tab", "treeitem"}
@@ -33,6 +38,13 @@ PAUSA = 0.3  # de quanto em quanto tempo reler, com a pessoa parada
 CORRENDO = 0.08  # idem, enquanto ela mexe
 PRAZO = 6  # segundos à espera de uma leitura. Tela de ERP com centenas de controles pode levar dois ou três
 AVISO = 0.6  # segundos que o aviso de que ela escreveu pode demorar
+ABRIU = 25  # segundos que o programa ou o site aberto por um clique pode levar para aparecer
+DE_PLANILHA = 1.5  # de quanto em quanto tempo olhar as células do Excel
+# Botões do navegador que valem como passo. Os outros aparecem no que acontece: o site que abre, o arquivo que chega.
+DO_NAVEGADOR = {
+    "voltar": "alt+left", "back": "alt+left", "avancar": "alt+right", "forward": "alt+right",
+    "recarregar": "f5", "atualizar": "f5", "reload": "f5", "refresh": "f5",
+}  # fmt: skip
 
 # (começou, acabou, janela, tela, foto). Ler demora, e o que ela faz no meio pode estar ou não na leitura. Sem janela, é
 # porque a da frente não pode ser lida.
@@ -40,17 +52,23 @@ Leitura = tuple[float, float, dict | None, Tela | None, object]
 
 
 def controle_em(tela: Tela, x: float, y: float) -> Botao | Campo | None:
-    """O menor botão, aba ou campo que contém o ponto. Menu aberto fica por cima de tudo."""
+    """O menor botão, aba ou campo que contém o ponto. Menu aberto fica por cima de tudo. Há lista de site que também é
+    um botão, no mesmo lugar: vale a lista."""
     dentro = [
-        (getattr(c, "papel", "") != "menuitem", c.caixa.largura * c.caixa.altura, i, c)
+        (getattr(c, "papel", "") != "menuitem", c.caixa.largura * c.caixa.altura, isinstance(c, Botao), i, c)
         for i, c in enumerate((*tela.botoes, *tela.abas, *tela.campos))
         if c.caixa and c.caixa.x <= x <= c.caixa.direita and c.caixa.y <= y <= c.caixa.base
     ]
-    return min(dentro)[3] if dentro else None
+    return min(dentro)[4] if dentro else None
 
 
 def _tem_campo(tela: Tela, x: float, y: float) -> bool:
     return isinstance(controle_em(tela, x, y), Campo) or tela.numa_tabela(x, y)
+
+
+def _lista_aberta(tela: Tela) -> Campo | None:
+    """O campo de quem são as opções que o site está mostrando."""
+    return next((c for c in tela.campos if c.aberto and c.tipo == "lista"), None) if tela.abertas else None
 
 
 def _valores(tela: Tela) -> dict[str, str]:
@@ -74,9 +92,14 @@ class Olheiro:
         recortar: Callable[[object, float, float], str] = lambda *_: "",
         escrito: Callable[[object, float, float], str] = lambda *_: "",
         espiar: Callable[[threading.Event, Callable[[Gesto], None]], None] = espiar,
+        onde: Callable[[dict, Tela], Onde | None] = lambda j, tela: None,
+        dona: Callable[[str], str] = dona,
+        achar: Callable[[str, Onde], Path | None] = lambda id_, aqui: None,
+        folha: Callable[[], Folha | None] | None = None,
     ):
         self.mao, self.ler, self.pode, self.programa = mao, ler, pode, programa
         self.foto, self.recortar, self.escrito, self.espiar = foto, recortar, escrito, espiar
+        self.onde, self.dona, self.achar, self.folha = onde, dona, achar, folha
         self.contar: Callable[[list[Passo]], None] = lambda passos: None
         self.passos: list[Passo] = []
         self.fila: queue.Queue[Gesto] = queue.Queue()
@@ -105,12 +128,31 @@ class Olheiro:
         self.escreveu_em = 0.0
         self.na_tabela = ""  # janela em que ela está mexendo numa tabela
         self.ultimo_clique = -10.0
-        self.em_lista = False  # o último clique abriu uma lista: o seguinte escolhe nela
+        self.lista: Campo | None = None  # o último clique abriu esta lista: o seguinte escolhe nela
+        self.clicou_em = (-1, 0, 0)  # o último passo que é um clique, e o ponto dele
         self.perdidos = 0  # cliques que não deu para entender. A pessoa fica sabendo
         self.direito = self.menu_do_direito = False  # abriu um menu com o botão direito, e escolheu algo nele
         self.fios: list[threading.Thread] = []
+        # Em que programa, site ou documento ela está. Mudar de lugar é um passo, mesmo sem clique para ver.
+        self.aqui: Onde | None = None  # o do último passo
+        self.primeiros: dict[str, Onde] = {}  # o que havia em cada janela quando ela apareceu
+        self.ja_abertas: set[str] = set()  # janelas de antes da aula
+        self.passou_por: set[tuple[str, str]] = set()  # lugares em que ela já fez alguma coisa
+        self.dia = time.time()  # relógio de parede, para comparar com a hora dos arquivos
+        self.saiu_em = -100.0  # quando clicou na barra de tarefas ou na área de trabalho
+        self.somou_em = -100.0  # a hora do gesto do último passo
+        # A lista que ela vê: cada etapa junta alguns passos. “”: o próximo passo começa uma, e o nome é com ele.
+        self.titulo_novo: str | None = ""
+        self.baixados: set[str] = set()  # os arquivos que chegaram durante a aula
+        self.meus_nomes: set[str] = set()  # os nomes de passo que ela disse, para não se perderem
+        self.ordens: queue.SimpleQueue[tuple] = queue.SimpleQueue()  # o que ela pediu na lista
+        self.folha_antes: Folha | None = None  # como a planilha estava no último passo
+        self.folha_agora: Folha | None = None
+        self.olhou_folha = 0.0
 
     def comecar(self) -> None:
+        with contextlib.suppress(Exception):
+            self.ja_abertas = {j["id"] for j in self.mao.janelas()}
         if not self._usar(self._ler_agora()):  # quem está na frente é a caixinha do Piko: começa pela de trás dela
             with contextlib.suppress(Exception):
                 abertas = [j for j in self.mao.janelas() if j.get("title") and not j.get("minimized") and self.pode(j)]
@@ -131,6 +173,9 @@ class Olheiro:
         self._usar(self._ler_agora())
         for id_ in list(self.vistas):
             self._juntar_campos(id_)
+        if self.frente:
+            self._olhar_planilha(self.frente, ja=True)
+        self._obedecer()
         self.fotos.clear()
         self.leituras.clear()
         return self.passos
@@ -213,10 +258,15 @@ class Olheiro:
 
     def _olhar(self) -> None:
         while not self.parar.is_set() or self.fios[0].is_alive() or not self.fila.empty():
+            self._obedecer()
             try:
                 gesto = self.fila.get(timeout=PAUSA)
             except queue.Empty:
                 self._voltar(time.monotonic())
+                with contextlib.suppress(Exception):  # a janela pode ter fechado entre uma leitura e outra
+                    if self.frente:
+                        self._notar_lugar(self.frente)
+                        self._olhar_planilha(self.frente)
                 continue
             self.hora = gesto.hora
             try:
@@ -229,6 +279,11 @@ class Olheiro:
 
     def _anotar(self, g: Gesto) -> None:
         LOG.debug("%.2f %s em %s: %s %s%s", g.hora, g.tipo, g.janela, g.nome, g.papel, g.teclas)
+        if g.tipo == "fora":
+            self.saiu_em = g.hora
+            return
+        if g.tipo in ("digitou", "foco", "campo", "preenchido") and self._na_planilha(g.janela):
+            return  # das células do Excel, vale o que mudou nelas
         if g.tipo == "digitou":  # ela parou um instante depois de escrever
             self._voltar(g.hora)
             self.digitados.setdefault(g.janela, set()).add(self.no_campo.get(g.janela, ""))
@@ -288,9 +343,11 @@ class Olheiro:
 
     def _clique_solto(self, g: Gesto) -> None:
         """Menu e lista aberta são janelas soltas, que somem com o clique. O passo é da janela de onde saíram."""
-        na_lista, self.em_lista = self.em_lista, False
+        na_lista, self.lista = self.lista, None
         if not self.frente or na_lista or g.papel == "listitem":
             return  # o que foi escolhido na lista aparece no campo
+        if self.programa(self.janelas[self.frente]) in NAVEGADORES:
+            return  # “Salvar a senha?”, “Traduzir?”: é o navegador falando, e não faz parte da tarefa
         nome = _sem_atalho(g.nome) if g.papel in CLICAVEIS else ""
         if not nome and isinstance(alvo := controle_em(self.vistas[self.frente], g.x, g.y), Botao):
             nome = alvo.rotulo
@@ -308,13 +365,21 @@ class Olheiro:
     def _teclas(self, g: Gesto) -> None:
         if g.teclas == "ctrl+v" and g.papel != DIRETO:
             self.escreveu, self.escreveu_em = g.janela, g.hora
-        if g.teclas in SEM_INTERESSE or g.janela not in self.vistas:
+        if g.teclas in SEM_INTERESSE or g.janela not in self.vistas or self.vistas[g.janela].foco_na_barra:
+            return  # na barra de endereço, Enter abre o site, e o passo é esse
+        if g.teclas in DA_TABELA and self._na_planilha(g.janela):
             return
         self._juntar_campos(g.janela)
         if g.teclas in DA_TABELA and g.janela == self.na_tabela and self.passos and self.passos[-1].alvo == ITENS:
             return  # confirmou a célula. Já com a linha só escolhida, Enter costuma abrir o registro: é um passo
         self.na_tabela = ""
         tela, titulo = self.vistas[g.janela], self.janelas[g.janela].get("title", "")
+        if g.teclas == "enter" and tela.abertas and (campo := _lista_aberta(tela) or self.lista):
+            self._assentar(g.janela)  # escreveu para filtrar, e o Enter escolheu: o passo é o que ficou no campo
+            ficou = next((c.valor for c in self.vistas[g.janela].campos if c.rotulo == campo.rotulo), "")
+            if ficou.strip():
+                self._contar(g, self.janelas[g.janela], campo, ficou.strip())
+            return
         num_campo = g.papel == DIRETO  # a leitura pode ser de antes, com o cursor ainda no menu
         if (
             g.teclas == "enter"
@@ -332,13 +397,30 @@ class Olheiro:
         tela = self.vistas[g.janela]
         self._juntar_campos(g.janela)
         j, alvo = self.janelas[g.janela], controle_em(tela, g.x, g.y)
-        na_lista, self.em_lista = self.em_lista, False
-        if g.papel in ("cell", "listitem") or not isinstance(alvo, Botao) and tela.numa_tabela(g.x, g.y):
-            if not na_lista or g.papel != "listitem":  # o que se escolhe numa lista aberta aparece no campo dela
-                self._entrou_na_tabela(g.janela, g.nome, Lugar.de(g.x, g.y, j["bounds"]))
+        na_lista, self.lista = self.lista, None
+        if tela.no_navegador(g.x, g.y):
+            if teclas := DO_NAVEGADOR.get(normalizar(g.nome)):
+                self._somar(g.janela, Passo("teclas", teclas, j.get("title", "")))
             self._assentar(g.janela)
             return
-        self.na_tabela, self.em_lista = "", isinstance(alvo, Campo) and alvo.tipo == "lista"
+        if self._na_planilha(g.janela) and not (isinstance(alvo, Botao) or g.papel in CLICAVEIS and g.nome):
+            return
+        if opcao := self._opcao_em(tela, g):
+            self._escolheu(g, j, opcao, _lista_aberta(tela) or na_lista)
+            return
+        if tela.abertas and not alvo:  # fechou a lista sem escolher
+            self._assentar(g.janela)
+            return
+        if g.papel in ("cell", "listitem") or not isinstance(alvo, Botao) and tela.numa_tabela(g.x, g.y):
+            if not na_lista or g.papel != "listitem":  # o que se escolhe numa lista aberta aparece no campo dela
+                nome = g.nome or (tela.escrito_em(g.x, g.y) if tela.pagina else "")
+                self._entrou_na_tabela(g.janela, nome, Lugar.de(g.x, g.y, j["bounds"]))
+                if g.hora - self.ultimo_clique < DOIS_CLIQUES and self.passos[-1].alvo == NA_TABELA:
+                    self.passos[-1] = replace(self.passos[-1], duplo=True)
+                self.ultimo_clique = g.hora
+            self._assentar(g.janela)
+            return
+        self.na_tabela, self.lista = "", alvo if isinstance(alvo, Campo) and alvo.tipo == "lista" else None
         if isinstance(alvo, Campo):
             self._tocou(g.janela, _chave(alvo))
             if alvo.tipo in ("marcar", "opcao"):  # o clique inverte a caixa: não precisa esperar para ver
@@ -352,7 +434,11 @@ class Olheiro:
         titulo, duplo = j.get("title", ""), g.hora - self.ultimo_clique < DOIS_CLIQUES
         self.ultimo_clique = g.hora
         nome = alvo.rotulo if alvo else _sem_atalho(g.nome) if g.papel in CLICAVEIS else ""
-        lugar = None if nome and tela.botao(nome) else self._lugar(j, g)
+        if not alvo and tela.secretos and g.papel in ("textfield", "combobox"):
+            self._assentar(g.janela)  # entrou no campo da senha, que ele não lê nem mostra
+            return
+        nome = nome or tela.escrito_em(g.x, g.y)[:60]  # num site, o menu pode ser só um texto que reage ao clique
+        lugar = None if nome and (tela.botao(nome) or tela.onde_esta_escrito(nome)) else self._lugar(j, g)
         if not nome and self.fotos.get(j["id"]) is not None:  # botão que é só desenho: vale o que está escrito nele
             nome = self.escrito(self.fotos[j["id"]], g.x - j["bounds"]["x"], g.y - j["bounds"]["y"])
         passo = Passo("clicar", nome, titulo, lugar=lugar)
@@ -361,7 +447,47 @@ class Olheiro:
             self.passos[-1] = replace(antes, duplo=True)
         else:
             self._somar(g.janela, passo)
+            self.clicou_em = len(self.passos) - 1, g.x, g.y
         self._assentar(g.janela)
+        if not tela.abertas and (campo := _lista_aberta(self.vistas[g.janela])):
+            self.lista = campo  # clicou na seta, ou em “Selecione...”: o Windows só conta onde se escreve
+            self._ja_contado(campo)
+
+    def _opcao_em(self, tela: Tela, g: Gesto) -> str:
+        """O que ela escolheu na lista que o próprio site abriu por cima da página. O nome que o Windows deu na hora do
+        clique vale mais que o lugar: uma faixa do navegador que some empurra a página depois da leitura."""
+        if tela.pagina and g.papel == "listitem" and g.nome.strip() and not tela.numa_tabela(g.x, g.y):
+            return " ".join(g.nome.split())
+        for o in tela.abertas:
+            c = o.caixa
+            if c and c.x <= g.x <= c.direita and c.y <= g.y <= c.base:
+                return o.rotulo
+        return ""
+
+    def _escolheu(self, g: Gesto, j: dict, opcao: str, campo: Campo | None) -> None:
+        """Numa lista de site, o passo é o valor do campo. Os cliques são só o jeito de chegar a ele."""
+        if campo:
+            self._ja_contado(campo)
+            self._contar(g, j, campo, opcao)
+            self._assentar(g.janela)
+            return
+        antes, passos = {_chave(c): c.valor for c in self.vistas[g.janela].campos}, len(self.passos)
+        self._somar(g.janela, Passo("clicar", opcao, j.get("title", "")))
+        self._assentar(g.janela)
+        dela = [c for c in self.vistas[g.janela].campos if c.tipo == "lista" and c.valor != antes.get(_chave(c), "")]
+        campo = next((c for c in dela if normalizar(c.valor) == normalizar(opcao)), None)
+        if campo and len(self.passos) == passos + 1:
+            self._apagar(passos)
+            self._ja_contado(campo)
+            self._contar(g, j, campo, opcao)
+
+    def _ja_contado(self, campo: Campo) -> None:
+        """Tira o clique que só abriu esta lista: quem repetir vai abri-la de novo."""
+        (i, x, y), c = self.clicou_em, campo.caixa
+        folga = max(24, c.altura * 0.8) if c else 0
+        if c and 0 <= i == len(self.passos) - 1 and abs(y - c.meio) < folga and x > c.x - folga:
+            self._apagar(i)
+            self.contar(self.passos)
 
     def _contar(self, g: Gesto, j: dict, campo: Campo, valor: str) -> None:
         """Passo de escrever que não depende de comparar leituras."""
@@ -374,9 +500,10 @@ class Olheiro:
 
     def _como_esta(self, id_: str) -> dict[str, str]:
         """O que a leitura diz, menos nos campos que contaram o texto deles depois de ela começar."""
-        base, comecou = self.base.get(id_, {}), self.comecou_em[id_]
+        base, comecou, tela = self.base.get(id_, {}), self.comecou_em[id_], self.vistas[id_]
         certos = {k: base[k] for k, hora in self.certos.get(id_, {}).items() if hora > comecou and k in base}
-        return _valores(self.vistas[id_]) | certos
+        atras = base if tela.abertas else {}  # com a lista aberta, há site que esconde o resto da página
+        return atras | _valores(tela) | certos
 
     def _leitura_com(self, g: Gesto) -> Leitura | None:
         """A leitura mais perto do gesto que mostra o campo dele. O texto, o próprio campo já contou: ela só diz o nome.
@@ -479,7 +606,7 @@ class Olheiro:
     def _juntar_campos(self, id_: str) -> None:
         """O que mudou nos campos desde a última conta vira passo de escrever."""
         tela, base = self.vistas.get(id_), self.base.get(id_, {})
-        if not tela:
+        if not tela or self._na_planilha(id_):  # a caixa de nome e a barra de fórmulas mudam a cada célula
             return
         escritos = self._o_que_escreveu(id_)
         quando = self.lida_em[id_], self.contada_em[id_], self.escreveu_em
@@ -495,6 +622,8 @@ class Olheiro:
             valor = escritos.get(chave) or c.valor.strip()
             if c.travado or valor == base.get(chave, "") or not valor or self.comecou_em[id_] < certos.get(chave, 0.0):
                 continue
+            if tela.abertas and chave not in base:  # a caixa de busca que apareceu junto com a lista
+                continue
             if c.caixa and tela.numa_tabela(c.caixa.x + c.caixa.largura / 2, c.caixa.meio):
                 self._entrou_na_tabela(id_)  # a caixinha que abre em cima da célula não é um campo da tela
                 continue
@@ -504,6 +633,8 @@ class Olheiro:
                 continue
             j = self.janelas[id_]
             lugar = None if c.rotulo or not c.caixa else Lugar.de(c.caixa.x + 8, c.caixa.meio, j["bounds"])
+            if tela.pagina and c.tipo == "lista":
+                self._ja_contado(c)
             self._somar(id_, Passo("escrever", c.rotulo, j.get("title", ""), valor, lugar=lugar))
             anotou = True
         if anotou or certos:
@@ -516,7 +647,7 @@ class Olheiro:
             if self.passos and self.passos[-1].alvo == NA_TABELA:
                 self.passos[-1] = replace(self.passos[-1], alvo=ITENS)
                 self.contar(self.passos)
-        elif not anotou:
+        elif not anotou and not tela.abertas:  # numa lista aberta, escrever só filtra
             self._escreveu_sem_nome(id_, SENHA if tela.foco_secreto else SEM_CAMPO)
 
     def _escreveu_sem_nome(self, id_: str, o_que: str) -> None:
@@ -599,20 +730,229 @@ class Olheiro:
                 dela.add(_chave(alvo))
         return dela
 
+    # --- mudar de programa, de site ou de documento ---
+
+    def _notar_lugar(self, id_: str, agiu: bool = False) -> None:
+        """Abrir o Chrome, entrar no sistema e abrir um arquivo também são passos. Quem só passou por uma janela que já
+        estava aberta não fez nada, e o site com que o navegador abre também não conta, até ela mexer nele."""
+        tela = self.vistas.get(id_)
+        if not tela or self.dona(id_) in self.vistas:  # “Salvar como” é da janela que o abriu
+            return
+        j = self.janelas[id_]
+        aqui = self.onde(j, tela)
+        if not aqui:
+            return
+        primeiro = self.primeiros.setdefault(id_, aqui)
+        if aqui.mesmo(self.aqui):
+            return
+        nova, do_clique = id_ not in self.ja_abertas, self._veio_do_clique(id_)
+        if nova and aqui.endereco and not do_clique and (not self.aqui or self.aqui.programa != aqui.programa):
+            self._abriu(id_, Onde(aqui.programa, lugares.NOMES.get(aqui.programa, "navegador")))
+            self.ja_abertas.add(id_)  # daqui em diante, só interessa o que ela fizer nele
+            if not agiu:
+                return
+        elif not agiu and aqui.mesmo(primeiro) and (not nova or aqui.endereco and not do_clique):
+            return
+        if agiu and not self.aqui and not nova and not aqui.endereco:
+            self.aqui = aqui  # o programa que já estava aberto quando a aula começou
+            self.passou_por.add((aqui.programa, aqui.chave))
+            return
+        self._abriu(id_, aqui)
+
+    def _veio_do_clique(self, id_: str) -> bool:
+        """Foi o último passo dela que abriu isto? O ícone da barra de tarefas não é um passo, e apaga a dúvida."""
+        ultimo = self.passos[-1] if self.passos else None
+        if not ultimo or ultimo.acao not in ("clicar", "teclas") or self.somou_em < self.saiu_em:
+            return False
+        return self.comecou_em.get(id_, 0.0) - self.somou_em < ABRIU
+
+    def _abriu(self, id_: str, aqui: Onde) -> None:
+        """Ela chegou a outro lugar. Anota como abrir, e larga o caminho que só serviu para chegar."""
+        antes, self.aqui = self.aqui, aqui
+        do_clique, chave = self._veio_do_clique(id_), (aqui.programa, aqui.chave)
+        voltou = chave in self.passou_por
+        self.passou_por.add(chave)
+        passo = Passo("abrir", aqui.nome, self.janelas[id_].get("title", ""), endereco=aqui.endereco)
+        if aqui.documento and antes and antes.programa == aqui.programa and id_ in self.primeiros:
+            if not self.primeiros[id_].mesmo(aqui) and not self._so_abrindo(id_, aqui.programa):
+                return  # a mesma janela com outro nome: ela salvou com esse nome, ou abriu por dentro do programa
+            self.primeiros[id_] = aqui
+        avisos = self._soltar_avisos(aqui.programa) if aqui.documento and not voltou else []
+        if aqui.documento and not voltou:
+            passo = self._documento(id_, aqui, passo, do_clique)
+        elif aqui.endereco and antes and antes.programa == aqui.programa and do_clique and not voltou:
+            if not lugares.e_busca(antes):
+                self.titulo_novo = "" if self.titulo_novo is None else self.titulo_novo
+                return  # o clique na página é que levou ao outro site, e vai levar de novo
+            self._largar(lambda p: p.programa == aqui.programa and (p.acao != "abrir" or bool(p.endereco)))
+        elif voltou or do_clique:
+            passo = replace(passo, espera=True)
+        verbo = "Voltar para" if voltou else "Abrir"
+        if self.titulo_novo is None or not self.titulo_novo:
+            self.titulo_novo = f"{verbo} {self._nome_do_lugar(aqui)}"
+        self._somar(id_, passo)
+        self.titulo_novo = ""
+        if avisos:
+            self.passos += avisos
+            self.contar(self.passos)
+
+    def _so_abrindo(self, id_: str, programa: str) -> bool:
+        """O Excel abre vazio, e o arquivo em que ela deu dois cliques só aparece depois. Mas, se ela já mexeu ali, foi
+        por dentro que ela o abriu, e os cliques é que contam."""
+        if self.primeiros[id_].documento:
+            return False
+        for p in reversed(self.passos):
+            if p.programa != programa or _vazio(p):
+                return True
+            if p.acao != "clicar" or not lugares.e_aviso(p.janela):
+                return False
+        return True
+
+    def _soltar_avisos(self, programa: str) -> list[Passo]:
+        """O “Sim” que ela deu numa caixa do Excel antes de o arquivo aparecer. Outro dia, ela também só vem depois de
+        mandar abrir: fica depois desse passo. E não pede cartão, porque é parte de abrir."""
+        avisos: list[Passo] = []
+        while self.passos:
+            p = self.passos[-1]
+            if p.programa != programa or p.acao != "clicar" or not lugares.e_aviso(p.janela):
+                break
+            avisos.insert(0, replace(self.passos.pop(), etapa="", abre=True))
+        return avisos
+
+    def _documento(self, id_: str, aqui: Onde, passo: Passo, do_clique: bool) -> Passo:
+        """O arquivo aberto, e como achar outro igual a ele outro dia."""
+        caminho = self.achar(id_, aqui)
+        # A pasta em que ela o procurou e o programa que abriu vazio, antes dele, eram só o caminho.
+        pasta = "" if aqui.programa == "explorer" else "explorer"
+        self._largar(lambda p: p.programa == pasta or p.programa == aqui.programa and _vazio(p))
+        if caminho:
+            nasceu = caminho.is_file() and lugares.acabou_de_nascer(caminho, self.dia)
+            if nasceu:
+                self.baixados.add(aqui.nome)
+            return replace(passo, arquivo=lugares.com_curinga(caminho) if nasceu else str(caminho))
+        return replace(passo, espera=do_clique)
+
+    def _largar(self, serve: Callable[[Passo], bool]) -> None:
+        """Tira do fim da lista os passos que não vão fazer falta."""
+        while self.passos and serve(self.passos[-1]):
+            tirado = self.passos.pop()
+            self.titulo_novo = self.titulo_novo or (tirado.etapa if tirado.etapa in self.meus_nomes else "")
+
+    # --- o que ela pede na lista ---
+
+    def pedir(self, *ordem) -> None:
+        """("apagar", i, passo), ("novo", nome) ou ("nome", i, nome). Quem mexe na lista é a thread que a escreve."""
+        self.ordens.put(ordem)
+
+    def _obedecer(self) -> None:
+        mudou = False
+        while not self.ordens.empty():
+            o_que, *dados = self.ordens.get()
+            mudou = True
+            if o_que == "novo":
+                self.titulo_novo = dados[0]
+                self.meus_nomes.add(dados[0])
+                continue
+            i = dados[0]
+            if o_que == "nome" and 0 <= i < len(self.passos):
+                self.passos[i] = replace(self.passos[i], etapa=dados[1])
+                self.meus_nomes.add(dados[1])
+            elif o_que == "apagar":
+                # Enquanto ela clicava no ×, pode ter chegado mais um passo: vale o que estava escrito na linha.
+                iguais = [k for k, p in enumerate(self.passos) if p == dados[1]]
+                if iguais:
+                    self._apagar(min(iguais, key=lambda k: abs(k - i)))
+        if mudou:
+            self.contar(self.passos)
+
+    def _apagar(self, i: int) -> None:
+        tirado = self.passos.pop(i)
+        if tirado.etapa and i < len(self.passos) and not self.passos[i].etapa:
+            self.passos[i] = replace(self.passos[i], etapa=tirado.etapa)
+        elif tirado.etapa and i == len(self.passos):
+            self.titulo_novo = self.titulo_novo or ("" if tirado.acao == "abrir" else tirado.etapa)
+
+    # --- Excel ---
+
+    def _na_planilha(self, id_: str) -> bool:
+        """A janela principal do Excel. As caixas que ele abre por cima são como as de qualquer programa."""
+        j = self.janelas.get(id_)
+        return bool(self.folha and j and self.programa(j) == "excel" and self.dona(id_) not in self.janelas)
+
+    def _olhar_planilha(self, id_: str, ja: bool = False) -> None:
+        """Do Excel, o passo é o que mudou nas células: em que botão ela clicou para isso não importa."""
+        agora = time.monotonic()
+        if not self._na_planilha(id_) or not ja and agora - self.olhou_folha < DE_PLANILHA:
+            return
+        self.olhou_folha = agora
+        folha = self.folha()
+        if not folha:  # ainda abrindo, em modo protegido ou com uma célula sendo editada
+            return
+        self.folha_agora = folha
+        if not self.folha_antes or not self.folha_antes.mesma(folha):
+            self.folha_antes = folha
+            return
+        mudou = o_que_mudou(self.folha_antes, folha)
+        ultimo = self.passos[-1] if self.passos else None
+        aberto = ultimo and ultimo.alvo == PLANILHA
+        if aberto and not mudou:  # ela desfez
+            self._apagar(len(self.passos) - 1)
+            self.contar(self.passos)
+        elif aberto and ultimo.valor != mudou:
+            self.passos[-1] = replace(ultimo, valor=mudou)
+            self.contar(self.passos)
+        elif mudou and not aberto:
+            # O botão da faixa em que ela clicou para isso já está contado no que mudou.
+            if ultimo and ultimo.acao == "clicar" and ultimo.programa == "excel" and self.hora - self.somou_em < 1:
+                self._apagar(len(self.passos) - 1)
+            antes = self.folha_antes
+            self._somar(id_, Passo("completar", PLANILHA, self.janelas[id_].get("title", ""), mudou))
+            self.folha_antes = antes
+
+    # --- a lista ---
+
     def _somar(self, id_: str, passo: Passo) -> None:
         """Voltar a um campo antes do próximo clique só corrige o valor."""
-        passo = replace(passo, programa=self.programa(self.janelas[id_]))
+        if passo.acao != "abrir":
+            self._notar_lugar(id_, agiu=True)
+            self.folha_antes = self.folha_agora or self.folha_antes
+        tela = self.vistas.get(id_)
+        no_login = bool(tela and passo.acao != "abrir" and lugares.pede_login(tela))
+        passo = replace(passo, programa=self.programa(self.janelas[id_]), entrar=no_login)
         if passo.acao == "escrever":
             for i in range(len(self.passos) - 1, -1, -1):
                 p = self.passos[i]
                 if p.acao != "escrever":
                     break
                 if (p.alvo, p.janela, p.lugar) == (passo.alvo, passo.janela, passo.lugar):
-                    self.passos[i] = passo
+                    self.passos[i] = replace(passo, etapa=p.etapa)
                     self.contar(self.passos)
                     return
+        if self.titulo_novo is None and self.passos and self.passos[-1].entrar != no_login:
+            self.titulo_novo = ""  # entrar no sistema é uma etapa à parte: outro dia, ele já pode abrir dentro
+        if self.titulo_novo is not None:
+            passo = replace(passo, etapa=self.titulo_novo or self._titulo(id_, no_login))
+            self.titulo_novo = None
         self.passos.append(passo)
+        self.somou_em = self.hora
         self.contar(self.passos)
+
+    def _titulo(self, id_: str, no_login: bool) -> str:
+        """O nome de uma etapa que ela não nomeou."""
+        if not self.aqui:
+            return " ".join(self.janelas[id_].get("title", "").split())[:60] or "Começo"
+        nome = self._nome_do_lugar(self.aqui)
+        onde = f"em {nome}" if nome == self.aqui.nome else f"n{nome}"
+        return f"Entrar {onde}" if no_login else onde[:1].upper() + onde[1:]
+
+    def _nome_do_lugar(self, aqui: Onde) -> str:
+        """O arquivo baixado tem outro número a cada dia. O de hoje, na lista, confundiria."""
+        return "o arquivo baixado" if aqui.nome in self.baixados else lugares.com_artigo(aqui)
+
+
+def _vazio(p: Passo) -> bool:
+    """O passo que só abriu o programa, sem arquivo nenhum."""
+    return p.acao == "abrir" and not p.arquivo
 
 
 def _sem_atalho(nome: str) -> str:

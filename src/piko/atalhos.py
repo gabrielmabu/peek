@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 import sys
+from difflib import SequenceMatcher
 from pathlib import Path
 
 from .texto import normalizar
@@ -15,6 +16,7 @@ from .texto import normalizar
 EXTENSOES = {".lnk", ".url", ".appref-ms"}
 FORA = re.compile(r"\b(desinstalar|uninstall|remover|remove|reparar|repair)\b")
 SOBRAM = {"o", "a", "os", "as", "de", "do", "da", "meu", "minha", "programa", "aplicativo", "app"}
+COMUNS = {"desktop", "browser", "navegador", "sistema", "microsoft", "google", "windows"}  # não dizem qual é
 
 
 def _pastas() -> tuple[list[Path], list[Path]]:
@@ -68,13 +70,31 @@ def escolher(nome: str, atalhos: dict[str, str], exato: bool = False) -> dict[st
     return iguais
 
 
-def achar(nome: str, exato: bool = False) -> dict[str, str]:
+def achar(nome: str, exato: bool = False, loja: bool = True) -> dict[str, str]:
+    """`loja` falso procura só nos arquivos de atalho, que é na hora."""
     if sys.platform != "win32":
         return {}
-    for fonte in (lambda: dos_arquivos(*_pastas()), _da_loja):
+    for fonte in (lambda: dos_arquivos(*_pastas()), _da_loja) if loja else (lambda: dos_arquivos(*_pastas()),):
         if servem := escolher(nome, fonte(), exato):
             return servem
     return {}
+
+
+def soam_como(nome: str, atalhos: dict[str, str]) -> dict[str, str]:
+    """Quem ouve em português escreve “Cloud Desktop” para Claude. Só os mais parecidos, e quem confirma é a pessoa."""
+    palavras = lambda t: [p for p in normalizar(t).split() if len(p) > 3 and p not in SOBRAM | COMUNS]  # noqa: E731
+    notas = {}
+    for titulo in atalhos:
+        pares = [SequenceMatcher(None, a, b).ratio() for a in palavras(nome) for b in palavras(titulo) if a[0] == b[0]]
+        notas[titulo] = max(pares, default=0)
+    melhor = max(notas.values(), default=0)
+    return {n: atalhos[n] for n, nota in notas.items() if nota >= 0.7 and nota > melhor - 0.05}
+
+
+def parecidos(nome: str) -> dict[str, str]:
+    if sys.platform != "win32":
+        return {}
+    return soam_como(nome, _da_loja() | dos_arquivos(*_pastas()))
 
 
 def endereco_do_site(caminho: str) -> str:

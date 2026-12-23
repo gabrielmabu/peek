@@ -8,6 +8,7 @@ está com o foco. Aqui a janela é conferida antes de cada pedaço de texto.
 from __future__ import annotations
 
 import contextlib
+import logging
 import os
 import re
 import subprocess
@@ -24,16 +25,23 @@ NO_WINDOWS = sys.platform == "win32"
 
 
 class PessoaNoComando(Exception):
-    """A pessoa mexeu no mouse ou no teclado. Quem manda é ela."""
+    """A pessoa clicou ou digitou no meio, ou trocou de janela: o que se sabia da tela pode não valer mais."""
 
-    def __init__(self):
-        super().__init__("a pessoa está usando o mouse ou o teclado. Olhe a tela de novo antes de continuar")
+    def __init__(
+        self,
+        porque: str = "a pessoa clicou ou digitou há pouco, e a tela pode ter mudado. Leia a tela e tente de novo. Não "
+        "peça para ela parar de mexer",
+        no_meio: bool = False,
+    ):
+        super().__init__(porque)
+        self.no_meio = no_meio  # a ação já tinha começado. Senão, dá para fazer de novo sem repetir nada
 
 
 @dataclass(frozen=True)
 class Gesto:
-    """O que a pessoa fez: clique, direito, teclas, foco (entrou num campo), digitou (nunca o quê) ou campo (saiu dele
-    com outro texto). E um que é do programa: preenchido, quando ele mexe no campo em que ela está."""
+    """O que a pessoa fez: clique, direito, teclas, foco (entrou num campo), digitou (nunca o quê), campo (saiu dele com
+    outro texto) ou fora (clicou na barra de tarefas, na área de trabalho ou no menu Iniciar). E um que é do programa:
+    preenchido, quando ele mexe no campo em que ela está."""
 
     tipo: str
     janela: str  # id da janela, como no agent-desktop
@@ -243,18 +251,33 @@ if NO_WINDOWS:
             embaixo = _u.WindowFromPoint(wintypes.POINT(round(x), round(y)))
         if not embaixo:
             return False
-        if _u.GetAncestor(embaixo, 3) == _u.GetAncestor(alvo, 3):  # GA_ROOTOWNER
-            return True
-        # Menu e lista aberta costumam ser janelas soltas do mesmo programa, sem barra de título.
         solta = _u.GetAncestor(embaixo, 2)  # GA_ROOT
+        if solta == _u.GetAncestor(alvo, 2):
+            return True
+        # Menu e lista aberta costumam ser janelas soltas do mesmo programa, sem barra de título. Com barra é outra
+        # janela, como “Salvar como”: a foto da de trás não a mostra, e o clique cairia dentro dela.
         com_titulo = _u.GetWindowLongW(solta, -16) & 0x00C00000 == 0x00C00000  # GWL_STYLE e WS_CAPTION
-        return _dono(solta) == _dono(alvo) and not com_titulo
+        dela = _dono(solta) == _dono(alvo) or _u.GetAncestor(solta, 3) == _u.GetAncestor(alvo, 3)  # GA_ROOTOWNER
+        return dela and not com_titulo
 
-    _u.IsWindowEnabled.argtypes = [ctypes.c_void_p]
+    _u.IsWindow.argtypes = _u.IsWindowEnabled.argtypes = [ctypes.c_void_p]
+    _u.GetWindow.argtypes = [ctypes.c_void_p, wintypes.UINT]
+    _u.GetWindow.restype = ctypes.c_void_p
 
     def bloqueada(janela: str) -> bool:
         """Há uma janela dela aberta por cima, que precisa ser fechada antes? O teclado vai para essa outra."""
-        return not _u.IsWindowEnabled(int(janela.removeprefix("w-")))
+        esta = int(janela.removeprefix("w-"))
+        return bool(_u.IsWindow(esta)) and not _u.IsWindowEnabled(esta)
+
+    def esperar_atender(janela: str, no_maximo: int = 1500) -> None:
+        """Até o programa voltar a responder ao Windows, em milissegundos."""
+        lixo = ctypes.c_size_t()
+        _u.SendMessageTimeoutW(int(janela.removeprefix("w-")), 0, 0, None, 2, no_maximo, ctypes.byref(lixo))
+
+    def dona(janela: str) -> str:
+        """A janela que abriu esta por cima de si. O “Salvar como” do Chrome é de outro processo, e só isto os liga."""
+        abriu = _u.GetWindow(int(janela.removeprefix("w-")), 4)  # GW_OWNER
+        return f"w-{abriu}" if abriu else ""
 
     _u.SendMessageTimeoutW.argtypes = [
         ctypes.c_void_p, wintypes.UINT, ctypes.c_size_t, ctypes.c_void_p, wintypes.UINT, wintypes.UINT, ctypes.c_void_p,
@@ -415,6 +438,13 @@ if NO_WINDOWS:
                 self.fila = ThreadPoolExecutor(1)
                 return _Achado()
 
+    _perguntador = _Leitor()
+
+    def opcao_no_ponto(x: float, y: float) -> str:
+        """O nome da opção de lista que está ali agora. Vazio se não for uma, ou se o Windows não souber."""
+        achado = _perguntador.nome(round(x), round(y))
+        return achado.nome if achado.papel == "listitem" else ""
+
     _EM_AULA = threading.Event()
 
     class _Pouso:
@@ -554,7 +584,10 @@ if NO_WINDOWS:
                     campo.contar(hora)
                     antes = pouso.achado(onde, hora)
                     raiz = antes[0] if antes else _u.GetAncestor(_u.WindowFromPoint(ponto) or frente, 2)
-                    if raiz and (pid := _dono(raiz)) != os.getpid() and not _do_windows(raiz):
+                    pid = _dono(raiz) if raiz else os.getpid()
+                    if pid != os.getpid() and _do_windows(raiz):
+                        ao_ver(Gesto("fora", f"w-{raiz}", *onde, hora=hora))
+                    elif pid != os.getpid():
                         ali = antes[1] if antes else leitor.nome(*onde)
                         clique = Gesto("clique", f"w-{raiz}", *onde, ali.nome, ali.papel, hora=hora, pid=pid)
                         ao_ver(replace(clique, marcado=ali.marcado))
@@ -595,7 +628,9 @@ if NO_WINDOWS:
                     ao_ver(Gesto("teclas", f"w-{era or frente}", papel=campo.papel, teclas=teclas, hora=hora))
                 if saiu:
                     campo.conferir(hora)
-                    campo.entrar(hora, f"w-{frente}", *agora, lista=bool(COM_LISTA.search(_classe(agora[0]))))
+                    # A tela pode ter aberto agora mesmo, com o cursor já dentro dela, antes de contar como a da frente.
+                    dele = f"w-{_u.GetAncestor(agora[0], 2) or frente}"
+                    campo.entrar(hora, dele, *agora, lista=bool(COM_LISTA.search(_classe(agora[0]))))
                     na_grade = foco and (_u.GetParent(agora[0]) == foco[0] or GRADE.match(_classe(foco[0])))
                     if na_grade and hora - letra < 0.3:
                         campo.abriu(hora)
@@ -624,6 +659,11 @@ if NO_WINDOWS:
     def _clicou() -> bool:
         """Algum botão do mouse foi apertado desde a última vez que perguntamos?"""
         return any([_u.GetAsyncKeyState(b) & 0x8001 for b in (1, 2, 4)])  # lista: precisa zerar os três
+
+    def _teclou() -> bool:
+        """Alguma tecla foi apertada desde a última vez? Qual foi não interessa, nem sai daqui. Só se pergunta depois de
+        o Windows avisar que houve uma entrada: sem parar, é o que faz um programa que rouba senhas."""
+        return any([_u.GetAsyncKeyState(t) & 0x8001 for t in range(0x08, 0xFF)])
 
     def som(acao: str) -> None:
         """As teclas de volume e de música do teclado. O Windows entrega a quem está tocando, mesmo em segundo plano."""
@@ -671,8 +711,17 @@ else:
     def ponto_livre(x: float, y: float, janela: str) -> bool:
         return True
 
+    def opcao_no_ponto(x: float, y: float) -> str:
+        return ""
+
+    def esperar_atender(janela: str, no_maximo: int = 1500) -> None:
+        pass
+
     def bloqueada(janela: str) -> bool:
         return False
+
+    def dona(janela: str) -> str:
+        return ""
 
     def opcoes_das_listas(janela: str) -> list[tuple[int, int, int, int, tuple[str, ...]]]:
         return []
@@ -690,6 +739,9 @@ else:
         parar.wait()
 
     def _clicou() -> bool:
+        return False
+
+    def _teclou() -> bool:
         return False
 
     def som(acao: str) -> None:
@@ -713,44 +765,81 @@ def parada_ha() -> float:
 
 
 class Vez:
-    """De quem é a vez de mexer: a pessoa sempre ganha.
+    """De quem é a vez de mexer.
 
-    Se ela só passou o mouse, basta esperar ela parar. Se clicou ou digitou, a
-    tela pode ter mudado, e quem pediu a ação precisa olhar de novo.
+    Se a pessoa só passou o mouse, basta esperar ela parar. Se clicou ou digitou, a tela pode ter mudado, e quem pediu a
+    ação precisa olhar de novo. Isso acontece uma vez por pedido: dali em diante, ele espera uma pausa e segue, porque
+    foi ela quem mandou fazer. Para parar, há o Esc duas vezes e o toque no mascote.
+
+    O Windows também conta como entrada o sinal de um mouse sem fio parado na mesa. Sem clique, sem tecla e sem o cursor
+    andar, não foi ninguém.
     """
 
-    def __init__(self, entrada=None, cursor=None, clicou=None):
+    TREMOR = 8  # pixels que um mouse parado pode andar sozinho
+
+    def __init__(self, entrada=None, cursor=None, clicou=None, teclou=None):
         self.entrada = entrada or _parado_ha
         self.cursor = cursor or mouse_em
         self.clicou = clicou or _clicou
+        self.teclou = teclou or _teclou
         self.nossa = 0  # hora em que a nossa última ação terminou
         self.onde = (-1, -1)
+        self.avisou = self.ignorou = False  # neste pedido
+
+    def novo_pedido(self) -> None:
+        """O que ela fez antes de pedir não é interrupção."""
+        self.avisou = self.ignorou = False
+        self.terminei()
 
     def esperar(self, paciencia: float = 20) -> None:
-        mudou = mexeu = False
-        limite = time.monotonic() + paciencia
+        usou = andou = False
+        comeco = time.monotonic()
         while True:
             ultima, agora = self.entrada()
             if ultima <= self.nossa + 120:
                 break
-            mexeu = True
-            # Entrada sem o cursor sair do lugar é teclado.
-            mudou = mudou or self.clicou() or self.cursor() == self.onde
-            if agora - ultima > (900 if mudou else 350):
+            clicou, teclou = self.clicou(), self.teclou()  # os dois: perguntar é o que zera a marca
+            usou = usou or clicou or teclou
+            andou = andou or self._longe(self.cursor(), self.onde)
+            if not (usou or andou):
+                if not self.ignorou:
+                    self.ignorou = True
+                    logging.getLogger("piko").info("sinal do mouse ou do teclado sem ninguém mexer: segui")
                 break
-            if time.monotonic() > limite:
-                mudou = True
+            if agora - ultima > (900 if usou else 350):
+                break
+            if time.monotonic() - comeco > (paciencia if usou and not self.avisou else min(paciencia, 3)):
                 break
             time.sleep(0.08)
-        if mexeu:
+        if usou or andou:
             self.terminei()
-        if mudou:
+        if usou and not self.avisou:
+            self.avisou = True
+            logging.getLogger("piko").info("a pessoa clicou ou digitou: olho a tela de novo")
             raise PessoaNoComando
+
+    def esperar_calma(self, calma: float, no_maximo: float, parou=lambda: False) -> None:
+        """Até ela passar `calma` segundos sem clicar, teclar nem andar com o mouse. Sinal solto não conta."""
+        desde = time.monotonic()
+        limite, onde, vista = desde + no_maximo, self.cursor(), self.entrada()[0]
+        self.clicou(), self.teclou()
+        while time.monotonic() < limite and time.monotonic() - desde < calma and not parou():
+            time.sleep(0.1)
+            if (entrou := self.entrada()[0]) == vista:
+                continue
+            vista, aqui, clicou, teclou = entrou, self.cursor(), self.clicou(), self.teclou()
+            if clicou or teclou or self._longe(aqui, onde):
+                desde, onde = time.monotonic(), aqui
+        self.terminei()  # o que ela fez até aqui não é interrupção
+
+    def _longe(self, a: tuple[int, int], b: tuple[int, int]) -> bool:
+        return max(abs(a[0] - b[0]), abs(a[1] - b[1])) > self.TREMOR
 
     def terminei(self) -> None:
         self.nossa = self.entrada()[1]
         self.onde = self.cursor()
         self.clicou()  # zera a marca dos nossos próprios cliques
+        self.teclou()  # e das nossas teclas
 
 
 def digitar(texto: str, pid: int, nova_linha: str = "shift+enter") -> None:
@@ -775,4 +864,5 @@ def tecla(nome: str, pid: int) -> None:
 
 def _conferir(pid: int) -> None:
     if janela_da_frente() != pid:
-        raise PessoaNoComando
+        porque = "outra janela passou para a frente, e parei de digitar. Leia a tela antes de continuar"
+        raise PessoaNoComando(porque, no_meio=True)

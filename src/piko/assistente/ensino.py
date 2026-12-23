@@ -6,22 +6,48 @@ valores. As travas são as mesmas de sempre: gravar, enviar e apagar abrem o car
 
 from __future__ import annotations
 
+import contextlib
+import os
 import re
 import time
 from collections import Counter
 from collections.abc import Callable, Iterable
 from dataclasses import replace
 from difflib import SequenceMatcher
+from pathlib import Path
 
+from .. import datas
 from ..executor import NaoDeu
-from ..licoes import ITENS, NA_TABELA, SEM_CAMPO, SENHA, Licao, Licoes, Lugar, Passo, generalizar, mesma_janela
+from ..licoes import (
+    ITENS,
+    NA_TABELA,
+    PLANILHA,
+    SEM_CAMPO,
+    SENHA,
+    Licao,
+    Licoes,
+    Lugar,
+    Passo,
+    generalizar,
+    mesma_janela,
+    radicais,
+)
 from ..mao import ErroMao
-from ..teclado import foco_em
+from ..teclado import NO_WINDOWS, PessoaNoComando, bloqueada, foco_em
 from ..tela import Botao, Campo, Tela
 from ..texto import normalizar, numeros
+from . import lugares
 from .aprendiz import Olheiro, controle_em
+from .mesa import NAVEGADORES, TERMINAIS
+from .mudancas import Folha
 
 ABRE = 10  # segundos para a janela do passo seguinte aparecer
+ABRE_PROGRAMA = 40  # idem, para um programa ou um site que ainda vai abrir
+BAIXA = 90  # segundos para um download acabar
+LOGIN = 300  # segundos para a pessoa entrar no sistema
+QUIETA, ELA_PARA = 2.0, 60  # segundos sem ela mexer para ele seguir, e o máximo que ele espera por isso
+AINDA_NO_LOGIN = 40  # segundos em que um clique dela ainda é por causa do login
+REFAZ = 3  # vezes que ele espera ela terminar e faz o passo, numa tarefa
 CALCULA = 1.5  # segundos para o programa preencher sozinho o que depende do campo escrito
 JUNTO = 0.5  # idem, quando ele já preencheu outro dos campos
 # Verbos que num menu costumam ser o nome de uma tela. Salvar, excluir, enviar, sim e ok nunca dispensam o cartão.
@@ -71,27 +97,50 @@ class Ensino:
         self.codigos: dict[str, Licao] = {}  # l1 -> lição, como a IA as conhece neste pedido
         self.ultimo_alvo: tuple[str, str] | None = None  # (apontar ou clicar, o que a pessoa disse)
         self.trocados: set[tuple[str, str]] = set()  # (campo, valor) já corrigido neste pedido
-        # Quem tem janela liga estes três. Sem eles, não há como mostrar.
+        self.duvidosas: set[str] = set()  # códigos das que ele só acha que podem ser. A pessoa confirma antes
+        self.em_uso: dict[str, str] = {}  # programa -> a janela que a lição abriu nele
+        self.documentos: dict[str, set[str]] = {}  # programa -> o nome do arquivo que ela abriu nele
+        self.de_antes: dict[str, dict[str, float]] = {}  # modelo -> os arquivos que já estavam lá quando ele começou
+        self.no_passo = 0
+        self.entrou_em = -AINDA_NO_LOGIN  # quando ela acabou de entrar num sistema, no meio de uma tarefa
+        self.parada: tuple[Licao, dict[str, str], int] | None = None  # a tarefa que parou no meio, e em que passo
+        # Quem tem janela liga estes. Sem eles, não há como mostrar.
         self.falar: Callable[[str], None] = lambda texto: None
         self.mostrar_lugar: Callable[[str, list], tuple[float, float] | None] = lambda fala, alvos: None
         self.acompanhar: Callable[[str, Olheiro | None], bool] = lambda titulo, olheiro: False
+        self.conferir_aula: Callable[[str, list[Passo], list[str]], tuple[str, list[Passo]] | None] = self._no_cartao
+        # agora, espera (é com ela), pronto ou parou
+        self.andou: Callable[[Licao, int, str], None] = lambda licao, i, estado: None
 
     # --- o que a IA fica sabendo ---
 
     def tarefas_ensinadas(self, pedido: str) -> list[dict]:
-        """As tarefas parecidas com o pedido, resumidas: o que muda e o que é sempre igual."""
-        self.codigos = {f"l{i}": licao for i, licao in enumerate(self.licoes.tarefas(pedido), 1)}
-        return [
-            {
-                "licao": codigo,
-                "tarefa": licao.nome,
-                "janela": licao.janela,
-                "muda": [p.alvo for p in licao.passos if p.acao == "completar" or p.acao == "escrever" and p.muda],
-                "sempre": {p.alvo: p.valor for p in licao.passos if p.acao == "escrever" and not p.muda},
-                "passos": len(licao.passos),
-            }
-            for codigo, licao in self.codigos.items()
-        ]
+        """As tarefas parecidas com o pedido, resumidas: o que muda e o que é sempre igual. Sem nenhuma parecida, vão os
+        nomes das outras: a IA entende que “a planilha do mês” pode ser “exportar a base de vendas”, e ele pergunta."""
+        achadas = self.licoes.tarefas(pedido)
+        self.codigos = {f"l{i}": licao for i, licao in enumerate(achadas, 1)}
+        self.duvidosas = set()
+        resumos = [self._resumo_da_licao(codigo, licao) for codigo, licao in self.codigos.items()]
+        if not achadas and "?" not in pedido and len(radicais(pedido)) > 1:
+            outras = [x for x in self.licoes.lista if x.tipo == "como"][:20]
+            self.codigos = {f"l{i}": licao for i, licao in enumerate(outras, 1)}
+            self.duvidosas = set(self.codigos)
+            nomes = {codigo: " ou ".join(x.quando[:3]) for codigo, x in self.codigos.items()}
+            resumos = [{"licao": codigo, "tarefa": nome, "talvez": True} for codigo, nome in nomes.items()]
+        return resumos
+
+    @staticmethod
+    def _resumo_da_licao(codigo: str, licao: Licao) -> dict:
+        passos = [p for p in licao.passos if not p.entrar]
+        fixos = {p.alvo: datas.dizer(p.valor) or p.valor for p in passos if p.acao == "escrever" and not p.muda}
+        return {
+            "licao": codigo,
+            "tarefa": licao.nome,
+            "janela": licao.janela,
+            "muda": [p.alvo for p in passos if p.acao == "completar" or p.acao == "escrever" and p.muda],
+            "sempre": fixos,
+            "passos": len(licao.passos),
+        }
 
     def aprendido(self, j: dict, titulo: str) -> list[str]:
         """O que vai junto da leitura de uma janela."""
@@ -197,12 +246,12 @@ class Ensino:
         tela, antes = self._ler(j["id"]), {k["id"] for k in self.mao.janelas()}
         self._clique(j, x, y, vezes=2 if passo.duplo else 1)
         self.vez.terminei()
-        return self._depois(self._apelido(j["id"]), set(tela.textos), antes, tela)
+        return self._depois(self._apelido(j["id"]), set(tela.textos), antes, tela, clicou=True)
 
     # --- “faz pra eu ver” ---
 
     def ensinar_como(self, nome: str, pedido: str = "") -> Licao | None:
-        """A pessoa faz a tarefa uma vez. None se ela desistir ou não quiser guardar."""
+        """A pessoa faz a tarefa uma vez, passando por quantos programas for. None se ela desistir ou não guardar."""
         from .. import figura
 
         olheiro = Olheiro(
@@ -213,8 +262,11 @@ class Ensino:
             lambda j: figura.da_janela(self.mao, j),
             figura.recortar,
             self._escrito_na_foto,
+            onde=lambda j, tela: lugares.onde(j, tela, self._programa(j)),
+            achar=self._documento_aberto,
+            folha=_folha_do_excel,
         )
-        terminou = self.acompanhar(f"Faz pra eu ver: {nome}", olheiro)
+        terminou = self.acompanhar(nome, olheiro)
         self.vez.terminei()
         passos = [self._decidir_o_que_muda(p, pedido or nome) for p in olheiro.passos] if terminou else []
         if not passos:
@@ -225,20 +277,38 @@ class Ensino:
         nome = generalizar(nome, (p.valor for p in passos if p.muda))
         programa = Counter(p.programa for p in passos).most_common(1)[0][0]
         passos = [replace(p, programa="" if p.programa == programa else p.programa) for p in passos]
+        avisos = []
+        if olheiro.menu_do_direito:
+            avisos.append("o menu do botão direito eu ainda não abro sozinho. Nessa hora, vou pedir ajuda")
+        if olheiro.perdidos:
+            avisos.append("perdi um clique. Se faltar um passo, responda Não e faça de novo, mais devagar")
+        certo = self.conferir_aula(nome, passos, avisos)
+        if not certo or not certo[1]:
+            return None
+        nome, passos = certo
+        return self.licoes.guardar(Licao("como", (nome,), programa, passos[0].janela, tuple(passos)))
+
+    def _no_cartao(self, nome: str, passos: list[Passo], avisos: list[str]) -> tuple[str, list[Passo]] | None:
+        """Mostra o que aprendeu e pergunta se guarda. Quem tem a lista na tela mostra nela."""
         linhas = [(f"{i}.", p.descrever()) for i, p in enumerate(passos, 1)]
         if len(linhas) > 13:  # o cartão precisa caber na tela
             linhas = [*linhas[:12], ("", f"… e mais {len(linhas) - 12} passos")]
-        if olheiro.menu_do_direito:
-            linhas.append(("Atenção", "o menu do botão direito eu ainda não abro sozinho. Nessa hora, vou pedir ajuda"))
-        if olheiro.perdidos:
-            linhas.append(("Atenção", "perdi um clique. Se faltar um passo, responda Não e faça de novo, mais devagar"))
-        fixos = [p for p in passos if p.acao == "escrever" and not p.muda and p.valor not in ("sim", "não")]
+        linhas += [("Atenção", aviso) for aviso in avisos]
+        fixos = [p for p in passos if pode_mudar(p) and not muda(p)]
         decisao = self.autorizar(f"Aprendi a {nome}. Guardo assim?", linhas, "perguntar" if fixos else "")
         if not decisao:
             return None
         if decisao == "sempre":  # o que parecia fixo muda também
-            passos = [replace(p, muda=True) if p in fixos else p for p in passos]
-        return self.licoes.guardar(Licao("como", (nome,), programa, passos[0].janela, tuple(passos)))
+            passos = [trocar_o_que_muda(p) if p in fixos else p for p in passos]
+        return nome, passos
+
+    @staticmethod
+    def _documento_aberto(id_: str, aqui: lugares.Onde) -> Path | None:
+        if aqui.programa == "explorer":
+            return lugares.pasta_da_janela(id_)
+        return (
+            None if lugares.EM_BRANCO.fullmatch(normalizar(aqui.documento)) else lugares.achar_documento(aqui.documento)
+        )
 
     @staticmethod
     def _titulo_da_aula(titulo: str, passos: list[Passo]) -> str:
@@ -256,9 +326,16 @@ class Ensino:
         """Muda a cada vez: o que a pessoa citou, número, data e o que é próprio de cada lançamento."""
         from .ferramentas import AVISAR, IMPORTANTE, NUMERICO
 
+        if passo.entrar:  # no login, quem digita é a pessoa: nem o usuário dela fica guardado
+            return replace(passo, valor="", muda=False)
+        if passo.alvo == NA_TABELA and passo.valor:
+            passo = replace(passo, da_tabela=True)
+            return trocar_o_que_muda(passo) if _linha_da_tarefa(passo.valor, pedido) else passo
         if passo.acao != "escrever" or passo.valor in ("sim", "não"):
             return passo
         nome, valor, dito = normalizar(passo.alvo), normalizar(passo.valor), normalizar(pedido)
+        if (regra := datas.reconhecer(passo.valor, passo.alvo)) and valor not in dito:
+            return replace(passo, valor=regra)  # o relatório de janeiro não pode sair com o período de dezembro
         proprio = any(padrao.search(nome) for padrao in (IMPORTANTE, NUMERICO, AVISAR, DE_CADA_CASO))
         citado = valor and (f" {valor} " in f" {dito} " or numeros(passo.valor) & numeros(pedido))
         comprido = sum(c.isdigit() for c in valor) >= 4 or len(valor.split()) >= 4
@@ -270,25 +347,73 @@ class Ensino:
         ensinada = self.codigos.get(licao.strip().lower())
         if not ensinada:
             raise NaoDeu("não conheço essa lição. As que servem para o pedido vêm em <licoes>")
+        if licao.strip().lower() in self.duvidosas:
+            ensinada = self.confirmar_tarefa(ensinada, self.pedido)
+            if not ensinada:
+                raise NaoDeu("a pessoa disse que não é essa tarefa. Pergunte o que ela quer, ou peça para ela mostrar")
+            self.duvidosas.clear()
+            self.codigos[licao.strip().lower()] = ensinada
         return self.repetir(ensinada, {normalizar(v["campo"]): str(v["valor"]) for v in valores}, int(do_passo))
+
+    def confirmar_tarefa(self, licao: Licao, pedido: str) -> Licao | None:
+        """Ela pediu com outras palavras: pergunta uma vez se é a mesma tarefa, e aprende o outro nome."""
+        detalhes = [("Você disse", " ".join(pedido.split())[:120])] if pedido.strip() else []
+        if self.autorizar(f"É a tarefa “{licao.nome}”, que você me ensinou?", detalhes):
+            return self.licoes.apelidar(licao, pedido) if pedido.strip() else licao
+        if pedido.strip():
+            self.licoes.nao_e(licao, pedido)
+        return None
 
     def repetir(self, licao: Licao, valores: dict[str, str], do_passo: int = 1) -> dict:
         passos, total = licao.passos, len(licao.passos)
         i = max(1, min(total, do_passo)) - 1
+        pedidos, self.parada = dict(valores), None
         valores, de_fora = _conferir_valores(passos, i, valores)
+        modelos = {os.path.expandvars(p.arquivo) for p in passos if "*" in p.arquivo}
+        if i == 0 or not modelos <= set(self.de_antes):
+            self.em_uso, self.documentos = {}, {}
+            self.de_antes = {m: lugares.que_servem(m) for m in modelos}
+        try:
+            saida = self._repetir_de(licao, i, valores, de_fora)
+        except (NaoDeu, ErroMao, PessoaNoComando):
+            self.parada = licao, pedidos, self.no_passo + 1
+            self.andou(licao, self.no_passo, "parou")
+            raise
+        if saida.get("feito"):
+            self.andou(licao, total, "pronto")
+        return saida
+
+    def continuar(self, pula: bool = False) -> None:
+        """Segue a tarefa que parou, do passo em que ela ficou. `pula`: a pessoa já fez esse."""
+        licao, valores, passo = self.parada
+        if pula and passo >= len(licao.passos):
+            self.parada = None
+            self.andou(licao, len(licao.passos), "pronto")
+        else:
+            self.repetir(licao, valores, passo + pula)
+
+    def _repetir_de(self, licao: Licao, i: int, valores: dict[str, str], de_fora: dict) -> dict:
+        passos, total = licao.passos, len(licao.passos)
         saida: dict = {}
         devendo: dict[
             str, tuple[str, str]
         ] = {}  # o que o programa ainda não preencheu: a janela, e depois de qual campo
+        refeitos = 0
         while i < total:
+            self.no_passo = i
             if self.parou():
                 raise NaoDeu(f"parei antes do passo {i + 1} de {total}, a pedido da pessoa")
             passo, feitos = passos[i], 1
+            self.andou(licao, i, "agora")
             if passo.acao != "escrever" and not passo.calcula:
                 self._cobrar(devendo, f"parei antes do passo {i + 1} de {total} ({passo.descrever()})", i + 1)
             self.avisar(f"Passo {i + 1} de {total}: {passo.descrever()}")
             try:
-                if passo.acao == "completar":
+                if passo.entrar:
+                    feitos = self._entrar(licao, i)
+                elif passo.acao == "abrir":
+                    saida = self._abrir_da_licao(licao, passo, passos[i + 1] if i + 1 < total else None)
+                elif passo.acao == "completar":
                     j, tela = self._janela_do_passo(licao, passo, lambda t: True)
                     falta = _o_que_falta(passo, self._por_o_cursor(j, tela, passo))
                     seguinte = f"Depois siga com do_passo {i + 2}" if i + 1 < total else "É o último passo"
@@ -297,7 +422,7 @@ class Ensino:
                     feito |= {"ainda_nao_escrevi": de_fora} if de_fora else {}
                     self.telas[self._apelido(j["id"])] = tela = self._ler(j["id"])
                     return {**feito, **self._descrever(tela)}
-                if passo.acao == "escrever":
+                elif passo.acao == "escrever":
                     juntos = []
                     for p in passos[i:]:
                         if p.acao != "escrever" or p.janela != passo.janela:
@@ -311,6 +436,14 @@ class Ensino:
                         feito.avisada, feito.ensinado = not feito.palpites, True
                 else:
                     saida = self._agir_da_licao(licao, i)
+            except PessoaNoComando as erro:
+                # Ela clicou, ou respondeu ao navegador, que pergunta se guarda a senha. O passo não chegou a acontecer,
+                # e cada um procura o seu lugar na tela de novo: ele espera ela terminar, e faz. Para parar, há o Esc.
+                if time.monotonic() - self.entrou_em > AINDA_NO_LOGIN and (erro.no_meio or refeitos >= REFAZ):
+                    raise
+                refeitos += 1
+                self._esperar_ela_parar()
+                continue
             except (NaoDeu, ErroMao) as erro:
                 raise NaoDeu(
                     f"parei no passo {i + 1} de {total} ({passo.descrever()}): {erro}. Resolva esse passo e continue "
@@ -321,16 +454,23 @@ class Ensino:
         return {**saida, "feito": True, "passos": total}
 
     def _janela_do_passo(self, licao: Licao, passo: Passo, serve: Callable[[Tela], bool]) -> tuple[dict, Tela]:
-        """Espera a janela do passo aparecer, já com o que ele usa."""
-        limite, vista, lidas = time.monotonic() + ABRE, False, set()
+        """Espera a janela do passo aparecer, já com o que ele usa e sem outra por cima."""
+        limite, vista, lidas, travada = time.monotonic() + ABRE, False, set(), ""
+        programa = passo.programa or licao.programa
+        do_arquivo = programa in self.documentos and bool(lugares.documento_do_titulo(passo.janela))
         while True:
+            if do_arquivo:
+                self._do_documento(programa)  # se a janela dele for outra agora, passa a valer essa
+            # Num site, o título muda de página para página. Na janela que a própria lição abriu, basta achar o alvo.
             achadas = [
                 j
                 for j in self.mao.janelas()
-                if self._programa(j) == (passo.programa or licao.programa)
+                if self._programa(j) == programa
                 and not j.get("minimized")
-                and mesma_janela(passo.janela, j.get("title", ""))
+                and (mesma_janela(passo.janela, j.get("title", "")) or j["id"] == self.em_uso.get(programa))
             ]
+            if do_arquivo and any(j["id"] == self.em_uso.get(programa) for j in achadas):  # e não outra planilha aberta
+                achadas = [j for j in achadas if j["id"] == self.em_uso[programa]]
             achadas.sort(key=lambda j: (not j.get("is_focused"), len(j.get("title", ""))))
             for j in achadas:
                 self._impedir(j)
@@ -338,13 +478,219 @@ class Ensino:
                 tela = self._ler(j["id"], de_novo=j["id"] in lidas)  # o nome desenhado pode ter escapado do leitor
                 lidas.add(j["id"])
                 if serve(tela):
-                    return j, tela
+                    if not bloqueada(j["id"]):
+                        if j["id"] in self.em_uso.values() and j["id"] in self.licencas:
+                            self.licencas[j["id"]] = time.monotonic()  # tarefa comprida não vence no meio
+                        return j, tela
+                    travada = j["id"]
             if time.monotonic() > limite or self.parou():
                 break
             time.sleep(0.4)
+        if travada:
+            self._nada_por_cima(travada)  # diz qual está por cima
         if vista:
             raise NaoDeu(f"não achei {passo.alvo or 'esse ponto'} em {passo.janela}")
         raise NaoDeu(f"a janela “{passo.janela or passo.programa or licao.programa}” não está aberta")
+
+    # --- abrir de novo o que ela abriu ---
+
+    def _abrir_da_licao(self, licao: Licao, passo: Passo, seguinte: Passo | None = None) -> dict:
+        """Abre o programa, o site ou o arquivo, ou só traz para a frente o que já está aberto. Não pede licença: ela
+        abriu isto na aula e guardou a lição."""
+        programa = passo.programa or licao.programa
+        if passo.arquivo and not passo.espera:
+            return self._abrir_o_arquivo(passo, programa, bool(seguinte and _ao_abrir(seguinte)))
+        if passo.espera and (j := self._esperar_lugar(passo, programa)):
+            return self._usar_janela(programa, j)
+        if passo.endereco:
+            j = next(
+                (j for j, tela in self._abertas(programa) if _mesma_pagina(tela.site or tela.endereco, passo)), None
+            )
+            if not j:
+                antes = {k["id"]: k.get("title") for k in self.mao.janelas()}
+                self._abrir_no_navegador(passo.endereco, programa)
+                time.sleep(1)
+                j = self._esperar_lugar(passo, programa, antes)
+            if not j:
+                raise NaoDeu(f"abri {passo.alvo}, mas a página não apareceu")
+            return self._usar_janela(self._programa(j), j)
+        if j := next((j for j in self._do_programa(programa) if not passo.janela or programa in NAVEGADORES), None):
+            return self._usar_janela(programa, j)
+        if j := next((j for j in self._do_programa(programa) if mesma_janela(passo.janela, j.get("title", ""))), None):
+            return self._usar_janela(programa, j)
+        if j := next(iter(self._do_programa(programa)), None):
+            return self._usar_janela(programa, j)
+        self._ligar_programa(passo, programa)
+        if j := self._esperar_lugar(passo, programa):
+            return self._usar_janela(programa, j)
+        raise NaoDeu(f"mandei abrir {passo.alvo}, mas a janela não apareceu")
+
+    def abrir_ensinado(self, passo: Passo) -> dict:
+        """Só abre, fora de uma lição."""
+        return self._abrir_da_licao(Licao("como", (passo.alvo,), passo.programa), replace(passo, espera=False))
+
+    def _do_programa(self, programa: str) -> list[dict]:
+        return [j for j in self.mao.janelas() if self._programa(j) == programa and j.get("title")]
+
+    def _usar_janela(self, programa: str, j: dict) -> dict:
+        self._impedir(j)
+        self.vez.esperar()
+        self.mao.trazer_para_frente(j["id"])
+        self.vez.terminei()
+        self.em_uso[programa] = j["id"]
+        if programa in lugares.DE_DOCUMENTO and (documento := _documento(j, programa)):
+            self.documentos[programa] = {normalizar(documento)}
+        if programa not in TERMINAIS:  # ela abriu isto na aula e mandou repetir: gravar e enviar é que pedem cartão
+            self.licencas[j["id"]] = time.monotonic()
+        return {"aberto": True, "janela": self._apelido(j["id"]), "titulo": j.get("title", "")}
+
+    def _abertas(self, programa: str) -> Iterable[tuple[dict, Tela]]:
+        """As janelas do programa, lidas. A da frente primeiro."""
+        for j in sorted(self._do_programa(programa), key=lambda j: not j.get("is_focused")):
+            if not j.get("minimized"):
+                with contextlib.suppress(NaoDeu, ErroMao):
+                    yield j, self._ler(j["id"])
+
+    def _esperar_lugar(self, passo: Passo, programa: str, antes: dict | None = None) -> dict | None:
+        """A janela do programa, ou a que está naquele site. O site pode abrir no navegador padrão, que é outro."""
+        site, limite = lugares.de_quem(passo.endereco), time.monotonic() + ABRE_PROGRAMA
+        while not self.parou():
+            if site:
+                programas = [programa, *sorted(NAVEGADORES - {programa})] if antes is not None else [programa]
+                for nome in programas:
+                    for j, tela in self._abertas(nome):
+                        if lugares.de_quem(tela.site or tela.endereco) == site:
+                            return j
+                        # O login pode ficar em outro endereço: vale a janela que mudou agora.
+                        if antes is not None and antes.get(j["id"]) != j.get("title") and lugares.pede_login(tela):
+                            return j
+            else:
+                achadas = self._do_programa(programa)
+                certas = [j for j in achadas if mesma_janela(passo.janela, j.get("title", ""))]
+                if achadas and (certas or not passo.espera or programa in NAVEGADORES):
+                    return (certas or achadas)[0]
+            if time.monotonic() > limite:
+                return None
+            time.sleep(0.5)
+        return None
+
+    def _abrir_no_navegador(self, endereco: str, programa: str) -> None:
+        """No mesmo navegador da aula, que pode não ser o padrão: é nele que ela está dentro do sistema."""
+        if not re.fullmatch(r"https?://[^\s\"<>]+", endereco):
+            raise NaoDeu("o endereço guardado nessa lição não é o de um site")
+        if NO_WINDOWS and programa in NAVEGADORES:
+            with contextlib.suppress(OSError):
+                os.startfile(f"{programa}.exe", "open", endereco)
+                return
+        if not self.abrir_endereco(endereco):
+            raise NaoDeu("não consegui abrir o navegador")
+
+    def _ligar_programa(self, passo: Passo, programa: str) -> None:
+        from .. import atalhos
+        from .ferramentas import PROGRAMAS
+
+        achados = atalhos.achar(passo.alvo, exato=True)
+        if len(achados) == 1 and programa not in PROGRAMAS.values():
+            self.abrir_caminho(next(iter(achados.values())))
+            return
+        try:
+            self.mao.abrir(programa, [], 30)
+        except ErroMao:
+            if not achados:
+                raise NaoDeu(f"não achei como abrir {passo.alvo}. Abra e me chame de novo") from None
+            self.abrir_caminho(next(iter(achados.values())))
+
+    def _abrir_o_arquivo(self, passo: Passo, programa: str, pergunta: bool = False) -> dict:
+        """O mesmo arquivo, ou o que acabou de ser baixado: na aula ele nasceu durante a tarefa, e agora também.
+
+        `pergunta`: na aula, o programa perguntou algo antes de mostrar o arquivo. Quem responde é o passo seguinte."""
+        modelo = os.path.expandvars(passo.arquivo)
+        caminho = Path(modelo)
+        if "*" in caminho.name:
+            self.avisar("Esperando o arquivo chegar")
+            achado = lugares.esperar_novo(modelo, self.de_antes.get(modelo, {}), BAIXA, self.parou)
+            if not achado:
+                raise NaoDeu(f"o arquivo não chegou: esperei um {caminho.name} novo em {caminho.parent.name}")
+            caminho = achado
+        elif not caminho.exists():
+            raise NaoDeu(f"não achei mais {caminho.name} em {caminho.parent}")
+        self.documentos[programa] = {normalizar(caminho.name), normalizar(caminho.stem)}
+        if not (j := self._do_documento(programa)):
+            self.abrir_caminho(str(caminho))
+            limite = time.monotonic() + ABRE_PROGRAMA
+            while not (j := self._do_documento(programa)) and time.monotonic() < limite and not self.parou():
+                if pergunta and any(lugares.e_aviso(k["title"]) for k in self._do_programa(programa)):
+                    return {"arquivo": caminho.name}
+                time.sleep(0.5)
+        if not j:
+            raise NaoDeu(f"mandei abrir {caminho.name}, mas a janela não apareceu")
+        return {**self._usar_janela(programa, j), "arquivo": caminho.name}
+
+    def _do_documento(self, programa: str) -> dict | None:
+        """A janela do arquivo que a lição abriu. O Excel troca de janela ao habilitar a edição: vale a de agora."""
+        nomes = self.documentos.get(programa, ())
+        j = next((j for j in self._do_programa(programa) if normalizar(_documento(j, programa)) in nomes), None)
+        if j and self.em_uso.get(programa, j["id"]) != j["id"]:
+            self.em_uso[programa] = j["id"]
+            self.licencas[j["id"]] = time.monotonic()
+        return j
+
+    def _se_perguntar(self, passo: Passo, programa: str) -> bool:
+        """O que o Excel só pergunta às vezes. Falso: o arquivo abriu sem perguntar, e o passo não faz falta."""
+        limite, sem_nada = time.monotonic() + ABRE_PROGRAMA, 0
+        while not self.parou() and time.monotonic() < limite and sem_nada < 4:
+            for j, tela in self._abertas(programa):
+                if _da_para_clicar(tela, passo.alvo):
+                    self.licencas[j["id"]] = time.monotonic()  # é parte de abrir o que ela mandou abrir
+                    return True
+            sem_nada += self._do_documento(programa) is not None
+            time.sleep(0.4)
+        return False
+
+    def _entrar(self, licao: Licao, i: int) -> int:
+        """O login: se o programa já abriu dentro, pula. Senão, é com a pessoa, e ele continua sozinho depois."""
+        passos = licao.passos
+        fim = next((k for k in range(i, len(passos)) if not passos[k].entrar), len(passos))
+        seguinte = passos[fim] if fim < len(passos) else None
+        programa, limite = passos[i].programa or licao.programa, time.monotonic() + ABRE
+        while not self.parou():
+            for _, tela in self._abertas(programa):
+                if lugares.pede_login(tela):
+                    self.andou(licao, i, "espera")
+                    self._esperar_o_login(programa)
+                    return fim - i
+                if seguinte and self._ja_da(tela, seguinte):
+                    return fim - i
+            if time.monotonic() > limite:
+                return fim - i  # nem login nem o passo seguinte: quem explica o que falta é ele
+            time.sleep(0.5)
+        return fim - i
+
+    def _esperar_o_login(self, programa: str) -> None:
+        fala = "Entre com a sua senha. Eu continuo sozinho assim que abrir."
+        self.avisar(fala)
+        self.falar(fala)
+        limite, fora = time.monotonic() + LOGIN, 0
+        while fora < 2:  # duas leituras seguidas sem o login: a página não está só recarregando
+            if self.parou():
+                raise NaoDeu("parei no login, a pedido da pessoa")
+            if time.monotonic() > limite:
+                raise NaoDeu("esperei o login por alguns minutos. Entre no sistema e me peça de novo")
+            time.sleep(0.8)
+            lidas = [tela for _, tela in self._abertas(programa)]
+            fora = fora + 1 if lidas and not any(map(lugares.pede_login, lidas)) else 0
+        self._esperar_ela_parar()
+        self.entrou_em = time.monotonic()
+
+    def _esperar_ela_parar(self) -> None:
+        """Depois do login ela ainda responde ao “Salvar a senha?” do navegador. Os dois mexendo juntos não dá certo."""
+        self.vez.esperar_calma(QUIETA, ELA_PARA, self.parou)
+
+    def _ja_da(self, tela: Tela, passo: Passo) -> bool:
+        """O que o passo usa já está na tela?"""
+        if passo.acao == "escrever":
+            return self._campo_do_passo(None, tela, passo) is not None
+        return passo.acao == "clicar" and bool(passo.alvo) and _da_para_clicar(tela, passo.alvo)
 
     def _por_o_cursor(self, j: dict, tela: Tela, passo: Passo) -> str | None:
         """Nos itens, clica na célula em que a pessoa começou e diz o nome dela. None se não der para ter certeza."""
@@ -385,7 +731,9 @@ class Ensino:
             campo = self._campo_do_passo(j, tela, p)
             if not campo:
                 raise NaoDeu(f"não achei o campo {p.alvo or 'sem nome'}")
-            valor = valores.get(normalizar(p.alvo), p.valor) if p.alvo else p.valor
+            valor = datas.preencher(valores.get(normalizar(p.alvo), p.valor) if p.alvo else p.valor)
+            if not p.alvo or normalizar(p.alvo) not in valores:
+                self.ouvir(valor)  # é sempre assim nessa tarefa: quem disse foi a pessoa, quando ensinou
             campos.append({"campo": campo.id, "valor": valor})
             apagados |= set() if valor else {campo.rotulo}
             trocam |= {campo.rotulo} if p.alvo in p.calcula else set()
@@ -475,12 +823,17 @@ class Ensino:
                 self.mao.focar(campo.ref)  # escrever não leva o cursor, e este Enter foi dado dentro do campo
                 self.vez.terminei()
             return self._apertar_teclas(self._apelido(j["id"]), passo.alvo)
+        programa = passo.programa or licao.programa
+        so_as_vezes = _ao_abrir(passo) or normalizar(passo.alvo) in lugares.HABILITA
+        if so_as_vezes and programa in self.documentos and not self._se_perguntar(passo, programa):
+            return {}
         pede = _pode_gravar(licao.passos, i)
         if passo.lugar:
             j, _ = self._janela_do_passo(licao, passo, lambda t: True)
             return self._clicar_no_lugar(j, passo, passo.alvo or licao.nome, pede)
-        j, tela = self._janela_do_passo(licao, passo, lambda t: bool((b := t.botao(passo.alvo)) and not b.travado))
-        if passo.duplo and (caixa := tela.botao(passo.alvo).caixa):
+        j, tela = self._janela_do_passo(licao, passo, lambda t: _da_para_clicar(t, passo.alvo))
+        botao = tela.botao(passo.alvo)
+        if passo.duplo and (caixa := botao.caixa if botao else tela.onde_esta_escrito(passo.alvo)):
             self._preparar(j)
             if pede:
                 self._pedir_para_gravar(j, f"Dois cliques em “{passo.alvo}” em {tela.titulo}?", "dei os dois cliques")
@@ -489,7 +842,13 @@ class Ensino:
             self._clique(j, caixa.x + caixa.largura / 2, caixa.meio, vezes=2)
             self.vez.terminei()
             return self._depois(self._apelido(j["id"]), set(tela.textos), antes, tela)
-        return self._clicar(self._apelido(j["id"]), passo.alvo, so_abre=passo.abre, pede=pede)
+        saida = self._clicar(self._apelido(j["id"]), passo.alvo, so_abre=passo.abre, pede=pede)
+        if so_as_vezes and programa in self.documentos:
+            limite = time.monotonic() + ABRE_PROGRAMA
+            while not (aberto := self._do_documento(programa)) and time.monotonic() < limite and not self.parou():
+                time.sleep(0.5)
+            return self._usar_janela(programa, aberto) if aberto else saida
+        return saida
 
     def _enter_que_preenche(self, licao: Licao, passo: Passo) -> dict:
         """Enter num campo vazio para o programa pôr ali o número do pedido. Não grava nada: ao ensinar, a pessoa
@@ -571,9 +930,16 @@ def _o_que_falta(passo: Passo, cursor: str | None) -> str:
     """O que a IA faz num passo que muda a cada vez e não cabe num campo com nome."""
     if cursor is not None:
         onde = f", “{cursor}”" if cursor else ""
-        return f"o cursor já está na célula em que a pessoa começou{onde}: escreva os itens com digitar_tabela"
+        como = "escreva os itens com digitar_tabela, um por linha, com os valores na ordem das colunas"
+        return f"o cursor já está na célula em que a pessoa começou{onde}: {como}"
+    if passo.alvo == PLANILHA:
+        return (
+            f"a planilha está aberta no Excel. Na aula, a pessoa fez isto nela: {passo.valor}. Faça o mesmo nesta, com "
+            "excel_ler antes: as linhas e os valores podem ser outros"
+        )
     if passo.alvo == NA_TABELA:
-        exemplo = f". Ao ensinar, a pessoa clicou em “{passo.valor}”" if passo.valor else ""
+        fez = "deu dois cliques" if passo.duplo else "clicou"
+        exemplo = f". Ao ensinar, a pessoa {fez} em “{passo.valor}”" if passo.valor else ""
         return f"escolha na tabela o que a pessoa pediu{exemplo}"
     prontas = {
         ITENS: "escreva os itens na tabela: clique na primeira célula vazia e use digitar_tabela",
@@ -605,6 +971,64 @@ def _pode_gravar(passos: tuple[Passo, ...], i: int) -> bool:
         if p.acao == "clicar" and not p.abre and (not p.alvo or set(normalizar(p.alvo).split()) & GRAVAM):
             return False
     return False
+
+
+def pode_mudar(p: Passo) -> bool:
+    """Dá para a pessoa escolher entre “sempre isto” e “muda a cada vez”?"""
+    return p.da_tabela or p.acao == "escrever" and not p.entrar and p.valor not in ("sim", "não")
+
+
+def muda(p: Passo) -> bool:
+    return p.muda or p.acao == "completar"
+
+
+def trocar_o_que_muda(p: Passo) -> Passo:
+    """“Sempre isto” vira “muda a cada vez”, e o contrário. Numa tabela, sempre a mesma linha é um clique nela."""
+    if not p.da_tabela:
+        return replace(p, muda=not p.muda)
+    if p.acao == "completar":
+        return replace(p, acao="clicar", alvo=p.valor, valor="", lugar=None)
+    return replace(p, acao="completar", alvo=NA_TABELA, valor=p.alvo)
+
+
+def _linha_da_tarefa(linha: str, pedido: str) -> bool:
+    """“59 - RELATÓRIO DE VENDAS” faz parte de “exportar a base de vendas”, e é sempre ela. Já o cliente, o pedido e o
+    que a pessoa citou por inteiro são outros a cada vez."""
+    from .ferramentas import QUEM_OU_O_QUE
+
+    linha, dito = normalizar(linha), normalizar(pedido)
+    comuns = {p for p in linha.split() if len(p) > 3 and p.isalpha()} & set(dito.split())
+    return linha not in dito and any(not (QUEM_OU_O_QUE.search(p) or DE_CADA_CASO.search(p)) for p in comuns)
+
+
+def _da_para_clicar(tela: Tela, nome: str) -> bool:
+    """Um botão ativo com esse nome ou, num site, o texto dele à vista."""
+    botao = tela.botao(nome)
+    return not botao.travado if botao else tela.onde_esta_escrito(nome) is not None
+
+
+def _ao_abrir(passo: Passo) -> bool:
+    """O “Sim” numa caixa que o Office mostra antes do arquivo."""
+    return passo.acao == "clicar" and passo.abre and lugares.e_aviso(passo.janela)
+
+
+def _documento(j: dict, programa: str) -> str:
+    titulo = j.get("title", "")
+    return lugares.documento_do_titulo(titulo) or (titulo if programa == "explorer" else "")
+
+
+def _mesma_pagina(endereco: str, passo: Passo) -> bool:
+    limpo = lambda e: e.split("://")[-1].split("?")[0].split("#")[0].removeprefix("www.").rstrip("/")  # noqa: E731
+    return bool(endereco) and limpo(endereco) == limpo(passo.endereco)
+
+
+def _folha_do_excel() -> Folha | None:
+    from ..excel_vivo import Excel
+
+    try:
+        return Folha(**Excel().retrato())
+    except Exception:  # fechado, em modo protegido ou com uma célula sendo editada: tenta de novo daqui a pouco
+        return None
 
 
 def _dentro_do_campo(anterior: Passo | None, passo: Passo) -> bool:
@@ -652,7 +1076,7 @@ def _juntar_enter(passos: list[Passo]) -> list[Passo]:
 def _marcar_o_que_abre(passos: list[Passo]) -> list[Passo]:
     """“Baixar título” num menu só abre a tela, e pedir cartão ali seria à toa. A prova: logo depois a pessoa preencheu
     campos em outra janela, e nesta não tinha preenchido nada."""
-    from .mesa import GRAVAM
+    from .mesa import GRAVAM, LIGA_MACRO
 
     saida, escritas = [], set()
     for i, p in enumerate(passos):
@@ -663,7 +1087,7 @@ def _marcar_o_que_abre(passos: list[Passo]) -> list[Passo]:
         abre = abre and (seguinte.acao in ("escrever", "completar") or bool(seguinte.calcula))
         abre = abre and seguinte.janela != p.janela
         abre = abre and (set(normalizar(p.alvo).split()) & GRAVAM) <= NOME_DE_TELA
-        saida.append(replace(p, abre=abre))
+        saida.append(replace(p, abre=(abre or p.abre) and normalizar(p.alvo) not in LIGA_MACRO))
     return saida
 
 

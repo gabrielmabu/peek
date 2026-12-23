@@ -2,7 +2,8 @@
 
 O jeito mais útil de ajudar é testar com o seu programa e contar o que aconteceu. Abra uma
 [issue](https://github.com/gabrielmabu/piko/issues) com o nome do programa, o que você pediu, o que ele fez e o texto de
-**Ajustes > Copiar diagnóstico**. Tire nomes de clientes e qualquer dado da empresa antes de enviar.
+**Ajustes > Copiar diagnóstico**. A opção **com o histórico** ajuda mais, porque mostra cada passo. Tire nomes de clientes
+e qualquer dado da empresa antes de enviar.
 
 ## Código
 

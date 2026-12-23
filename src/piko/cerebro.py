@@ -141,6 +141,12 @@ def disponiveis(campos) -> list[Campo]:
     return [c for c in campos if c.rotulo and not c.travado]
 
 
+def _parecidas(texto: str, opcoes: tuple[str, ...], quantas: int = 12) -> list[str]:
+    """As opções que têm alguma palavra do que foi dito, e depois as primeiras da lista."""
+    ditas = {p for p in normalizar(texto).split() if len(p) > 2 or p.isdigit()}
+    return sorted(opcoes, key=lambda o: -len(ditas & set(normalizar(o).split())))[:quantas]
+
+
 def conferir_valor(campo: Campo, valor, perfil: Perfil, hoje: dt.date | None = None) -> tuple[str, str]:
     """Devolve (valor pronto, tipo) ou levanta ValorInvalido. Vale para a IA e para a planilha."""
     if campo.tipo in ("marcar", "opcao"):
@@ -151,7 +157,7 @@ def conferir_valor(campo: Campo, valor, perfil: Perfil, hoje: dt.date | None = N
             return texto, "texto"
         achadas = [o for o in campo.opcoes if normalizar(o) == normalizar(texto)]
         if len(achadas) != 1:
-            raise ValorInvalido(f"“{texto}” não está na lista: {', '.join(campo.opcoes[:12])}")
+            raise ValorInvalido(f"“{texto}” não está na lista: {', '.join(_parecidas(texto, campo.opcoes))}")
         return achadas[0], "texto"
     ajuste = perfil.ajuste(campo.rotulo)
     tipo = ajuste.tipo or adivinhar(campo.rotulo)

@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+import time
+from collections.abc import Callable
+
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QColor, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QDialog,
     QHBoxLayout,
@@ -34,6 +38,8 @@ QPlainTextEdit, QListWidget, QLineEdit {{ background: #2E2750; color: white; bor
 OPCOES = (
     ("claude", "Claude, com chave da API", "O mais capaz para usar programas. Pago por uso."),
     ("gemini", "Gemini, com chave da API", "Tem opção gratuita, mas o Google pode usar os seus dados."),
+    ("nvidia", "NVIDIA, com chave da API", "Grátis para testar. Só lê texto: não enxerga ícones nem fotos."),
+    ("juntos", "NVIDIA e Gemini juntos", "A NVIDIA faz de graça o que consegue. O Gemini faz o resto."),
     ("app", "Aplicativo do Claude, no meu plano", "Você pede no app do Claude deste computador, e eu executo."),
     ("local", "Modelo neste computador (Ollama)", "Grátis e privado. Precisa de um computador potente."),
 )
@@ -48,6 +54,11 @@ ESCUTAS = (
         "gemini",
         "Pelo Gemini, com chave da API",
         "Começa em segundos. Só ouço depois que você toca em mim, e esse som vai para o Google.",
+    ),
+    (
+        "celular",
+        "Pelo celular",
+        "Para computador sem microfone. Você fala numa página, que abre com um QR code no mesmo Wi-Fi.",
     ),
 )
 
@@ -117,8 +128,9 @@ def pedir_texto(texto: str, inicial: str = "", segredo: bool = False) -> str:
     campo = QLineEdit(inicial)
     if segredo:
         campo.setEchoMode(QLineEdit.EchoMode.Password)
-    aceitou = _Conversa(texto, "Guardar" if segredo else "Continuar", "Cancelar", campo).exec()
-    return campo.text().strip() if aceitou else ""
+    # Com nome, a janela dura até a leitura. Usada e largada na mesma linha, ela some e leva o campo junto.
+    janela = _Conversa(texto, "Guardar" if segredo else "Continuar", "Cancelar", campo)
+    return campo.text().strip() if janela.exec() else ""
 
 
 class _Escolha(Janela):
@@ -192,23 +204,138 @@ class BoasVindas(_Escolha):
 class Escuta(_Escolha):
     """Antes de ligar o microfone pela primeira vez: quem transcreve a fala."""
 
-    def __init__(self):
-        super().__init__(
-            "Posso ouvir você?",
-            "Eu não gravo nada. Só o texto dos pedidos feitos a mim vai para a IA.",
-            "Quem transforma a sua fala em texto? Dá para trocar depois, em Ajustes.",
-            ESCUTAS,
-        )
+    def __init__(self, ha_microfone: bool = True):
+        if ha_microfone:
+            detalhe = "Eu não gravo nada. Só o texto dos pedidos feitos a mim vai para a IA."
+            pergunta = "Quem transforma a sua fala em texto? Dá para trocar depois, em Ajustes."
+        else:
+            detalhe = "Não achei microfone neste computador, mas o seu celular pode ser um."
+            pergunta = "Se você ligar um microfone depois, toque em mim de novo."
+        opcoes = tuple(o for o in ESCUTAS if ha_microfone or o[0] == "celular")
+        super().__init__("Posso ouvir você?", detalhe, pergunta, opcoes)
+
+
+def desenho_do_link(link: str, lado: int = 264) -> QPixmap:
+    """O QR code, com a margem branca de que a câmera precisa para achar onde ele começa."""
+    import segno
+
+    linhas = segno.make(link, error="m", micro=False).matrix
+    ponto = lado // (len(linhas) + 8)
+    margem = (lado - ponto * len(linhas)) // 2
+    mapa = QPixmap(lado, lado)
+    mapa.fill(QColor("white"))
+    p = QPainter(mapa)
+    for y, linha in enumerate(linhas):
+        for x, preto in enumerate(linha):
+            if preto:
+                p.fillRect(margem + x * ponto, margem + y * ponto, ponto, ponto, QColor("black"))
+    p.end()
+    return mapa
+
+
+DEMORA_O_CELULAR = 40  # segundos
+NAO_CHEGOU = "Ainda nada. O celular está no mesmo Wi-Fi? O Windows deixou o Piko usar a rede?"
+
+
+class LigarCelular(Janela):
+    """O QR code que abre a página do Piko no celular. Fecha sozinha quando ele chega."""
+
+    def __init__(self, links: list[str], presente: Callable[[], bool]):
+        super().__init__("Piko: falar pelo celular")
+        self.setFixedWidth(620)
+        self.links, self.qual, self.presente = links, 0, presente
+        self.desligar = False
+        self.ja_estava = presente()
+        self.abriu_em = time.monotonic()
+        fora = QVBoxLayout(self)
+        fora.setContentsMargins(28, 24, 28, 24)
+        fora.setSpacing(16)
+        fora.addWidget(_linha("Fale pelo celular", "grande"))
+        meio = QHBoxLayout()
+        meio.setSpacing(24)
+        lado = QVBoxLayout()
+        lado.setSpacing(8)
+        self.desenho = QLabel()
+        self.desenho.setFixedSize(264, 264)
+        lado.addWidget(self.desenho)
+        self.endereco = _linha("", "fraco")
+        self.endereco.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lado.addWidget(self.endereco)
+        meio.addLayout(lado)
+        textos = QVBoxLayout()
+        textos.setSpacing(12)
+        for passo in (
+            "1. Deixe o celular no mesmo Wi-Fi deste computador.",
+            "2. Aponte a câmera dele para este desenho e abra o endereço.",
+            "3. Na página, toque no campo, depois no microfone do teclado, e fale.",
+        ):
+            textos.addWidget(_linha(passo))
+        textos.addWidget(_linha("Se o Windows perguntar, deixe o Piko usar a rede.", "fraco"))
+        textos.addWidget(_linha("Quem ler este desenho pode mandar no computador. Não mostre a ninguém.", "fraco"))
+        textos.addStretch()
+        self.estado = _linha("")
+        textos.addWidget(self.estado)
+        meio.addLayout(textos, 1)
+        fora.addLayout(meio)
+        fila = self.fila("Fechar")
+        for n, (texto, acao) in enumerate((("Desligar o celular", self._desligar), ("Outro endereço", self._outro))):
+            botao = QPushButton(texto)
+            botao.setAutoDefault(False)
+            botao.clicked.connect(acao)
+            botao.setVisible(n == 0 or len(links) > 1)
+            fila.insertWidget(n, botao)
+        fora.addLayout(fila)
+        self._mostrar()
+        self.relogio = QTimer(self)
+        self.relogio.timeout.connect(self._olhar)
+        self.relogio.start(500)
+        self._olhar()
+
+    def showEvent(self, evento) -> None:
+        """O Windows pergunta pela rede no meio da tela, e esta janela fica por cima de todas: ela vai para o canto."""
+        super().showEvent(evento)
+        tela = self.screen().availableGeometry()
+        self.move(tela.right() - self.width() - 24, tela.top() + 40)
+
+    def _mostrar(self) -> None:
+        link = self.links[self.qual]
+        self.desenho.setPixmap(desenho_do_link(link))
+        self.endereco.setText(link.split("/#")[0].removeprefix("http://"))
+
+    def _outro(self) -> None:
+        """Com VPN ou duas redes, o primeiro endereço pode ser o que o celular não alcança."""
+        self.qual = (self.qual + 1) % len(self.links)
+        self._mostrar()
+
+    def _desligar(self) -> None:
+        self.desligar = True
+        self.reject()
+
+    def _olhar(self) -> None:
+        chegou, demorou = self.presente(), time.monotonic() - self.abriu_em > DEMORA_O_CELULAR
+        esperando = NAO_CHEGOU if demorou else "Esperando o celular…"
+        self.estado.setText("Celular ligado. Pode falar por ele." if chegou else esperando)
+        if chegou and not self.ja_estava:
+            self.ja_estava = True
+            QTimer.singleShot(2500, self, self.accept)
 
 
 class Ajustes(Janela):
     """Tudo o que ele sabe da pessoa, num lugar só: dá para ler, corrigir e apagar."""
 
-    def __init__(self, instrucoes: str, notas: list[str], rotina: str = "", licoes: list | None = None, projeto=None):
+    def __init__(
+        self,
+        instrucoes: str,
+        notas: list[str],
+        rotina: list[str] | None = None,
+        licoes: list | None = None,
+        projeto=None,
+    ):
         super().__init__("Piko: o que eu sei de você")
         self.setMinimumWidth(620)
         self.licoes = list(licoes or [])
         self.apagadas: list = []
+        self.esquecidas: list[str] = []  # linhas do que ela contou
         fora = QVBoxLayout(self)
         fora.setContentsMargins(24, 20, 24, 20)
         fora.setSpacing(8)
@@ -217,11 +344,12 @@ class Ajustes(Janela):
         self.texto = QPlainTextEdit(instrucoes)
         self.texto.setPlaceholderText("Exemplo: meu e-mail é o Gmail. Assine as mensagens como Ana, do Comercial.")
         fora.addWidget(self.texto, 2)
+        self.contado = QListWidget()
+        self.contado.setWordWrap(True)
+        self.contado.addItems(rotina or [])
         if rotina:
             fora.addWidget(_linha("O que você me contou", "grande"))
-            contado = QPlainTextEdit(rotina, readOnly=True)
-            contado.setMinimumHeight(80)
-            fora.addWidget(contado, 2)
+            fora.addWidget(self.contado, 2)
         fora.addWidget(_linha("O que eu anotei", "grande"))
         self.lista = QListWidget()
         self.lista.addItems(notas)
@@ -231,7 +359,7 @@ class Ajustes(Janela):
         self.ensinadas.setWordWrap(True)
         self.ensinadas.addItems([x.descrever() for x in self.licoes])
         fora.addWidget(self.ensinadas, 3)
-        for caixa in (self.texto, self.lista, self.ensinadas):
+        for caixa in (self.texto, self.contado, self.lista, self.ensinadas):
             caixa.setMinimumHeight(80)
         fila = self.fila("Guardar")
         apagar = QPushButton("Apagar o que escolhi")
@@ -251,6 +379,8 @@ class Ajustes(Janela):
         QDialog.showEvent(self, evento)  # as listas rolam: não precisa crescer até caber tudo
 
     def _apagar(self) -> None:
+        for item in self.contado.selectedItems():
+            self.esquecidas.append(self.contado.takeItem(self.contado.row(item)).text())
         for item in self.lista.selectedItems():
             self.lista.takeItem(self.lista.row(item))
         for item in self.ensinadas.selectedItems():

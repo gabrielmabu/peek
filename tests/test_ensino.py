@@ -193,6 +193,8 @@ def sala(tmp_path, monkeypatch):
 
         def acompanhar(titulo, olheiro):
             olheiro.espiar, olheiro.foto = espiar, None
+            # Quem trabalha num ritmo normal dá tempo de a tela assentar e ser lida, num computador rápido ou lento.
+            pessoa.espera = lambda: olheiro._esperar_leitura(time.monotonic() + aprendiz.ASSENTA)
             olheiro.comecar()
             pronta.wait()
             gestos(pessoa)
@@ -341,7 +343,11 @@ def test_tarefa_que_passa_por_dois_programas(sala):
         p.clica("Baixar")
 
     licao = ensinar("atualizar as metas", gestos)
-    assert licao.programa == "erp" and [p.programa for p in licao.passos] == ["", "excel", ""]
+    assert licao.programa == "erp" and [(p.acao, p.programa) for p in licao.passos] == [
+        ("clicar", ""), ("abrir", "excel"), ("teclas", "excel"), ("abrir", ""), ("clicar", ""),
+    ]  # fmt: skip
+    etapas = [p.etapa for p in licao.passos]
+    assert etapas == ["No Erp", "Abrir Metas", "Em Metas", "Voltar para o Erp", "No Erp"]
     assert interpretar(escrever(licao), "x").passos == licao.passos
     erp.cliques.clear()
     f.novo_pedido("Atualiza as metas")
@@ -669,7 +675,7 @@ def test_a_ia_recebe_as_licoes_do_pedido(sala):
     _, f, _, ensinar, _ = sala
     ensinar("dar baixa no boleto 4512", baixa)
     a = Agente(None, f, lambda _: None)
-    assert "<licoes>" in a._abertura("Dá baixa no boleto 9981") and '"licao": "l1"' in a._abertura(
+    assert "<licoes>" in a._abertura("Dá baixa no boleto 9981") and '"licao":"l1"' in a._abertura(
         "Baixa o boleto 1, dá"
     )
     assert "<licoes>" not in a._abertura("Que horas são?")
@@ -1025,10 +1031,11 @@ def test_enter_que_faz_o_programa_gerar_o_numero(sala):
         rapida.escreve("BAR DO PORTO")
         erp.foco = "Cliente"
         rapida.sai(teclas="enter")
-        time.sleep(0.15)
+        p.espera()
         rapida.sai(teclas="enter")  # no Número, vazio
-        time.sleep(0.15)
+        p.espera()
         rapida.escreve("Ana")
+        p.espera()  # o Total aparece aqui, e o F10 limpa a tela
         rapida.sai(teclas="f10")
 
     licao = ensinar("lançar pedido", gestos)
