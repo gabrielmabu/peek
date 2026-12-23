@@ -160,6 +160,7 @@ PAUSA_NO_TOUR = 2500  # milissegundos. Quem conta do próprio trabalho para no m
 ATRAVESSA = 700  # milissegundos em que o mouse ainda passa pelo mascote depois de um clique do Piko
 CONTINUACAO = 4  # segundos em que o Gemini ainda ouve depois de um pedido, para quem fez uma pausa no meio
 DEMOROU = 8  # segundos sem resposta da IA. Daí em diante, a tela conta a espera
+SEM_CREDITO = 600  # segundos sem procurar o Gemini, depois que o crédito dele acabou
 ENQUANTO_ISSO = ("Deixa comigo.", "Um instante.", "Já estou vendo.", "Tá, vou fazer.")
 MESES = "janeiro fevereiro março abril maio junho julho agosto setembro outubro novembro dezembro".split()
 
@@ -207,6 +208,7 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
         self.ouvido = self.voz = self.eco = None
         self.troca: tuple[str, str] | None = None  # o modelo escolhido no meio de um pedido
         self.lotacao = Lotacao()  # a mesma para todos os agentes: a fila é da NVIDIA
+        self.sem_gemini_ate = 0.0  # com os dois juntos e o Gemini sem crédito, até quando ela segue sozinha
         self.contados = 0  # segundos de espera pela IA que a tela já mostra
         self.levou = 0.0  # segundos para entender a última fala
         self.conversa = False  # transcrição pelo Gemini: a pessoa chamou e a conversa ainda não acabou
@@ -430,7 +432,7 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
         return True
 
     def _trocar_ja(self, modelo: str, url: str) -> None:
-        self.troca = self.agente = None
+        self.troca, self.agente, self.sem_gemini_ate = None, None, 0.0
         self.config.modelo, self.config.url = modelo, url
         self.config.salvar()
 
@@ -626,6 +628,8 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
             return explicar(falha), True, ""
 
     def _agente(self) -> Agente:
+        if self.sem_gemini_ate and time.monotonic() > self.sem_gemini_ate:
+            self.agente, self.sem_gemini_ate = None, 0.0  # a pessoa pode ter recarregado
         if self.agente:
             return self.agente
         falas = (self._falar, self.pedaco.emit, self.passo.emit)
@@ -635,7 +639,11 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
             comum["lotacao"] = self.lotacao
             dados = self.config.url, ler_chave(self._conta()), self._ferramentas(), *falas, self.config.modelo
             gratis = ler_chave("nvidia") if self.config.modelo == JUNTOS else ""
-            self.agente = AgenteJunto(*dados, gratis, **comum) if gratis else AgenteCompativel(*dados, **comum)
+            if gratis and self.sem_gemini_ate:
+                dados = NVIDIA[1], gratis, self._ferramentas(), *falas, NVIDIA[0]
+                self.agente = AgenteCompativel(*dados, **comum)
+            else:
+                self.agente = AgenteJunto(*dados, gratis, **comum) if gratis else AgenteCompativel(*dados, **comum)
             return self.agente
         if not self.cliente:
             chave = ler_chave()
@@ -647,9 +655,21 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
         )
         return self.agente
 
+    def _seguir_sem_o_gemini(self, erro: RuntimeError) -> bool:
+        """Com os dois juntos, acabou o crédito dele: ela segue sozinha. Falso se este pedido não pode recomeçar."""
+        junto = self.agente
+        if not isinstance(junto, AgenteJunto) or getattr(erro, "codigo", 0) != 402:
+            return False
+        self.sem_gemini_ate, self.agente = time.monotonic() + SEM_CREDITO, None
+        self._agente().falas = junto.falas[:-1]  # a última é a deste pedido, que falhou
+        junto.ferramentas.avisar(
+            "Acabou o crédito do Gemini. Sigo só com a NVIDIA, que não vê a tela. Recarregue em aistudio.google.com."
+        )
+        return not junto.ferramentas.agiu
+
     def _quem_pensa(self) -> str:
-        if isinstance(self.agente, AgenteJunto):
-            return "A NVIDIA" if self.agente.na_gratis else "O Gemini"
+        if self.config.modelo == JUNTOS and self.agente:
+            return "O Gemini" if isinstance(self.agente, AgenteJunto) and not self.agente.na_gratis else "A NVIDIA"
         nomes = {"gemini": "O Gemini", "nvidia": "A NVIDIA"}
         return nomes.get(self._conta(), "O modelo") if self.config.url else "O Claude"
 
@@ -1079,11 +1099,18 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
         if self.ferramentas:
             self.ferramentas.parada = None  # daqui em diante, “continua” é com a IA
         self.relato.com(agente.modelo)
+        fala = pedido if com_ele else f"{pedido}\n{SEM_NOME}"
         try:
-            dito = agente.conversar(pedido if com_ele else f"{pedido}\n{SEM_NOME}")
+            try:
+                dito = agente.conversar(fala)
+            except RuntimeError as erro:
+                if not self._seguir_sem_o_gemini(erro):
+                    raise
+                agente = self._agente()
+                dito = agente.conversar(fala)
         finally:  # se não deu certo, também é preciso saber com quem foi
             self.relato.com(getattr(agente, "quem", agente.modelo))
-        if isinstance(agente, AgenteJunto) and not agente.pagas:
+        if self.config.modelo == JUNTOS and not getattr(agente, "pagas", 0):
             self.gastos.de_graca()
         return dito, getattr(agente, "quem", agente.modelo)
 
@@ -1230,7 +1257,7 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
         decidir, conta, chave = None, self._conta(), ler_chave(self._conta())
         gratis = ler_chave("nvidia") if "nvidia" == conta or self.config.modelo == JUNTOS else ""
         qual = RESERVA if self.lotacao.cheia else NVIDIA[0]
-        if gratis and not (self.lotacao.cheia and self.config.modelo == JUNTOS):
+        if gratis and not (self.lotacao.cheia and self.config.modelo == JUNTOS and not self.sem_gemini_ate):
             if acao == "apontar":  # clicar pelo sentido pede certeza, e a NVIDIA não diz a dela
 
                 def decidir(pergunta, opcoes):

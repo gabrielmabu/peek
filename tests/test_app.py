@@ -423,6 +423,49 @@ def test_a_troca_avisa_que_nao_ha_credito_ou_que_a_fila_esta_cheia(app, monkeypa
     assert "Modelo > NVIDIA" in escolher(app.usar_nvidia) and "nvidia" not in chaves
 
 
+def test_sem_credito_no_gemini_a_nvidia_segue_sozinha(app, monkeypatch):
+    """Com os dois juntos, o crédito acabado e a fila da NVIDIA cheia, todo pedido falhava."""
+    from test_assistente import preparar
+
+    from piko.assistente import app as modulo
+    from piko.assistente import compativel
+    from piko.assistente.compativel import JUNTOS, LIGEIROS, NVIDIA, RESERVA, Ocupado, Recusado
+
+    _, f, _ = preparar()
+    chaves, idas, avisos, gemini = {"nvidia": "n", "gemini": "g"}, [], [], LIGEIROS[0][0]
+    fila = {gemini: Recusado("acabou o crédito do Gemini. Recarregue em aistudio.google.com", 402)}
+    fila[NVIDIA[0]] = Ocupado("o servidor da NVIDIA está cheio agora", 30)
+
+    def pedir(url, chave, corpo=None, prazo=0, google=False, metodo=""):
+        if google:
+            raise fila[gemini]
+        idas.append(corpo["model"])
+        if isinstance(saida := fila.get(corpo["model"], "Oi!"), Exception):
+            raise saida
+        return {"choices": [{"message": {"role": "assistant", "content": saida}}]}
+
+    relogio = [1000.0]
+    monkeypatch.setattr(compativel, "pedir", pedir)
+    monkeypatch.setattr(modulo, "ler_chave", lambda conta="anthropic": chaves.get(conta, ""))
+    monkeypatch.setattr(modulo.time, "monotonic", lambda: relogio[0])
+    app.config.modelo, app.config.url, app.ferramentas, f.avisar = JUNTOS, modulo.GEMINI[1], f, avisos.append
+    monkeypatch.setattr(app, "_ferramentas", lambda: f)
+    dito, quem = app._atender("tudo bem por aí?", True)
+    assert dito == "Oi!" and idas == [NVIDIA[0], gemini, RESERVA] and quem.startswith(RESERVA)
+    assert "crédito do Gemini" in avisos[0] and "aistudio.google.com" in avisos[0]
+    assert app._quem_pensa() == "A NVIDIA" and app.gastos.gasto() == 0
+    idas.clear()
+    assert app._atender("e agora?", True)[0] == "Oi!" and idas == [RESERVA] and len(avisos) == 2  # não insiste
+    relogio[0] += modulo.SEM_CREDITO + 1  # a pessoa pode ter recarregado
+    fila[gemini] = "Voltei."
+    idas.clear()
+    assert app._atender("e agora?", True)[0] == "Voltei." and gemini in idas
+    fila[gemini] = Recusado("acabou o crédito do Gemini", 402)
+    monkeypatch.setattr(f, "novo_pedido", lambda pedido: f.agiu.add("preencher"))
+    with pytest.raises(RuntimeError, match="crédito do Gemini"):  # já mexeu na tela: começar de novo repetiria
+        app._atender("lança 50 de Água 20L e 10 de Água 500ml", True)
+
+
 def _itens(menu):
     for a in menu.actions():
         yield a

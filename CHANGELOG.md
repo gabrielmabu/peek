@@ -18,7 +18,7 @@
 - **Diz de quem acabou o crédito,** do Gemini ou da NVIDIA, e já na hora de trocar de modelo. Antes dizia "Tudo certo", e o
   primeiro pedido falhava. Se a NVIDIA estiver cheia, também avisa ali.
 - **NVIDIA e Gemini juntos não espera pela NVIDIA lenta.** O Gemini assume em 8 segundos, e ela só volta quando mostra que
-  está rápida.
+  está rápida. E se o crédito do Gemini acabar, ela segue sozinha em vez de falhar.
 - **Trocar de modelo no meio de um pedido** vale assim que ele acaba. Antes, a troca se perdia.
 - **Falar com um cartão aberto** não cai mais no vazio: ele diz as horas, ou lembra que o cartão espera a sua resposta.
 - **Página que veio vazia é lida de novo.** Na primeira leitura do navegador, ele às vezes respondia que não conseguia ler.

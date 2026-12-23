@@ -143,7 +143,8 @@ class AgenteJunto(AgenteCompativel):
         except RuntimeError as erro:
             if not self.porque:
                 raise
-            raise RuntimeError(f"Isto precisa do Gemini, porque {self.porque}. Só que {erro}") from None
+            dito = f"Isto precisa do Gemini, porque {self.porque}. Só que {erro}"
+            raise Recusado(dito, erro.codigo) if isinstance(erro, Recusado) else RuntimeError(dito) from None
 
     def _de_graca(self):
         """A resposta da NVIDIA, ou None quando daqui em diante é com o Gemini."""
@@ -208,7 +209,9 @@ class AgenteJunto(AgenteCompativel):
         passos, pedido = enxugar(self.historico[self.comeco :])[1:], self.ferramentas.pedido
         self.historico, self.contexto, self.comeco = [], 0, 0
         self._ir_para_o_gemini(pedido)
+        olhou = self.olhou
         texto = self._abertura(pedido) + contar(passos)
+        self.olhou |= olhou  # o que ela leu vai junto
         imagens = _imagens(passos)
         conteudo = [{"type": "text", "text": texto}, *imagens] if imagens else texto
         self.historico = [{"role": "user", "content": conteudo}]

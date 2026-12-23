@@ -143,6 +143,8 @@ Com **NVIDIA e Gemini juntos**, a NVIDIA atende primeiro, de graça. O Gemini ec
 - não anda com a NVIDIA: ela erra duas vezes, dá voltas, desiste ou demora. São 8 segundos para a primeira resposta e 15
   para as outras. Quem demorou só volta a atender quando mostra que está rápida.
 
+Se o crédito do Gemini acabar, a NVIDIA segue sozinha, com o reserva dela, e o Piko avisa.
+
 A resposta que não serve é descartada antes de agir na tela, e o Gemini recebe o que já foi feito, para não repetir. O
 histórico diz quem atendeu cada pedido e por quê. O texto do pedido e das telas vai para a NVIDIA, e o que ela não
 resolve vai também para o Google.
