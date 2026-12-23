@@ -106,7 +106,7 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
     private val contatos = linkedMapOf<String, Contato>()
     private val arquivos = linkedMapOf<String, Arquivo>()
     private val lidos = mutableMapOf<String, MutableSet<String>>() // aplicativo -> textos que a IA viu ali
-    private var autorizada: Operacao? = null
+    private var autorizada: Pair<String, Operacao>? = null // em que aplicativo, e o quê
     private var pagando: Set<Long>? = null // os valores que a pessoa autorizou, ou vazio se ela mesma está terminando
     private val repetidas = mutableMapOf<String, Int>() // ação e tela -> quantas vezes neste pedido
     private var paradas = 0 // ações seguidas em que a tela não mudou
@@ -374,7 +374,7 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
         if (juizo.peso == Peso.NUNCA) throw NaoDeu(juizo.motivo)
         val cartao = juizo.cartao
         if (juizo.peso == Peso.LIVRE || cartao == null) return item to juizo
-        val antes = autorizada
+        val antes = autorizada?.takeIf { it.first == tela.pacote }?.second
         if (antes != null && juizo.operacao?.cabeEm(antes) == true) {
             if (juizo.conclui) autorizada = null // uma autorização, um pagamento
             return item to juizo
@@ -387,7 +387,7 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
         if ((item != null && mesmo == null) || agora.pacote != tela.pacote || novo.cartao?.prova != cartao.prova) {
             throw NaoDeu("a tela mudou enquanto a pessoa decidia. Confira e peça de novo")
         }
-        autorizada = if (juizo.conclui) null else juizo.operacao
+        autorizada = if (juizo.conclui) null else juizo.operacao?.let { tela.pacote to it }
         if (juizo.paga) pagando = juizo.operacao?.valores.orEmpty()
         return mesmo to juizo
     }
@@ -412,9 +412,19 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
         exigirLigado(achado)
         if (achado.nome.length > 2) semInsistir("tocar ${achado.id}${achado.nome}", tela) // num teclado, repetir é normal
         val (item, juizo) = permitir(tela, achado, if (segurar) Gesto.SEGURAR else Gesto.TOCAR)
+        val antes = ler().forma
         if (!celular.tocar(item!!.no, segurar)) throw NaoDeu("o aplicativo não aceitou o toque em “${item.nome}”")
         anotarConclusao(juizo)
+        if (achado.nome.length > 2) esperarMudar(antes)
         return "toquei em ${cortar(item.nome.ifEmpty { item.id }, 60)}"
+    }
+
+    /** Num celular ocupado, a tela nova demora. Se a IA recebesse a antiga, tocaria de novo. */
+    private fun esperarMudar(antes: String) {
+        for (i in 1..6) {
+            if (ler().forma != antes) return
+            celular.dormir(300)
+        }
     }
 
     private fun exigirLigado(item: Item) {

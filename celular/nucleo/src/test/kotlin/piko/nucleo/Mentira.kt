@@ -56,6 +56,10 @@ fun conversa(nome: String, escrito: String, vararg nos: No) = foto(
     icone("Enviar", "com.whatsapp:id/send"),
 )
 
+/** A conversa como ela é por dentro: as mensagens numa lista, que anda. */
+fun conversaCom(nome: String, mensagens: List<No>, escrito: String = "") =
+    conversa(nome, escrito, No(rolavel = true, lista = true, filhos = mensagens, caixa = Caixa(0, 210, 1080, 2100)))
+
 open class CelularDeMentira(var tela: Foto) : Aparelho {
     override val meuPacote = "io.github.gabrielmabu.piko"
     val feitos = mutableListOf<String>()

@@ -297,6 +297,23 @@ class RegrasTeste {
     }
 
     @Test
+    fun `sim numa conversa comprida nao passa sozinho`() {
+        val antigas = (1..20).map { texto("Mensagem número $it") }
+        fun sim(dito: String) = julgar(conversaCom("João", antigas + texto(dito) + botao("Sim")), "Sim")
+        assertEquals(Peso.VOZ, sim("Vem hoje?").peso)
+        val paga = sim("Confirma pagar R$ 900,00?")
+        assertEquals(Peso.TOQUE, paga.peso)
+        assertTrue(paga.cartao!!.detalhes.any { "900,00" in it.second })
+    }
+
+    @Test
+    fun `falar de senha com um amigo nao trava a mensagem, mas com o banco sim`() {
+        fun enviar(quem: String) = julgar(conversaCom(quem, listOf(texto("Digite a senha do portão: 1234#")), "Obrigado!"), "Enviar")
+        assertEquals(Peso.VOZ, enviar("João").peso)
+        assertEquals(Peso.NUNCA, enviar("Banco Teste").peso)
+    }
+
+    @Test
     fun `botao de enviar sem nome tambem pergunta`() {
         val foto = foto("Chat", "br.chat", texto("Maria"), campo("Escreva", "Oi"), No(clicavel = true, recurso = "x:id/a1"))
         assertEquals(Peso.VOZ, julgar(foto, "a1").peso)
@@ -304,6 +321,8 @@ class RegrasTeste {
         val vazio = foto("Chat", "br.chat", texto("Maria"), campo("Escreva"), No(clicavel = true, recurso = "x:id/a1"))
         assertEquals(Peso.LIVRE, julgar(vazio, "a1").peso)
         assertEquals(Peso.VOZ, julgar(vazio, "", dito = "botão Enviar").peso)
+        val comBanco = foto("WhatsApp", "com.whatsapp", linha("Banco Teste", "online", caixa = Caixa(130, 80, 700, 200)), campo("Mensagem", "sim"), No(clicavel = true, recurso = "x:id/a1"))
+        assertEquals(Peso.TOQUE, julgar(comBanco, "a1").peso)
     }
 
     @Test
