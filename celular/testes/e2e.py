@@ -149,7 +149,8 @@ roteiro = Roteiro()
 
 
 # Um formulário como os do Google Apps Script: o que se vê está num quadro, dentro de outro, e cada um é de um site.
-QUADRO = '<meta charset="utf-8"><iframe src="{}" style="border:0;width:100%;height:1500px"></iframe>'
+QUADRO = """<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<iframe src="{}" style="border:0;width:100%;height:1500px"></iframe>"""
 PAGINAS = {
     "/": QUADRO.format(f"http://localhost:{PORTA}/meio"),
     "/meio": QUADRO.format(f"http://127.0.0.1:{PORTA}/dentro"),

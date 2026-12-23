@@ -33,12 +33,10 @@ jobs:
           t = open(arquivo, encoding="utf-8").read()
           antes = "        if (acao in n.actionList && painel.tocando { n.performAction(acao.id) }) return true\n"
           assert t.count(antes) == 1
-          t = t.replace(antes, """        android.util.Log.i("Gravada", "TOCAR ${n.className} clica=${n.isClickable} foco=${n.isFocused} texto=${n.text} descr=${n.contentDescription} estado=${n.stateDescription} acoes=${n.actionList.map { it.id }} papel=${n.extras?.getCharSequence("AccessibilityNodeInfo.roleDescription")} extras=${n.extras?.keySet()}")
-          val aceitou = acao in n.actionList && painel.tocando { n.performAction(acao.id) }
-          android.util.Log.i("Gravada", "ACEITOU $aceitou")
-          for (i in 1..8) { Thread.sleep(250); android.util.Log.i("Gravada", "JANELAS " + servico.windows.map { "${it.type}/${it.title}/foco=${it.isFocused}/ativa=${it.isActive}/raiz=${it.root?.packageName}" }) }
-          if (aceitou) return true
-          """)
+          t = t.replace("        leitura.quantos++\n", """        leitura.quantos++
+                  val conta = "NO $fundo ${n.className} clica=${n.isClickable} edita=${n.isEditable} marca=${n.isCheckable} rola=${n.isScrollable} abre=${n.canOpenPopup()} dica=${n.hintText} mostraDica=${n.isShowingHintText} texto=${n.text} descr=${n.contentDescription} estado=${n.stateDescription} entrada=${n.inputType} de=${n.labeledBy?.text} titulo=${n.paneTitle} papel=${n.extras?.getCharSequence("AccessibilityNodeInfo.roleDescription")} chrome=${n.extras?.getCharSequence("AccessibilityNodeInfo.chromeRole")} id=${n.viewIdResourceName} acoes=${n.actionList.map { it.id }.filter { it < 1000000 }} filhos=${n.childCount} em=${n.packageName}"
+                  if (contados.add(conta)) android.util.Log.i("Gravada", conta)
+          """).replace("    private class Leitura {", "    private val contados = mutableSetOf<String>()\n\n    private class Leitura {")
           open(arquivo, "w", encoding="utf-8").write(t)
           P
           yes 2>/dev/null | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
@@ -58,48 +56,12 @@ jobs:
           unzip -qoj chrome.zip '*ChromePublic*.apk' -d navegador || true
           ls -la navegador
           for a in navegador/*.apk; do adb install -r "$a" && break; done
-      - name: A página, sem o Piko
-        run: |
-          cat > so_pagina.py <<'P'
-          import sys
-
-          sys.path.insert(0, "celular/testes")
-          sys.argv = ["x", "celular/app/build/outputs"]
-          from e2e import *
-
-          threading.Thread(target=ThreadingHTTPServer(("127.0.0.1", PORTA), Servidor).serve_forever, daemon=True).start()
-          pacote = navegador()
-          print("NAVEGADOR", pacote, re.findall(r"versionName=(\S+)", celular("dumpsys", "package", pacote)))
-          print(celular("am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", f"http://10.0.2.2:{PORTA}/", "-p", pacote))
-          time.sleep(15)
-
-          def arvore(nome):
-              fotografar(nome)
-              print("ARVORE", nome, celular("uiautomator", "dump", "/sdcard/tela.xml"))
-              for no in re.findall(r"<node [^>]*>", celular("cat", "/sdcard/tela.xml")):
-                  v = dict(re.findall(r'([\w-]+)="([^"]*)"', no))
-                  if v.get("text") or v.get("content-desc") or v.get("clickable") == "true" or v.get("hint"):
-                      print("  ", v["class"].split(".")[-1], {c: x for c, x in v.items() if c in ("text", "content-desc", "resource-id", "hint", "clickable", "checkable", "checked", "focused", "bounds", "package", "password", "scrollable") and x not in ("", "false")})
-
-          arvore("so-pagina")
-          for alvo in ("Alteração de tabela", "dd/mm", "Prazo"):
-              ponto = na_tela(alvo)
-              print("PONTO", alvo, ponto)
-              if ponto:
-                  toque(ponto)
-                  time.sleep(3)
-                  arvore("depois-de-" + alvo.split()[0].replace("/", ""))
-                  celular("input", "keyevent", "KEYCODE_BACK")
-                  time.sleep(2)
-          P
-          python3 so_pagina.py
-        env: { FOTOS: fotos }
       - if: always()
         name: A página, com o Piko
         run: |
           mkdir -p apks && find celular/app/build/outputs celular/mentira/build/outputs -name '*.apk' -exec cp {} apks/ \;
           python3 celular/testes/e2e.py apks pagina || true
-          adb logcat -d -s Gravada:I | cut -c1-900
+          adb logcat -d -s Gravada:I | cut -c1-1200
         env: { FOTOS: fotos }
       - if: always()
         name: Fotos pequenas no registro
