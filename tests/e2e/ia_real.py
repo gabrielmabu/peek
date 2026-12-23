@@ -8,12 +8,16 @@ Outro serviço, com o mesmo formato: IA_URL e IA_CHAVE. "modelo@direto" pede par
 "juntos", com a chave da NVIDIA, mostra o que ela resolve de graça e o que passaria para o Gemini, que não é chamado.
 "juntos@2" passa adiante depois de duas respostas, e a própria NVIDIA faz o papel dele: mede a passagem no meio.
 CASOS=prova compara muitos modelos em segundos, num programa simulado e em qualquer sistema.
+CASOS=prova_de_olho mede só a visão: achar o botão que é um desenho, e ler uma tabela e a foto de um recibo.
 """
 
+import base64
 import datetime as dt
+import io
 import json
 import os
 import re
+import shutil
 import statistics
 import subprocess
 import sys
@@ -553,6 +557,86 @@ def prova(modelo):
     )
 
 
+APONTE = (
+    "Esta é a imagem de uma tela. Ache onde clicar para fazer o que a pessoa pediu. Responda só com o ponto, em JSON, "
+    'como {"x": 500, "y": 500}. O x vai de 0, na esquerda, a 1000, na direita. O y vai de 0, em cima, a 1000, embaixo.'
+)
+NO_CHROME = ("--headless=new", "--no-sandbox", "--hide-scrollbars", "--window-size=1920,984")
+
+
+def desenhar(parte, *opcoes):
+    chrome = shutil.which("google-chrome") or r"C:\Program Files\Google\Chrome\Application\chrome.exe"
+    endereco = f"{(AQUI / 'olho.html').as_uri()}#{parte}"
+    return subprocess.run([chrome, *NO_CHROME, *opcoes, endereco], capture_output=True, timeout=60, check=True).stdout
+
+
+def prova_de_olho(modelo):
+    """A tela vai do tamanho em que o Piko a manda. O pedido não passa pelo resto dele: aqui só conta enxergar."""
+    from PIL import Image
+
+    from piko.visao import LADO_MAIOR
+
+    onde = json.loads(re.search(r'<pre id="onde"[^>]*>(.*?)</pre>', desenhar("tela", "--dump-dom").decode())[1])
+    imagens = {}
+    for parte in ("tela", "recibo"):
+        desenhar(parte, f"--screenshot={CASA / parte}.png")
+        inteira = Image.open(CASA / f"{parte}.png").convert("RGB")
+        reduz, saida = LADO_MAIOR / inteira.width, io.BytesIO()
+        inteira.resize((LADO_MAIOR, round(inteira.height * reduz)), Image.LANCZOS).save(saida, "JPEG", quality=82)
+        imagens[parte] = base64.b64encode(saida.getvalue()).decode()
+    nome_do_modelo, _, jeito = modelo.partition("@")
+    extras = {"chat_template_kwargs": {"enable_thinking": jeito != "direto"}}
+
+    def ver(nome, parte, pedido, conferir):
+        inicio, uso, falha, resposta, certo = time.perf_counter(), {}, "", "", False
+        figura = {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{imagens[parte]}"}}
+        conversa = [{"role": "user", "content": [{"type": "text", "text": pedido}, figura]}]
+        corpo = {"model": nome_do_modelo, "messages": conversa, "temperature": 0, "max_tokens": 3000, **extras}
+        try:
+            veio = pedir(f"{URL}/chat/completions", CHAVE, corpo, LIMITE or 60)
+            uso, resposta = veio.get("usage") or {}, veio["choices"][0]["message"].get("content") or ""
+            resposta = re.sub(r".*</think>", "", resposta, flags=re.S).strip()
+            certo = bool(conferir(resposta))
+        except Exception as erro:
+            falha = f"{type(erro).__name__}: {erro}"
+        total = time.perf_counter() - inicio
+        print(f"{modelo}: {nome} | {total:.1f}s | CERTO: {certo} {falha} | {resposta[:300]!r}", flush=True)
+        medida = {"modelo": modelo, "nome": nome, "certo": certo, "cartao": None, "total": total, "idas": 1}
+        medida |= {"ida": total, "ia": total, "tela": 0.0, "falha": falha, "passou": "", "dolares": 0.0, "lido": 0}
+        return medida | {"entrada": uso.get("prompt_tokens") or 0, "saida": uso.get("completion_tokens") or 0}
+
+    def dentro(alvo):
+        x, y, largura, altura = onde[alvo]
+
+        def conferir(resposta):
+            px, py = (float(re.search(rf'"?{c}"?\s*[:=]\s*([\d.]+)', resposta)[1]) for c in "xy")
+            em_pixels = (px * 1920 / LADO_MAIOR, py * 1920 / LADO_MAIOR)
+            jeitos = {"de 0 a 1000": (px * 1.92, py * 0.984), "em pixels": em_pixels, "de 0 a 1": (px * 1920, py * 984)}
+            certos = [j for j, (a, b) in jeitos.items() if x <= a <= x + largura and y <= b <= y + altura]
+            centro = (round((x + largura / 2) / 1.92), round((y + altura / 2) / 0.984))
+            print(f"  {alvo}: o centro é {centro} e ele disse {(px, py)}. Acerta: {certos or 'de jeito nenhum'}")
+            return "de 0 a 1000" in certos
+
+        return conferir
+
+    for alvo, pedido in (
+        ("imprimir", "Imprimir a lista."),
+        ("salvar", "Salvar."),
+        ("filtrar", "Filtrar os pedidos."),
+        ("atualizar", "Atualizar a tela."),
+        ("email", "Mandar por e-mail."),
+        ("configurar", "Abrir as configurações."),
+        ("editar Padaria Sol", "Editar o pedido da Padaria Sol."),
+        ("excluir Bar do Porto", "Excluir o pedido do Bar do Porto."),
+    ):
+        yield ver(f"Acha o desenho: {alvo}", "tela", f"{APONTE}\n\nA pessoa pediu: {pedido}", dentro(alvo))
+    texto = "Nesta tela, qual é a quantidade e o valor do pedido do Hotel Beira Rio? Responda numa frase curta."
+    yield ver("Lê a linha da tabela", "tela", texto, lambda r: "300" in r and "360,00" in r)
+    texto = "Que loja, que data e que total estão neste recibo? Responda numa frase curta."
+    certos = ("papelaria central", "14/12/2026", "101,40")
+    yield ver("Lê a foto do recibo", "recibo", texto, lambda r: all(c in r.lower() for c in certos))
+
+
 def sala(modelo):
     texto = f"você viu o jogo ontem? meu time jogou demais\n{SEM_NOME}"
     yield rodar(modelo, "Conversa da sala fica sem resposta", texto, lambda r: r.strip() == NADA)
@@ -648,7 +732,7 @@ def main():
     if sys.platform == "win32":
         casos = [pedidos, licoes, cliques, grade, antigo, itens_antigos, *casos]
     if quais := os.environ.get("CASOS", "").split():
-        casos = [c for c in [prova, *casos] if c.__name__ in quais]  # menos pedidos, menos gasto
+        casos = [c for c in [prova, prova_de_olho, *casos] if c.__name__ in quais]  # menos pedidos, menos gasto
     if "decisao" in os.environ.get("CASOS", ""):
         onde = {"endereco": f"{URL}/systemone", "modelo": "nvidia/nemotron-3.5-decision-8b"} if OUTRO else {}
         try:
