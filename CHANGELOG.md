@@ -15,6 +15,15 @@
 - **Atualização de vários minutos não trava a conversa:** ele diz que continua, e avisa quando terminou.
 - **Ler a janela do Excel ficou curto.** As células não vêm mais repetidas junto com os botões.
 
+## Piko para celular 0.1.0
+
+- **Um Piko para Android,** que usa os aplicativos pelo toque: banco, WhatsApp, câmera, arquivos e o que mais houver.
+- **Pix:** ele preenche e confere, e para no cartão. Só o seu dedo autoriza, e a senha é sempre com você.
+- **Mensagem do seu jeito:** acha o contato, escreve e espera o seu "pode enviar".
+- **Foto e arquivo:** tira a foto, acha o documento, envia ou manda para a lixeira, de onde dá para recuperar.
+- **Gemini, Claude ou NVIDIA,** com a sua chave. A da NVIDIA é grátis para testar, só lê texto e não serve para o banco.
+- **Banco que se protege:** percebe quando não vê a tela, e pode copiar a chave e se desligar para você terminar.
+
 ## 0.4.4
 
 - **Só com a NVIDIA, um reserva entra quando a fila enche.** O modelo principal dela chegou a levar um minuto por resposta.
