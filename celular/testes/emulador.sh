@@ -7,8 +7,6 @@ export PATH="$ANDROID_HOME/platform-tools:$PATH"
 yes 2>/dev/null | "$sdk/sdkmanager" --licenses >/dev/null || true
 "$sdk/sdkmanager" --install emulator platform-tools "$imagem" | grep -v '%' || true
 echo no | "$sdk/avdmanager" create avd --force -n piko -k "$imagem" -d pixel_6
-"$ANDROID_HOME/emulator/emulator" -version | head -1
-"$ANDROID_HOME/emulator/emulator" -accel-check || true
 adb start-server
 "$ANDROID_HOME/emulator/emulator" -avd piko -no-window -no-audio -no-boot-anim -no-snapshot \
   -gpu swiftshader_indirect -camera-back emulated -camera-front emulated -memory 4096 -cores 4 >emulador.log 2>&1 &

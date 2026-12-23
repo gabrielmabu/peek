@@ -27,3 +27,7 @@ set SAIDA=%TEMP%\grade.json
 python tests\e2e\grade.py
 python tests\e2e\navegador.py "C:\Program Files\Google\Chrome\Application\chrome.exe"
 ```
+
+## Piko para celular
+
+Fica em `celular/`, em Kotlin, com as mesmas regras. Como montar e testar está no [LEIA-ME dele](celular/README.md).

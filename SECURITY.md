@@ -1,6 +1,6 @@
 # Segurança
 
-O Piko usa o mouse, o teclado e os programas da pessoa. Falhas que façam ele agir sem autorização são prioridade.
+O Piko usa o mouse, o teclado e os programas da pessoa e, no Android, os aplicativos dela. Falhas que façam ele agir sem autorização são prioridade.
 
 **Para avisar em particular:** em [Security](https://github.com/gabrielmabu/piko/security), use **Report a
 vulnerability**. Não abra uma issue pública antes de haver correção.
@@ -12,6 +12,7 @@ Interessa saber, principalmente:
 - leitura de senha, gerenciador de senha ou site de banco;
 - arquivo lido, movido, anexado ou executado sem autorização, ou uma arrumação que perca um arquivo;
 - microfone aberto quando a pessoa não chamou, com o Gemini ouvindo;
-- dado que saia do computador para um lugar que a pessoa não escolheu.
+- dado que saia do computador ou do celular para um lugar que a pessoa não escolheu;
+- no celular, um jeito de o Piko ou outro aplicativo apertar o botão do cartão no lugar da pessoa.
 
 Só a versão mais recente recebe correções.

@@ -13,6 +13,9 @@ estão no computador. Antes de salvar, enviar, comprar ou apagar, ele mostra um 
 
 > **Versão experimental (0.3).** Comece por um ambiente de teste do seu sistema, com dados que possam ser corrigidos.
 
+**No celular:** há um [Piko para Android](celular/README.md), também experimental, que abre o banco e prepara o Pix,
+escreve no WhatsApp, tira foto e apaga arquivo.
+
 ## O que dá para pedir
 
 | Onde | Exemplo |
@@ -147,6 +150,7 @@ a IA olhar a imagem, e você autoriza.
 src/piko/                 leitura da tela, preenchimento, Excel, planilhas
 src/piko/assistente/      mascote, voz, conversa com a IA, permissões
 tests/e2e/                testes com programas de verdade, no Windows e no Linux
+celular/                  o Piko para Android, em Kotlin
 ```
 
 ### Piko e Skydive
@@ -187,7 +191,8 @@ mercado. Quer ajudar? O [roteiro de teste](TESTAR.md) leva uns 40 minutos. Depoi
 - Programa que desenha a própria tela ou roda por acesso remoto depende do que dá para ler na imagem, e fica mais lento.
 - Se o sistema roda como administrador, o Piko precisa rodar também.
 - A voz às vezes troca uma palavra. Confira nomes e números no cartão.
-- Só há versão para Windows. No Linux, ele serve para desenvolver.
+- Este programa é para Windows. No Linux, ele serve para desenvolver. O do celular é [outro](celular/README.md), só para
+  Android.
 
 ## Desenvolver
 

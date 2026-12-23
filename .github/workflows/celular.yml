@@ -49,6 +49,7 @@ jobs:
       - name: Liga o celular de teste
         run: |
           sudo chmod 666 /dev/kvm
+          sudo apt-get update -q && sudo apt-get install -yq libpulse0 libnss3 libxkbfile1
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           celular/testes/emulador.sh ${{ matrix.android }}
       - name: Banco e mensageiro de mentira, câmera, arquivos e voz
