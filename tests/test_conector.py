@@ -2,32 +2,58 @@
 
 import io
 import json
+import os
+import subprocess
+import sys
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
-from piko.assistente.conector import FOLEGO, SemPressa, em_utf8, servir
+import piko
+from piko.assistente.conector import FOLEGO, SemPressa, servir
 
 
-def conversar(*pedidos, codigo="utf-8"):
+def conversar(*pedidos):
     texto = "".join(json.dumps(p, ensure_ascii=False) + "\n" for p in pedidos)
-    entrada, saida, usadas = io.TextIOWrapper(io.BytesIO(texto.encode()), encoding=codigo), io.StringIO(), []
+    saida, usadas = io.StringIO(), []
 
     def usar(nome, dados, _):
         usadas.append((nome, dados))
         return "ok", False, ""
 
-    servir(em_utf8(entrada), saida, usar)
+    servir(io.StringIO(texto), saida, usar)
     return usadas, [json.loads(linha) for linha in saida.getvalue().splitlines()]
 
 
-def test_acento_chega_inteiro_no_windows():
-    dados = {"intervalo": "ultimas", "aba": "DE PARA LIQUIDAÇÃO"}
-    pedido = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "excel_ler", "arguments": dados}}
-    for codigo in ("cp1252", "cp850", "utf-8"):
-        usadas, respostas = conversar(pedido, codigo=codigo)
-        assert usadas == [("excel_ler", dados)] and respostas[0]["result"]["isError"] is False, codigo
+CONECTOR = """
+import subprocess, sys
+from piko.assistente.conector import SemPressa, entrada_reservada, servir
+
+def usar(nome, dados):
+    outro = subprocess.run([sys.executable, "-c", "print('abriu')"], stdout=subprocess.PIPE, timeout=20)
+    return f"{outro.stdout.decode().strip()} {dados['aba']}", False, ""
+
+servir(entrada_reservada(), sys.stdout, SemPressa(usar))
+"""
+
+
+def test_esperar_o_proximo_pedido_nao_para_quem_trabalha():
+    """No Windows, abrir um programa ou carregar uma biblioteca ficava parado até chegar outra mensagem. E o acento tem
+    de chegar inteiro, seja qual for a língua do Windows."""
+    ambiente = {**os.environ, "PYTHONPATH": str(Path(piko.__file__).parents[1]), "PYTHONUTF8": "0"}
+    comando = [sys.executable, "-c", CONECTOR]
+    pedido = {"id": 1, "method": "tools/call", "params": {"name": "x", "arguments": {"aba": "LIQUIDAÇÕES"}}}
+    with subprocess.Popen(comando, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=ambiente) as conector:
+        limite = threading.Timer(60, conector.kill)
+        limite.start()
+        conector.stdin.write(json.dumps(pedido, ensure_ascii=False).encode() + b"\n")
+        conector.stdin.flush()  # e a entrada continua aberta, como a do aplicativo do Claude
+        resposta = json.loads(conector.stdout.readline())
+        limite.cancel()
+        conector.kill()
+    assert resposta["result"]["content"][0]["text"] == "abriu LIQUIDAÇÕES", resposta
 
 
 def test_pedido_desconhecido_responde_e_aviso_nao():
