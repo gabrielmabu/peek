@@ -8,8 +8,8 @@ O protocolo é uma mensagem JSON por linha, na entrada e na saída padrão.
 
 from __future__ import annotations
 
-import contextlib
 import json
+import os
 import queue
 import sys
 import threading
@@ -100,11 +100,24 @@ class SemPressa:
         return json.dumps(saida, ensure_ascii=False), False, ""
 
 
-def em_utf8(entrada):
-    """O protocolo é sempre em UTF-8. O Windows leria na língua dele, e LIQUIDAÇÕES chegaria como LIQUIDAÃ‡Ã•ES."""
-    with contextlib.suppress(AttributeError, ValueError):
-        entrada.reconfigure(encoding="utf-8", errors="replace")
-    return entrada
+def entrada_reservada():
+    """A entrada padrão só para o protocolo. O resto do programa passa a ver uma vazia.
+
+    No Windows, enquanto uma thread espera a próxima linha, quem perguntar qualquer coisa sobre a entrada fica parado
+    até ela chegar. Carregar uma biblioteca e abrir outro programa perguntam: criar uma planilha estourava o prazo.
+
+    E sempre em UTF-8: o Windows leria na língua dele, e LIQUIDAÇÕES chegaria como LIQUIDAÃ‡Ã•ES.
+    """
+    minha = os.dup(0)
+    os.dup2(os.open(os.devnull, os.O_RDONLY), 0)
+    if sys.platform == "win32":  # as bibliotecas perguntam ao Windows, que não sabe do que o Python trocou
+        import ctypes
+        import msvcrt
+
+        trocar = ctypes.windll.kernel32.SetStdHandle
+        trocar.argtypes = ctypes.c_uint32, ctypes.c_void_p
+        trocar(0xFFFFFFF6, msvcrt.get_osfhandle(0))  # STD_INPUT_HANDLE
+    return open(minha, encoding="utf-8", errors="replace")
 
 
 def _com_a_hora(entrada):
@@ -148,6 +161,7 @@ def rodar() -> int:
     from .app import Assistente, icone
 
     canal, sys.stdout = sys.stdout, sys.stderr  # nada além do protocolo pode sair por ali
+    entrada = entrada_reservada()
     app = QApplication(sys.argv[:1])
     app.setQuitOnLastWindowClosed(False)
     app.setWindowIcon(icone())
@@ -163,7 +177,7 @@ def rodar() -> int:
 
     def fio() -> None:
         try:
-            servir(em_utf8(sys.stdin), canal, SemPressa(usar, lambda: assistente.cartao_aberto))
+            servir(entrada, canal, SemPressa(usar, lambda: assistente.cartao_aberto))
         finally:
             assistente.encerrar.emit()  # o Claude fechou: o mascote vai junto
 
