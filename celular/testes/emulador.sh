@@ -4,6 +4,8 @@ set -euo pipefail
 imagem="system-images;android-$1;google_apis;x86_64"
 sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
 export PATH="$ANDROID_HOME/platform-tools:$PATH"
+export ANDROID_AVD_HOME="$HOME/.android/avd" # sem isto, quem cria e quem liga podem olhar pastas diferentes
+mkdir -p "$ANDROID_AVD_HOME"
 yes 2>/dev/null | "$sdk/sdkmanager" --licenses >/dev/null || true
 "$sdk/sdkmanager" --install emulator platform-tools "$imagem" | grep -v '%' || true
 echo no | "$sdk/avdmanager" create avd --force -n piko -k "$imagem" -d pixel_6

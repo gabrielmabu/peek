@@ -133,6 +133,8 @@ class Agente(
         synchronized(recados) { recados += texto }
     }
 
+    private fun temRecado() = synchronized(recados) { recados.isNotEmpty() }
+
     private fun recado(): String {
         val texto = synchronized(recados) { recados.joinToString("\n").also { recados.clear() } }
         ferramentas.ouvir(texto)
@@ -233,6 +235,7 @@ class Agente(
             val saida = when {
                 cancelado -> Saida("a pessoa interrompeu antes desta ação", true)
                 falhou -> Saida("não executei: uma ação anterior falhou", true)
+                temRecado() -> Saida("não executei: a pessoa acabou de falar. Leia o que ela disse antes de continuar", true)
                 chamada.dados == null -> Saida("pedido malformado", true)
                 else -> {
                     PASSOS[chamada.nome]?.let(passo)

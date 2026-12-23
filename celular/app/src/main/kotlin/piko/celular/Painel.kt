@@ -112,12 +112,11 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
     }
 
     fun menu(opcoes: List<Pair<String, () -> Unit>>) = mostrar {
-        opcoes.forEach { (nome, faz) -> addView(botao(nome, forte = false, faz), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = servico.dp(8) }) }
-        addView(botao("Fechar", forte = false) { fechar() }, LinearLayout.LayoutParams(-1, -2))
+        opcoes.forEachIndexed { n, (nome, faz) -> addView(botao(nome, forte = false, faz), margem(if (n == 0) 0 else 8)) }
     }
 
     /** Em cima, porque o teclado ocupa a parte de baixo. */
-    fun escrever(enviar: (String) -> Unit) = mostrar(emCima = true, comTeclado = true) {
+    fun escrever(enviar: (String) -> Unit, desistir: () -> Unit) = mostrar(emCima = true, comTeclado = true) {
         val campo = EditText(servico).apply {
             hint = "O que você precisa?"
             setTextColor(Color.WHITE)
@@ -131,12 +130,7 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
             imeOptions = EditorInfo.IME_ACTION_SEND
         }
         addView(campo, LinearLayout.LayoutParams(-1, -2))
-        fun mandar() {
-            val texto = campo.text.toString()
-            fechar()
-            if (texto.isNotBlank()) enviar(texto)
-        }
-        linha(botao("Cancelar", forte = false) { fechar() }, botao("Enviar", forte = true, ::mandar))
+        linha(botao("Cancelar", forte = false, desistir), botao("Enviar", forte = true) { enviar(campo.text.toString()) })
         campo.requestFocus()
     }
 

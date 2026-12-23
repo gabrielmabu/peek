@@ -219,6 +219,21 @@ class AgenteTeste {
     }
 
     @Test
+    fun `quando a pessoa fala, o resto do plano antigo nao acontece`() {
+        celular = CelularDeMentira(banco(campo("Valor"), botao("Continuar"), botao("Transferir")))
+        val a = claude(
+            usa("escrever" to """{"alvo":"Valor","texto":"50,00","enter":false}""", "tocar" to """{"alvo":"Transferir","segurar":false}"""),
+            diz("Certo, corrigi."),
+        )
+        celular.efeitos["escrever Valor"] = { a.acrescentar("não, é para o João") }
+        a.conversar("manda um pix de 50 pra Maria")
+        assertEquals(1, celular.feitos.size)
+        assertTrue(pessoa.cartoes.isEmpty())
+        assertTrue("a pessoa acabou de falar" in mensagens(1).last().toString())
+        assertTrue("<agora>não, é para o João</agora>" in mensagens(1).last().toString())
+    }
+
+    @Test
     fun `resposta curta continua o pedido anterior`() {
         val a = claude(diz("De quanto é o Pix?"), diz("Certo."), diz("Certo."))
         a.conversar("manda um pix pra Maria")
