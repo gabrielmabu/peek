@@ -41,12 +41,24 @@ class TestePonte(unittest.TestCase):
         volta = linha.getresponse()
         return volta.status, volta.read().decode()
 
-    def celular(self, segredo=SEGREDO, espera=0.0, **dados):
-        return json.loads(self.post("/celular", {"espera": espera, **dados}, segredo)[1])["pedidos"]
+    def perguntar(self, segredo=SEGREDO, espera=0.0, **dados):
+        return json.loads(self.post("/celular", {"espera": espera, **dados}, segredo)[1])
 
-    def claude(self, metodo="tools/list", chave=CHAVE, cabecalho="authorization"):
-        texto = self.post("/mcp", {"jsonrpc": "2.0", "id": 1, "method": metodo}, chave, cabecalho, **ACEITA)[1]
+    def celular(self, segredo=SEGREDO, espera=0.0, **dados):
+        return self.perguntar(segredo, espera, claude=True, **dados)["pedidos"]
+
+    def claude(self, chave=CHAVE, cabecalho="authorization"):
+        pedido = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "ver_tela", "arguments": {}}}
+        texto = self.post("/mcp", pedido, chave, cabecalho, **ACEITA)[1]
         return json.loads(texto.split("data: ")[1]), texto
+
+    def sozinha(self, metodo, **parametros):
+        """O que a ponte responde sem o celular."""
+        pedido = {"jsonrpc": "2.0", "id": "a", "method": metodo, "params": parametros}
+        codigo, texto = self.post("/mcp", pedido, CHAVE, **ACEITA)
+        volta = json.loads(texto)
+        self.assertEqual((200, "a"), (codigo, volta["id"]))
+        return volta
 
     def pedindo(self, *args, **outros):
         """O Claude pedindo em outra linha. Devolve a lista em que a resposta dele vai aparecer."""
@@ -60,22 +72,51 @@ class TestePonte(unittest.TestCase):
             time.sleep(0.02)
         return lista[0]
 
+    def test_apresenta_o_piko_sem_o_celular(self):
+        veio = self.sozinha("initialize", protocolVersion="2025-06-18")["result"]
+        self.assertEqual("2025-06-18", veio["protocolVersion"])
+        self.assertEqual({"tools": {}}, veio["capabilities"])
+        self.assertIn("celular Android", veio["instructions"])
+        self.assertEqual(
+            "2025-11-25", self.sozinha("initialize", protocolVersion="1999-01-01")["result"]["protocolVersion"]
+        )
+        self.assertEqual({}, self.sozinha("ping")["result"])
+        self.assertEqual(-32601, self.sozinha("server/discover")["error"]["code"])
+        ferramentas = {f["name"]: f for f in self.sozinha("tools/list")["result"]["tools"]}
+        self.assertLessEqual({"ver_tela", "tocar", "whatsapp", "perguntar", "terminar"}, set(ferramentas))
+        self.assertEqual("object", ferramentas["tocar"]["inputSchema"]["type"])
+
+    def test_o_celular_fica_sabendo_que_o_claude_veio(self):
+        self.assertFalse(self.perguntar()["claude"])
+        veio = []
+        threading.Thread(target=lambda: veio.append(self.perguntar(espera=5)), daemon=True).start()
+        time.sleep(0.2)
+        self.sozinha("initialize")
+        self.assertEqual({"pedidos": [], "sumiram": [], "claude": True}, self.esperar(veio))
+        antes = time.monotonic()
+        self.perguntar(espera=0.4, claude=True)
+        self.assertGreater(time.monotonic() - antes, 0.3, "quem já sabe espera por um pedido")
+
     def test_leva_o_pedido_e_traz_a_resposta(self):
         for cabecalho in ("authorization", "x-api-key", "x-auth-token"):
             self.celular()
             veio = self.pedindo(cabecalho=cabecalho)
             pedido = self.celular(espera=5)[0]
-            self.assertEqual("tools/list", pedido["corpo"]["method"])
-            self.celular(respostas=[{"numero": pedido["numero"], "corpo": {"id": 1, "result": {"tools": []}}}])
-            self.assertEqual({"id": 1, "result": {"tools": []}}, self.esperar(veio)[0])
-            self.assertEqual([], self.celular(), "o pedido respondido some")
+            self.assertEqual("ver_tela", pedido["corpo"]["params"]["name"])
+            self.assertTrue(0 < pedido["segundos"] <= ponte.RESPOSTA)
+            pronta = {"numero": pedido["numero"], "corpo": {"id": 1, "result": {"content": []}}}
+            volta = self.perguntar(respostas=[pronta], tenho=[pedido["numero"]])
+            self.assertEqual(([], []), (volta["pedidos"], volta["sumiram"]))
+            self.assertEqual({"id": 1, "result": {"content": []}}, self.esperar(veio)[0])
+            volta = self.perguntar(tenho=[pedido["numero"]])
+            self.assertEqual(([], []), (volta["pedidos"], volta["sumiram"]), "o que foi entregue não se perdeu")
 
     def test_o_celular_ja_estava_perguntando(self):
         veio = []
         threading.Thread(target=lambda: veio.extend(self.celular(espera=5)), daemon=True).start()
         time.sleep(0.2)
-        self.pedindo("tools/call")
-        self.assertEqual("tools/call", self.esperar(veio)["corpo"]["method"])
+        self.pedindo()
+        self.assertEqual("ver_tela", self.esperar(veio)["corpo"]["params"]["name"])
 
     def test_pedido_perdido_no_ar_vai_de_novo_e_o_que_ele_ja_tem_nao(self):
         self.celular()
@@ -88,31 +129,43 @@ class TestePonte(unittest.TestCase):
 
     def test_celular_ausente_nao_faz_nada_depois(self):
         self.celular()
-        resposta, texto = self.claude("tools/call")
-        self.assertEqual(ponte.FORA, resposta["error"]["message"])
+        resposta, texto = self.claude()
+        self.assertTrue(resposta["result"]["isError"])
+        self.assertEqual(ponte.FORA, resposta["result"]["content"][0]["text"])
         self.assertIn(": espera", texto)
         self.assertEqual(
             [], self.celular(espera=0.2), "a pessoa ligou o celular mais tarde, e o pedido velho não pode rodar"
         )
 
     def test_celular_que_nunca_veio(self):
-        self.assertIn("error", self.claude()[0])
+        self.assertTrue(self.claude()[0]["result"]["isError"])
 
     def test_celular_que_nao_termina(self):
         self.celular()
         veio = self.pedindo()
         numero = self.celular(espera=5)[0]["numero"]
         self.celular(tenho=[numero])
-        self.assertIn("error", self.esperar(veio)[0])
-        self.celular(respostas=[{"numero": numero, "corpo": {"id": 1}}])  # chegou tarde: ninguém mais espera
+        falha = self.esperar(veio)[0]["result"]
+        self.assertTrue(falha["isError"])
+        self.assertEqual(ponte.PERDIDA, falha["content"][0]["text"], "ele pegou o pedido, então pode ter feito")
+        tarde = self.perguntar(respostas=[{"numero": numero, "corpo": {"id": 1}}], tenho=[numero])
+        self.assertEqual([numero], tarde["sumiram"], "chegou tarde, e o celular fica sabendo que ninguém recebeu")
 
     def test_claude_que_desligou_leva_o_pedido_junto(self):
         self.celular()
         linha = self.linha()
         linha.request("POST", "/mcp", json.dumps({"id": 1, "method": "tools/call"}), {"x-api-key": CHAVE} | ACEITA)
         linha.getresponse().read(9)
+        numero = self.celular(espera=1)[0]["numero"]
+        veio = []
+        threading.Thread(
+            target=lambda: veio.append(self.perguntar(espera=5, tenho=[numero], claude=True)), daemon=True
+        ).start()
+        time.sleep(0.2)
         linha.close()
-        time.sleep(0.8)
+        antes = time.monotonic()
+        self.assertEqual([numero], self.esperar(veio)["sumiram"])
+        self.assertLess(time.monotonic() - antes, 2, "o celular sabe logo, e não quando a espera dele acaba")
         self.assertEqual([], self.celular())
 
     def test_cada_celular_so_ve_o_que_e_dele(self):
@@ -127,6 +180,7 @@ class TestePonte(unittest.TestCase):
         self.celular()
         self.pedindo()
         self.assertEqual([], self.celular(CHAVE, espera=0.3))
+        self.assertEqual([], self.celular(CHAVE + "0" * 32, espera=0.1))
 
     def test_recusas(self):
         self.assertEqual(401, self.post("/mcp", {"id": 1, "method": "ping"})[0])
@@ -152,7 +206,11 @@ class TestePonte(unittest.TestCase):
         def pedir():
             linha = self.linha()
             linha.request(
-                "POST", "/mcp", iter([b'{"id": 1, ', b'"method": "ping"}']), {"x-api-key": CHAVE}, encode_chunked=True
+                "POST",
+                "/mcp",
+                iter([b'{"id": 1, ', b'"method": "tools/call"}']),
+                {"x-api-key": CHAVE},
+                encode_chunked=True,
             )
             volta = linha.getresponse()
             veio.append((volta.getheader("content-type"), json.loads(volta.read())))
@@ -168,7 +226,7 @@ class TestePonte(unittest.TestCase):
             self.pedindo()
         time.sleep(0.4)
         self.assertEqual(ponte.MAX_PEDIDOS, len(self.celular()))
-        self.assertIn("error", self.claude()[0])
+        self.assertTrue(self.claude()[0]["result"]["isError"])
         for n in range(ponte.MAX_CANAIS + 5):
             ponte.Ponte.canais[str(n)] = ponte.Canal()
         self.celular("y" * 40)

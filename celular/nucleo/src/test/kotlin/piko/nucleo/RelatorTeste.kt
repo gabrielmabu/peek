@@ -3,7 +3,6 @@ package piko.nucleo
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import java.time.LocalDateTime
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -18,14 +17,7 @@ class RelatorTeste {
         gasto = { _, entrada, _, _, _ -> somados += entrada },
         agora = { LocalDateTime.of(2026, 12, 23, 15, 3) }, relogio = { relogio.also { relogio += 1500 } }, guardar = { guardados += it },
     )
-    private val fim = CountDownLatch(1)
-    private val falas = mutableListOf<String>()
-    private val presenca = object : Presenca {
-        override fun comecou() = Unit
-        override fun passo(texto: String) = Unit
-        override fun dizer(frase: String) { falas += frase }
-        override fun terminou(esperaResposta: Boolean) = fim.countDown()
-    }
+    private val presenca = PresencaDeMentira()
 
     /** Uma IA que segue um roteiro e gasta. */
     private inner class Roteiro(private vararg val passos: Cerebro.Resposta) : Cerebro {
@@ -46,7 +38,7 @@ class RelatorTeste {
 
     private fun conversar(celular: CelularDeMentira, texto: String, cerebro: Cerebro?): String {
         Conversa(celular, PessoaDeMentira(), MemoriaDeMentira(), presenca, relator) { cerebro }.ouvir(texto)
-        assertTrue(fim.await(5, TimeUnit.SECONDS))
+        assertTrue(presenca.fim.await(5, TimeUnit.SECONDS))
         return guardados.single()
     }
 
@@ -88,6 +80,6 @@ class RelatorTeste {
         val relato = conversar(celular, "abre a loja", Roteiro(Cerebro.Resposta("A loja não abriu. Quer tentar de novo?", emptyList(), Cerebro.Fim.NORMAL)))
         assertTrue("1. abrir_app Loja → NÃO DEU" in relato, relato)
         assertTrue("\nPiko: A loja não abriu. Quer tentar de novo?\n" in relato, relato)
-        assertEquals("A loja não abriu. Quer tentar de novo?", falas.joinToString(" "))
+        assertEquals("A loja não abriu. Quer tentar de novo?", presenca.falas.joinToString(" "))
     }
 }

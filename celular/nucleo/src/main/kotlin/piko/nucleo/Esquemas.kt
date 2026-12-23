@@ -193,3 +193,18 @@ val FERRAMENTAS: Map<String, Ferramenta> = linkedMapOf(
         "valor" to texto("o valor do Pix, como 50,00, ou vazio se não for Pix"),
     ),
 )
+
+/** Só para o Claude do outro lado do conector: ele não ouve a pessoa, não fala com ela e não sabe avisar que acabou. */
+val DE_LONGE: Map<String, Ferramenta> = linkedMapOf(
+    f(
+        "perguntar",
+        "Pergunta algo à pessoa em voz alta, no celular, e devolve o que ela responder. Use sempre que faltar um dado ou uma escolha: " +
+            "ela está olhando para o celular, e não para esta conversa.",
+        "pergunta" to texto("uma pergunta curta"),
+    ),
+    f(
+        "terminar",
+        "Conta à pessoa em voz alta como ficou o pedido e o encerra no celular. É sempre a última chamada, dê certo ou não.",
+        "fala" to texto("uma ou duas frases curtas, sem lista, sem markdown e sem emoji"),
+    ),
+)

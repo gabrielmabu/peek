@@ -33,6 +33,7 @@
     <!-- O que ele precisa enxergar no celular: os aplicativos que a pessoa abre, a fala e quem atende cada tipo de pedido. -->
     <queries>
         <package android:name="com.miui.securitycenter" />
+        <package android:name="com.anthropic.claude" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
@@ -81,6 +82,11 @@
             android:name=".RegistroActivity"
             android:exported="false"
             android:label="Registro do Piko" />
+
+        <activity
+            android:name=".ConectorActivity"
+            android:exported="false"
+            android:label="Claude com o seu plano" />
 
         <activity
             android:name=".SairActivity"

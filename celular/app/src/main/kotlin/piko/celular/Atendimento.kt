@@ -7,12 +7,16 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.view.View
 import android.widget.Toast
 import piko.nucleo.App
+import piko.nucleo.CLAUDE_DO_CELULAR
 import piko.nucleo.Cartao
 import piko.nucleo.Conversa
+import piko.nucleo.Fio
+import piko.nucleo.Linha
 import piko.nucleo.Pessoa
 import piko.nucleo.Presenca
 import piko.nucleo.Regras
@@ -38,7 +42,13 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
     private val voz = Voz(servico)
     val celular = Celular(servico, painel)
     private val relator = Relator(config, dolar = config::dolar, guardar = Registro(servico)::guardar)
-    private val conversa = Conversa(celular, this, config, this, relator) { config.cerebro(relator) }
+    private val conversa = Conversa(celular, this, config, this, relator, ::levar) { config.cerebro(relator) }
+    private var fio: Fio? = null // até a ponte, por onde chega o Claude do plano
+    private var acordado = false // a tela está acesa e desbloqueada
+
+    /** Como está o caminho até a ponte. */
+    var linha = Linha.DESLIGADA
+        private set
     private var saindo = false // um banco está abrindo, e eu já estou de saída
 
     @Volatile
@@ -54,6 +64,7 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
     private var depois: (() -> Unit)? = null // o que o Piko quis mostrar enquanto isso
     private var dito = "" // o que o Piko já disse neste pedido
     private var falta = "" // o que disso ainda não saiu em voz alta
+    private var duvida = "" // o que o Claude quer saber, até a pessoa responder
     private val fecha = Runnable { descansar() }
 
     @Volatile
@@ -65,6 +76,8 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
             val bloqueado = aviso.action == Intent.ACTION_SCREEN_OFF || (aviso.action == Intent.ACTION_SCREEN_ON && celular.bloqueado())
             if (bloqueado) calarEFechar()
             painel.mascote.visibility = if (bloqueado) View.GONE else View.VISIBLE
+            acordado = !bloqueado
+            esperarOClaude()
         }
     }
 
@@ -79,14 +92,18 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
             addAction(Intent.ACTION_USER_PRESENT)
         }
         servico.registerReceiver(bloqueio, avisos)
+        acordado = !celular.bloqueado() && servico.getSystemService(PowerManager::class.java).isInteractive
+        esperarOClaude()
         if (BuildConfig.DEBUG) principal.postDelayed({ Espiao.ligado(painel.mascote) }, 800)
     }
 
     fun encerrar() {
         ligado = false
         servico.unregisterReceiver(bloqueio)
+        fio?.desligar()
         parar()
         principal.removeCallbacks(fecha)
+        principal.removeCallbacks(vejaQuem)
         voz.encerrar()
         painel.encerrar()
     }
@@ -99,7 +116,19 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
     fun girou() = painel.girou()
 
     /** Um aplicativo veio para a frente: pelo ícone, por uma notificação ou por um link. */
-    fun abriram(pacote: String) = darLugar(App(celular.nomes.de(pacote), pacote))
+    fun abriram(pacote: String) {
+        darLugar(App(celular.nomes.de(pacote), pacote))
+        if (pacote != CLAUDE_DO_CELULAR && !conversa.conector.aberto) return
+        principal.removeCallbacks(vejaQuem)
+        principal.postDelayed(vejaQuem, 400)
+    }
+
+    /** A pessoa foi para a conversa com o Claude, ou saiu dela? Lá, quem digita é ela. */
+    private val vejaQuem = Runnable {
+        val noClaude = servico.frente() == CLAUDE_DO_CELULAR
+        if (noClaude) conversa.conector.voltaram()
+        if (conversa.conector.aberto && espera == null && !naMao) mostrarTeclado(noClaude)
+    }
 
     /**
      * A pessoa tocou em alguma coisa. Se foi no ícone de um banco, ele vai abrir: saindo já, ele nem chega a me ver. O ícone pode
@@ -130,7 +159,51 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
         thread(name = "icones") { icones = celular.nomes.todos().filter { Regras.saio(it, config.desligo) }.associateBy { it.nome } }
     }
 
-    fun trocarCerebro() = conversa.trocarCerebro()
+    fun trocarCerebro() {
+        conversa.trocarCerebro()
+        esperarOClaude()
+    }
+
+    // --- o Claude do plano ---
+
+    /** Quem escolheu o plano é atendido enquanto pode ver o que acontece: com a tela acesa e desbloqueada. */
+    private fun esperarOClaude() {
+        if (ligado && acordado && config.ia == Config.PLANO) (fio ?: novoFio().also { fio = it }).ligar() else fio?.desligar()
+    }
+
+    private fun novoFio(): Fio {
+        lateinit var novo: Fio
+        novo = Fio(
+            config.ponte, config.segredo(), conversa.conector::atender, conversa.conector::desistiram,
+            { nova, veio ->
+                naTela {
+                    if (fio !== novo) return@naTela
+                    linha = nova
+                    if (veio && !config.claudeVeio) {
+                        config.claudeVeio = true
+                        Toast.makeText(servico, "O Claude já me achou. Pode pedir por lá.", Toast.LENGTH_LONG).show()
+                    }
+                    PikoServico.pagina?.refazer()
+                }
+            },
+        )
+        return novo
+    }
+
+    /** A chave mudou, e quem tem a antiga não chega mais aqui. */
+    fun trocarSegredo() {
+        fio?.desligar()
+        fio = null
+        linha = Linha.DESLIGADA
+        esperarOClaude()
+    }
+
+    /** Com o plano, o que a pessoa pede aqui vai para a conversa dela com o Claude. */
+    private fun levar(pedido: String): String? = when {
+        config.ia != Config.PLANO -> null
+        !config.claudeVeio -> "Falta ligar o Claude a mim. Abra o Piko, toque em Conector do Claude e siga os passos."
+        else -> celular.levarAoClaude(pedido)
+    }
 
     /** O Piko só mexe no painel quando a pessoa não está falando, escrevendo ou escolhendo no menu. */
     private fun mostrar(faz: () -> Unit) {
@@ -160,10 +233,7 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
         naMao = true
         painel.menu(
             listOf(
-                "Escrever um pedido" to {
-                    mostrarTeclado(true)
-                    painel.escrever(enviar = ::recebeu, desistir = { recebeu("") })
-                },
+                "Escrever um pedido" to ::escrever,
                 "Ajustes do Piko" to {
                     recebeu("")
                     abrirAjustes()
@@ -175,6 +245,13 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
                 "Fechar" to { recebeu("") },
             ),
         )
+    }
+
+    private fun escrever() {
+        voz.calar()
+        naMao = true
+        mostrarTeclado(true)
+        painel.escrever(enviar = ::recebeu, desistir = { recebeu("") })
     }
 
     private fun abrirAjustes() = servico.startActivity(Intent(servico, InicioActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -192,10 +269,11 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
         val pergunta = espera // com um cartão aberto, o microfone só espera um sim ou um não
         naMao = pergunta == null
         painel.mascote.estado = Mascote.Estado.OUVINDO
-        if (pergunta == null) painel.dizer("Estou ouvindo…", "Cancelar", ::tocaram)
+        fun mostra(texto: String) = painel.dizer(if (duvida.isEmpty()) texto else "$duvida\n\n$texto", "Cancelar", ::tocaram)
+        if (pergunta == null) mostra("Estou ouvindo…")
         if (BuildConfig.DEBUG) Espiao.abriuMicrofone()
         voz.ouvir(
-            parcial = { if (pergunta == null) painel.dizer(it, "Cancelar", ::tocaram) },
+            parcial = { if (pergunta == null) mostra(it) },
             volume = { painel.mascote.nivel = it },
             fim = { texto, problema ->
                 if (BuildConfig.DEBUG) Espiao.ouviu(texto, problema)
@@ -220,6 +298,7 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
                 if (perguntou != null) responder(perguntou, Resposta.NAO) else if (conversa.trabalhando) passo("Entendi")
             }
             faz != null -> faz()
+            duvida.isNotEmpty() -> mostrarDuvida()
             conversa.trabalhando -> passo("Continuando")
             problema.isEmpty() -> descansar()
             else -> {
@@ -257,6 +336,7 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
     }
 
     private fun parar() {
+        duvida = ""
         conversa.parar()
         espera?.resposta?.offer(Resposta.NAO)
         voz.pararDeOuvir()
@@ -283,13 +363,14 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
             voz.calar()
             dito = ""
             falta = ""
-            mostrarTeclado(false) // aberto, ele taparia os botões que o Piko vai tocar
+            mostrarTeclado(servico.frente() == CLAUDE_DO_CELULAR) // aberto, ele taparia os botões que o Piko vai tocar
         }
     }
 
     override fun passo(texto: String) {
         naTela {
             if (espera != null) return@naTela
+            duvida = ""
             mostrar {
                 painel.mascote.estado = Mascote.Estado.PENSANDO
                 painel.dizer("$texto…", "Parar", ::parar)
@@ -304,6 +385,24 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
             falta = "$falta $frase".trim()
             mostrar(::contar)
         }
+    }
+
+    override fun perguntar(frase: String) {
+        if (BuildConfig.DEBUG) Espiao.disse(frase)
+        naTela {
+            duvida = frase
+            mostrar {
+                mostrarDuvida()
+                if (config.fala) voz.falar(frase)
+                voz.quandoCalar { if (duvida == frase && !naMao && config.fala && voz.podeOuvir()) ouvir() }
+            }
+        }
+    }
+
+    private fun mostrarDuvida() {
+        principal.removeCallbacks(fecha)
+        painel.mascote.estado = Mascote.Estado.REPOUSO
+        painel.responder(duvida, escrever = ::escrever, parar = ::parar)
     }
 
     private fun contar() {
@@ -337,17 +436,19 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
 
     // --- o que só a pessoa decide ---
 
-    override fun autorizar(cartao: Cartao): Resposta {
+    override fun autorizar(cartao: Cartao, segundos: Long): Resposta {
         if (!ligado) return Resposta.NAO
         val nova = Espera(cartao)
         naTela {
             espera = nova
             mostrar { abrirCartao(nova, cartao) }
         }
-        val resposta = nova.resposta.poll(3, TimeUnit.MINUTES) ?: Resposta.NAO
+        val resposta = nova.resposta.poll(segundos, TimeUnit.SECONDS) ?: Resposta.NAO
         naTela { fecharEspera(nova) }
         return resposta
     }
+
+    override fun desistir() = naTela { espera?.let { responder(it, Resposta.NAO) } }
 
     private fun abrirCartao(nova: Espera, cartao: Cartao) {
         if (espera !== nova) return
@@ -374,7 +475,7 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
         if (conversa.trabalhando) passo("Continuando")
     }
 
-    override fun esperar(recado: String, pronto: () -> Boolean): Boolean {
+    override fun esperar(recado: String, segundos: Long, pronto: () -> Boolean): Boolean {
         val nova = Espera(null)
         naTela {
             espera = nova
@@ -388,7 +489,7 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
                 if (config.fala) voz.falar(recado)
             }
         }
-        val limite = SystemClock.uptimeMillis() + 5 * 60_000
+        val limite = SystemClock.uptimeMillis() + segundos * 1000
         var terminou = false
         while (ligado && SystemClock.uptimeMillis() < limite) {
             val resposta = nova.resposta.poll(700, TimeUnit.MILLISECONDS)

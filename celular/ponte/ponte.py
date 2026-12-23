@@ -2,7 +2,8 @@
 
 O Claude só fala com endereços da internet, e um celular não tem um. A ponte fica no meio: o celular pergunta se há algo
 para ele, ela entrega o que o Claude pediu e leva a resposta de volta. Não entende, não guarda e não registra o que
-passa.
+passa. O que é igual para todo mundo, como a lista de ferramentas, ela responde sozinha, de ferramentas.json: assim o
+conector se instala e abre mesmo com o celular longe.
 
     python3 ponte.py        atende na porta da variável PORT, ou na 8080
 
@@ -18,7 +19,9 @@ import os
 import secrets
 import threading
 import time
+from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 BUSCA = 25  # segundos para o celular vir buscar um pedido
 RESPOSTA = 230  # e para responder. O Claude desiste em 240
@@ -28,11 +31,38 @@ MAIOR = 4 * 1024 * 1024
 MAX_CANAIS = 500
 MAX_PEDIDOS = 16
 MAX_LINHAS = 400
-FORA = "O celular não respondeu. Ele pode estar com a tela apagada, sem internet ou com o Piko desligado."
+VERSOES = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")  # as do protocolo, da mais nova para a mais velha
+FORA = (
+    "O celular não respondeu, e nada foi feito nele. Ele pode estar com a tela apagada, sem internet ou com o Piko "
+    "desligado. Se ele está ligado, a chave deste conector pode não ser mais a que aparece no Piko. Conte isso a ela."
+)
+PERDIDA = (
+    "O celular recebeu isto, mas a resposta dele não chegou. Pode ter sido feito, e pode ser que a pessoa ainda não tenha "
+    "respondido a um cartão. Use ver_tela antes de repetir qualquer coisa."
+)
+CATALOGO = json.loads((Path(__file__).parent / "ferramentas.json").read_text(encoding="utf-8"))
 
 
 def chave_do_claude(segredo: str) -> str:
-    return hashlib.sha256(f"claude:{segredo}".encode()).hexdigest()
+    return hashlib.sha256(f"claude:{segredo}".encode()).hexdigest()[:32]
+
+
+def sozinha(mensagem: dict) -> dict:
+    """O que não depende do celular."""
+    if mensagem["method"] == "initialize":
+        pedida = (mensagem.get("params") or {}).get("protocolVersion")
+        apresenta = {
+            "protocolVersion": pedida if pedida in VERSOES else VERSOES[0],
+            "capabilities": {"tools": {}},
+            "serverInfo": {"name": "piko", "title": "Piko", "version": "1"},
+            "instructions": CATALOGO["instrucao"],
+        }
+        return {"result": apresenta}
+    if mensagem["method"] == "tools/list":
+        return {"result": {"tools": CATALOGO["ferramentas"]}}
+    if mensagem["method"] == "ping":
+        return {"result": {}}
+    return {"error": {"code": -32601, "message": "não conheço esse pedido"}}
 
 
 class Canal:
@@ -41,7 +71,14 @@ class Canal:
     def __init__(self) -> None:
         self.mudou = threading.Condition()
         self.pedidos: dict[str, dict] = {}
+        self.entregues: deque[str] = deque(maxlen=50)  # os últimos que o celular respondeu a tempo
         self.visto = time.monotonic()
+        self.claude = False  # ele já veio aqui com a chave deste celular?
+
+    def veio(self) -> None:
+        with self.mudou:
+            self.claude = True
+            self.mudou.notify_all()
 
     def entrar(self, corpo: dict) -> str:
         with self.mudou:
@@ -66,30 +103,36 @@ class Canal:
         """Quem pediu foi embora ou já tem a resposta. O celular não pode fazer isto depois, fora de hora."""
         with self.mudou:
             self.pedidos.pop(numero, None)
+            self.mudou.notify_all()
 
-    def perguntar(self, respostas: list[dict], tenho: list[str], segundos: float) -> list[dict]:
-        """O celular traz o que ficou pronto e diz o que já tem. Leva o que falta: o que se perder no ar vai de novo."""
+    def perguntar(self, respostas: list[dict], tenho: list[str], segundos: float, sabe: bool) -> dict:
+        """O celular traz o que ficou pronto e diz o que já tem. Leva o que falta: o que se perder no ar vai de novo.
+        Fica sabendo também do que ninguém espera mais, e de que o Claude veio, se ainda não `sabe`."""
 
         def novos() -> list[dict]:
             return [
-                {"numero": n, "corpo": p["corpo"]}
+                {"numero": n, "corpo": p["corpo"], "segundos": round(RESPOSTA - time.monotonic() + p["chegou"], 1)}
                 for n, p in self.pedidos.items()
                 if n not in tenho and not p["resposta"]
             ]
+
+        def sumiram() -> list[str]:
+            return [n for n in tenho if n not in self.pedidos and n not in self.entregues]
 
         with self.mudou:
             self.visto = time.monotonic()
             for pronta in respostas:
                 if pedido := self.pedidos.get(pronta["numero"]):
                     pedido["resposta"] = pronta["corpo"]
+                    self.entregues.append(pronta["numero"])
             for numero in tenho:
                 if pedido := self.pedidos.get(numero):
                     pedido["recebido"] = True
             self.mudou.notify_all()
             if segundos > 0:
-                self.mudou.wait_for(novos, segundos)
+                self.mudou.wait_for(lambda: novos() or sumiram() or self.claude and not sabe, segundos)
             self.visto = time.monotonic()
-            return novos()
+            return {"pedidos": novos(), "sumiram": sumiram(), "claude": self.claude}
 
 
 class Ponte(BaseHTTPRequestHandler):
@@ -156,6 +199,10 @@ class Ponte(BaseHTTPRequestHandler):
     def do_claude(self, chave: str, mensagem: dict) -> None:
         if "id" not in mensagem or "method" not in mensagem:
             return self.devolver(202)  # aviso: não espera resposta
+        if canal := self.canais.get(hashlib.sha256(chave.encode()).hexdigest()):
+            canal.veio()
+        if mensagem["method"] != "tools/call":
+            return self.devolver(200, {"jsonrpc": "2.0", "id": mensagem["id"], **sozinha(mensagem)})
         fluxo = "text/event-stream" in self.headers.get("accept", "")
         if fluxo:  # o Claude desiste de quem não começa a responder logo, então a resposta começa já
             self.send_response(200)
@@ -166,8 +213,9 @@ class Ponte(BaseHTTPRequestHandler):
             self.end_headers()
             self.sinal()
         resposta = self.buscar(chave, mensagem, self.sinal if fluxo else lambda: None)
-        if resposta is None:
-            resposta = {"jsonrpc": "2.0", "id": mensagem["id"], "error": {"code": -32000, "message": FORA}}
+        if isinstance(resposta, str):
+            falha = {"content": [{"type": "text", "text": resposta}], "isError": True}
+            resposta = {"jsonrpc": "2.0", "id": mensagem["id"], "result": falha}
         if not fluxo:
             return self.devolver(200, resposta)
         self.wfile.write(f"event: message\ndata: {json.dumps(resposta)}\n\n".encode())
@@ -177,19 +225,20 @@ class Ponte(BaseHTTPRequestHandler):
         self.wfile.write(b": espera\n\n")
         self.wfile.flush()
 
-    def buscar(self, chave: str, mensagem: dict, sinal) -> dict | None:
+    def buscar(self, chave: str, mensagem: dict, sinal) -> dict | str:
+        """A resposta do celular, ou o que dizer ao Claude quando ela não vem."""
         qual, ate = hashlib.sha256(chave.encode()).hexdigest(), time.monotonic() + BUSCA
         while not (canal := self.canais.get(qual)):  # a ponte acabou de acordar, e o celular ainda não voltou
             if time.monotonic() > ate:
-                return None
+                return FORA
             time.sleep(0.3)
         numero = canal.entrar(mensagem)
         if not numero:
-            return None
+            return FORA
         try:
             while not (resposta := canal.esperar(numero, SINAL)):
                 if canal.perdido(numero):
-                    return None
+                    return PERDIDA if canal.pedidos[numero]["recebido"] else FORA
                 sinal()
             return resposta
         finally:
@@ -202,6 +251,7 @@ class Ponte(BaseHTTPRequestHandler):
             respostas = [{"numero": str(r["numero"]), "corpo": dict(r["corpo"])} for r in dados.get("respostas", [])]
             tenho = [str(n) for n in dados.get("tenho", [])]
             segundos = min(float(dados.get("espera", 0)), PERGUNTA)
+            sabe = bool(dados.get("claude"))
         except (KeyError, TypeError, ValueError):
             return self.devolver(400)
         qual = hashlib.sha256(chave_do_claude(segredo).encode()).hexdigest()
@@ -209,7 +259,7 @@ class Ponte(BaseHTTPRequestHandler):
             canal = self.canais.setdefault(qual, Canal())
             if len(self.canais) > MAX_CANAIS:
                 del self.canais[min(self.canais, key=lambda c: self.canais[c].visto)]
-        self.devolver(200, {"pedidos": canal.perguntar(respostas, tenho, segundos)})
+        self.devolver(200, canal.perguntar(respostas, tenho, segundos, sabe))
 
     # --- a resposta ---
 

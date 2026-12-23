@@ -81,6 +81,7 @@ private fun semPais(numero: String) = if (numero.startsWith("55") && numero.leng
 class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, private val memoria: Memoria) {
     var pedido = ""
         private set
+    private var ouvi = true // o pedido passou por mim, e dá para comparar com a tela
 
     /** O que rodou de verdade neste pedido. É por aqui que se sabe se a IA está dizendo a verdade. */
     var agiu = false
@@ -116,8 +117,9 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
     private var imagem: Pair<Imagem, String>? = null // e a tela que ela mostrava
     private var antesDasFotos: Tela? = null // quem abriu a janela de escolher fotos
 
-    fun novoPedido(texto: String) {
+    fun novoPedido(texto: String, ouvi: Boolean = true) {
         pedido = texto
+        this.ouvi = ouvi
         agiu = false
         concluiu = false
         comprovado = false
@@ -142,8 +144,7 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
         contatos.clear()
         arquivos.clear()
         lidos.clear()
-        mostrada = ""
-        linhas = emptyList()
+        esquecerTela()
     }
 
     fun bancos(): List<String> = celular.aplicativos().filter { Regras.banco(it.nome, it.pacote) }
@@ -163,12 +164,18 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
 
     /** A tela de agora, para ir junto do pedido. Uma conversa nova precisa dela `inteira`, mesmo que não tenha mudado. */
     fun situacao(inteira: Boolean = false): JsonObject {
-        if (inteira) {
-            mostrada = ""
-            linhas = emptyList()
-        }
+        if (inteira) esquecerTela()
         return descrever(ler())
     }
+
+    /** Quem vai receber a próxima tela pode não ter visto a última. */
+    fun esquecerTela() {
+        mostrada = ""
+        linhas = emptyList()
+    }
+
+    /** O que estava na frente na última vez que olhei era a conversa com o Claude. */
+    val noClaude get() = ultima?.let(Regras::claude) == true
 
     /** O que a IA viu por último, para o registro. O que há num banco ou num pedido de senha fica de fora. */
     fun vista(): List<String> {
@@ -273,6 +280,10 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
             put("aviso", "é um guardador de senhas ou códigos: não leio nem mexo")
             return@buildJsonObject
         }
+        if (Regras.claude(tela)) {
+            put("aviso", "é a conversa da pessoa com o Claude, e nela eu não mexo. Abra o aplicativo de que o pedido precisa")
+            return@buildJsonObject
+        }
         if (tela.forma == mostrada) {
             paradas++
             put("aviso", "a tela está igual à última que você recebeu" + if (paradas < 3) "" else ". Já são $paradas vezes: mude de caminho ou pergunte à pessoa")
@@ -338,23 +349,36 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
 
     // --- permissões ---
 
+    /** A pessoa já deixou mexer neste aplicativo: citou no pedido, deixou neste pedido ou deixou para sempre. */
+    private fun temLicenca(tela: Tela): Boolean {
+        val pacote = tela.pacote
+        if (pacote in licencas || PASSAGEM.containsMatchIn(pacote)) return true
+        val banco = Regras.banco(tela.app, pacote)
+        return pacote in memoria.liberados && !banco || citou(tela.app, pacote, banco)
+    }
+
     /** Mexer num aplicativo que a pessoa não citou pede licença, uma vez por pedido. */
     private fun licenca(tela: Tela) {
-        val pacote = tela.pacote
-        if (pacote in licencas || PASSAGEM.containsMatchIn(pacote)) return
         Regras.proibido(tela, celular.meuPacote)?.let { throw NaoDeu(it) }
-        val banco = Regras.banco(tela.app, pacote)
-        if (!(pacote in memoria.liberados && !banco) && !citou(tela.app, pacote, banco)) {
+        if (!temLicenca(tela)) {
+            val banco = Regras.banco(tela.app, tela.pacote)
             val cartao = Cartao("Usar o ${tela.app}?", listOf("Vale até" to "o fim deste pedido"), sim = "Pode", sempre = !banco)
             when (pessoa.autorizar(cartao)) {
                 Resposta.NAO -> throw NaoDeu("a pessoa não quer que eu mexa no ${tela.app}")
-                Resposta.SEMPRE -> if (!banco) memoria.liberados += pacote
+                Resposta.SEMPRE -> if (!banco) memoria.liberados += tela.pacote
                 Resposta.SIM -> Unit
             }
             celular.pessoaTocou()
         }
-        licencas += pacote
+        licencas += tela.pacote
     }
+
+    /** O cartão da ação já diz em que aplicativo ela é, e vale só para ela. O que não tem cartão precisa da licença. */
+    private fun licenca(tela: Tela, item: Item?, gesto: Gesto, dito: String = "") {
+        if (julgar(tela, item, gesto, dito).peso == Peso.LIVRE) licenca(tela)
+    }
+
+    private fun julgar(tela: Tela, item: Item?, gesto: Gesto, dito: String) = Regras.julgar(tela, item, gesto, pedido, dito, celular.meuPacote, ouvi)
 
     private fun citou(app: String, pacote: String, banco: Boolean): Boolean {
         val pedido = normalizar(pedido)
@@ -370,7 +394,7 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
      */
     private fun permitir(tela: Tela, item: Item?, gesto: Gesto, dito: String = ""): Pair<Item?, Juizo> {
         if (item != null && ehFoto(item) && antesDasFotos?.let { Regras.navegador(it.pacote) } == true) entregar(listOf("Foto" to cortar(item.nome, 80)))
-        val juizo = Regras.julgar(tela, item, gesto, pedido, dito, celular.meuPacote)
+        val juizo = julgar(tela, item, gesto, dito)
         if (juizo.peso == Peso.NUNCA) throw NaoDeu(juizo.motivo)
         val cartao = juizo.cartao
         if (juizo.peso == Peso.LIVRE || cartao == null) return item to juizo
@@ -379,13 +403,17 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
             if (juizo.conclui) autorizada = null // uma autorização, um pagamento
             return item to juizo
         }
-        if (pessoa.autorizar(cartao) == Resposta.NAO) throw NaoDeu("a pessoa não autorizou. Não tente de novo: pergunte o que mudar")
+        val inteiro = if (temLicenca(tela)) cartao else cartao.com("Aplicativo" to tela.app)
+        if (pessoa.autorizar(inteiro) == Resposta.NAO) throw NaoDeu("a pessoa não autorizou. Não tente de novo: pergunte o que mudar")
         celular.pessoaTocou() // o dedo dela no cartão não é interrupção
-        val agora = ler()
-        val mesmo = if (item == null) null else agora.itens.firstOrNull { if (item.id.isEmpty()) it.nome == item.nome else it.id == item.id }
-        val novo = Regras.julgar(agora, mesmo, gesto, pedido, dito, celular.meuPacote)
-        if ((item != null && mesmo == null) || agora.pacote != tela.pacote || novo.cartao?.prova != cartao.prova) {
-            throw NaoDeu("a tela mudou enquanto a pessoa decidia. Confira e peça de novo")
+        var mesmo: Item? = null
+        for (vez in 1..5) {
+            val agora = ler()
+            mesmo = item?.let { i -> agora.itens.firstOrNull { if (i.id.isEmpty()) it.nome == i.nome else it.id == i.id } }
+            val achei = (item == null || mesmo != null) && agora.pacote == tela.pacote
+            if (achei && julgar(agora, mesmo, gesto, dito).cartao?.prova == cartao.prova) break
+            if (vez == 5) throw NaoDeu("a tela mudou enquanto a pessoa decidia. Confira e peça de novo")
+            celular.dormir(300) // o cartão acabou de sair, e a tela de baixo ainda pode estar se ajeitando
         }
         autorizada = if (juizo.conclui) null else juizo.operacao?.let { tela.pacote to it }
         if (juizo.paga) pagando = juizo.operacao?.valores.orEmpty()
@@ -408,10 +436,11 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
 
     private fun tocar(alvo: String, segurar: Boolean): String {
         val (tela, achado) = achar(alvo)
-        licenca(tela)
+        val gesto = if (segurar) Gesto.SEGURAR else Gesto.TOCAR
+        licenca(tela, achado, gesto)
         exigirLigado(achado)
         if (achado.nome.length > 2) semInsistir("tocar ${achado.id}${achado.nome}", tela) // num teclado, repetir é normal
-        val (item, juizo) = permitir(tela, achado, if (segurar) Gesto.SEGURAR else Gesto.TOCAR)
+        val (item, juizo) = permitir(tela, achado, gesto)
         val antes = ler().forma
         if (!celular.tocar(item!!.no, segurar)) throw NaoDeu("o aplicativo não aceitou o toque em “${item.nome}”")
         anotarConclusao(juizo)
@@ -435,13 +464,13 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
         val (foto, forma) = imagem ?: throw NaoDeu("use olhar antes: o ponto é da última imagem")
         val tela = ler()
         if (tela.forma != forma) throw NaoDeu("a tela mudou depois da imagem. Use olhar de novo")
-        licenca(tela)
         val px = (x / foto.escala).roundToInt()
         val py = (y / foto.escala).roundToInt()
         fun dentro(c: Caixa) = px in c.esquerda..c.direita && py in c.topo..c.base
         // O que a tela diz que há nesse ponto vale mais do que o nome que a IA deu.
         val item = tela.itens.filter { it.tipo != Tipo.LISTA && it.tipo != Tipo.TEXTO && dentro(it.no.caixa) }
             .minByOrNull { it.no.caixa.largura.toLong() * it.no.caixa.altura }
+        licenca(tela, item, Gesto.TOCAR, dito)
         semInsistir("ponto ${px / 40} ${py / 40}", tela)
         val (_, juizo) = permitir(tela, item, Gesto.TOCAR, dito)
         if (!celular.tocarEm(px, py)) throw NaoDeu("o celular não deixou tocar nesse ponto")
@@ -492,7 +521,7 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
 
     /** Abre um campo que mostra uma lista ou um calendário. Se o primeiro toque não pega, o segundo é com o dedo. */
     private fun abrirCampo(tela: Tela, campo: Item) {
-        licenca(tela)
+        licenca(tela, campo, Gesto.TOCAR)
         exigirLigado(campo)
         val (item, _) = permitir(tela, campo, Gesto.TOCAR)
         val antes = ler().forma
@@ -617,7 +646,7 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
             return "rolei"
         }
         val no = item?.no ?: tela.foto.raizes.lastOrNull() ?: throw NaoDeu("não há o que rolar aqui")
-        if (item != null) licenca(tela)
+        if (item != null) licenca(tela, item, Gesto.ARRASTAR)
         val (mesmo, juizo) = permitir(tela, item, Gesto.ARRASTAR)
         if (item == null) {
             if (!celular.rolar(no, direcao)) throw NaoDeu("esta tela não rola")
@@ -1070,13 +1099,13 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
         celular.pessoaTocou()
     }
 
-    private companion object {
-        const val MUITAS_FOTOS = 3000
-        const val MAX_ROLADAS = 60
+    internal companion object {
+        private const val MUITAS_FOTOS = 3000
+        private const val MAX_ROLADAS = 60
 
         /** Janelas do Android que aparecem entre o aplicativo que pediu a foto e as fotos. */
-        val ENTRE_OS_DOIS = Regex("photopicker|providers\\.media|documentsui|intentresolver|permissioncontroller|systemui|inputmethod|^android$")
+        private val ENTRE_OS_DOIS = Regex("photopicker|providers\\.media|documentsui|intentresolver|permissioncontroller|systemui|inputmethod|^android$")
         val SO_OLHAM = setOf("ver_tela", "olhar", "procurar_contato", "procurar_arquivos", "esperar", "esperar_pessoa", "lembrar")
-        val SEM_TELA = setOf("procurar_contato", "procurar_arquivos", "apagar_arquivos", "ajustar", "olhar", "lembrar", "sair_de_cena")
+        private val SEM_TELA = setOf("procurar_contato", "procurar_arquivos", "apagar_arquivos", "ajustar", "olhar", "lembrar", "sair_de_cena")
     }
 }

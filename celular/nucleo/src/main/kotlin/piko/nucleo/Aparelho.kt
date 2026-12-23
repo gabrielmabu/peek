@@ -109,10 +109,14 @@ sealed interface Destino {
 
 /** O que só a pessoa decide ou faz. */
 interface Pessoa {
-    fun autorizar(cartao: Cartao): Resposta
+    /** Sem resposta em tantos `segundos`, é não. */
+    fun autorizar(cartao: Cartao, segundos: Long = 180): Resposta
 
-    /** Mostra o recado e espera. Devolve false se ela desistiu ou se demorou demais. */
-    fun esperar(recado: String, pronto: () -> Boolean): Boolean
+    /** Mostra o recado e espera. Devolve false se ela desistiu ou se os `segundos` passaram. */
+    fun esperar(recado: String, segundos: Long = 300, pronto: () -> Boolean): Boolean
+
+    /** Ninguém mais espera a resposta dela: o que estiver aberto some, e vale como não. */
+    fun desistir()
 }
 
 enum class Resposta { NAO, SIM, SEMPRE }

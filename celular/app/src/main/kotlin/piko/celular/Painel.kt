@@ -154,6 +154,12 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
         linha(botao(botao, forte = false, aoApertar))
     }
 
+    /** Uma pergunta do Claude. Quem não quer falar pelo mascote escreve. */
+    fun responder(pergunta: String, escrever: () -> Unit, parar: () -> Unit) = mostrar {
+        rolagem(texto(pergunta, 18f))
+        linha(botao("Parar", forte = false, parar), botao("Escrever", forte = true, escrever))
+    }
+
     /** Em cima, para deixar livre o teclado do banco. */
     fun esperar(recado: String, terminei: () -> Unit, desisti: () -> Unit) = mostrar(emCima = true) {
         rolagem(texto(recado, 18f))

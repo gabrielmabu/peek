@@ -3,7 +3,6 @@ package piko.nucleo
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.time.LocalDateTime
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -91,25 +90,6 @@ class ConversaTeste {
         assertEquals(listOf("Mãe"), achar("mae"))
         assertEquals(emptyList(), achar("Pedro"))
         assertEquals(emptyList(), achar(""))
-    }
-
-    private class PresencaDeMentira : Presenca {
-        val falas = mutableListOf<String>()
-        val fim = CountDownLatch(1)
-        var espera = false
-
-        override fun comecou() = Unit
-
-        override fun passo(texto: String) = Unit
-
-        override fun dizer(frase: String) {
-            falas += frase
-        }
-
-        override fun terminou(esperaResposta: Boolean) {
-            espera = esperaResposta
-            fim.countDown()
-        }
     }
 
     private class CerebroDeMentira(private val respostas: () -> Cerebro.Resposta?) : Cerebro {

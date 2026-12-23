@@ -257,6 +257,25 @@ class FerramentasTeste {
     }
 
     @Test
+    fun `a tela que ainda se ajeita depois do cartao nao derruba o que foi autorizado`() {
+        val pronta = conversa("Maria", "Chego às 8")
+        val f = ferramentas("avisa a Maria pelo whatsapp que chego às 8", pronta)
+        // O cartão saiu, o teclado também, e por um instante o campo não está na tela.
+        val semCampo = foto("WhatsApp", "com.whatsapp", linha("Maria", "online", caixa = Caixa(130, 80, 700, 200)), icone("Enviar", "com.whatsapp:id/send"))
+        pessoa.durante = { celular.tela = semCampo }
+        celular.aoDormir = { celular.tela = pronta }
+        assertFalse(f.tocar("Enviar").erro)
+        assertEquals(listOf("tocar Enviar"), celular.feitos)
+        // Se ela não volta a ser o que era, nada acontece.
+        for (outra in listOf(semCampo, conversa("João", "Chego às 8"), conversa("Maria", "Não chego às 8"))) {
+            val g = ferramentas("avisa a Maria pelo whatsapp que chego às 8", pronta)
+            pessoa.durante = { celular.tela = outra }
+            assertTrue("a tela mudou" in g.tocar("Enviar").erroDito)
+            assertEquals(emptyList(), celular.feitos)
+        }
+    }
+
+    @Test
     fun `campo que ficou com outra coisa nao conta como escrito`() {
         val f = ferramentas("avisa a Maria que eu não chego às 8", conversa("Maria", "Chego às 8"))
         assertEquals("escrevi, mas o campo mostra “Chego às 8”", f.escrever("Mensagem", "Não chego às 8").feito)

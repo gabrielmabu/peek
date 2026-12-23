@@ -38,8 +38,9 @@ class Relator(
     private var escritos = 0
     private var dolares = 0.0
 
+    /** Sem o `pedido`: ele foi feito ao Claude, do outro lado do conector, e eu não o ouvi. */
     @Synchronized
-    fun comecou(pedido: String) {
+    fun comecou(pedido: String = "") {
         linhas.clear()
         quando = agora().format(DateTimeFormatter.ofPattern("dd/MM HH:mm"))
         inicio = relogio()
@@ -51,7 +52,7 @@ class Relator(
         repetidos = 0
         escritos = 0
         dolares = 0.0
-        ouviu(pedido)
+        if (pedido.isEmpty()) linhas += "Pedido feito no Claude" else ouviu(pedido)
     }
 
     @Synchronized

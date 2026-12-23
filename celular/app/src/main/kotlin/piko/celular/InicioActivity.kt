@@ -2,7 +2,6 @@ package piko.celular
 
 import android.Manifest
 import android.app.AlertDialog
-import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -66,12 +65,19 @@ class InicioActivity : Pagina() {
     override fun montar() {
         cabecalho()
         titulo("Para começar")
-        val temChave = config.chave().isNotEmpty()
+        val plano = config.ia == Config.PLANO
+        val escolhida = plano || config.temIa
         passo(
             "Inteligência artificial",
-            if (temChave) "Usando ${IAS.getValue(config.ia).nome}." else "Escolha quem vai pensar por ele e cole a sua chave.",
-            temChave, if (temChave) "Trocar" else "Escolher", ::escolherIa,
+            if (escolhida) "Usando ${IAS.getValue(config.ia).nome}." else "Escolha quem vai pensar por ele.",
+            escolhida, if (escolhida) "Trocar" else "Escolher", ::escolherIa,
         )
+        if (plano) {
+            passo(
+                "Conector do Claude", if (config.temIa) "O Claude já me achou. Peça na conversa com ele." else "Falta ligar o Claude a mim. São uns passos, uma vez só.",
+                if (config.temIa) null else false, if (config.temIa) "Ver" else "Ligar", ::abrirConector,
+            )
+        }
         passo("Microfone", "Só abre quando você toca no mascote ou quando ele faz uma pergunta.", tem(Manifest.permission.RECORD_AUDIO), "Permitir") { pedir(Manifest.permission.RECORD_AUDIO) }
         val vivo = PikoServico.vivo != null
         if (!vivo && PikoServico.permitido(this) && !Volta.liberada(this)) {
@@ -110,18 +116,22 @@ class InicioActivity : Pagina() {
     private fun cabecalho() {
         val topo = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         topo.addView(Mascote(this).apply { estado = Mascote.Estado.REPOUSO; contentDescription = null }, LinearLayout.LayoutParams(dp(92), dp(92)))
-        val pronto = PikoServico.vivo != null && config.chave().isNotEmpty() && tem(Manifest.permission.RECORD_AUDIO)
-        topo.addView(texto(if (pronto) "Tudo pronto. Toque no mascote e fale." else "Oi! Eu sou o Piko. Vamos me ligar?", 24f, forte = true), LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(12) })
+        val pronto = PikoServico.vivo != null && config.temIa && tem(Manifest.permission.RECORD_AUDIO)
+        val fala = when {
+            !pronto -> "Oi! Eu sou o Piko. Vamos me ligar?"
+            config.ia == Config.PLANO -> "Tudo pronto. Peça na conversa com o Claude."
+            else -> "Tudo pronto. Toque no mascote e fale."
+        }
+        topo.addView(texto(fala, 24f, forte = true), LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(12) })
         lista.addView(topo)
     }
 
     private fun titulo(nome: String) = lista.addView(texto(nome, 15f, cor = Painel.CLARO, forte = true).apply { setPadding(dp(4), dp(26), 0, 0) })
 
-    /** Um cartão com o nome, a explicação e o botão. `feito` null é um ajuste, e não uma etapa. */
-    private fun passo(nome: String, explica: String, feito: Boolean?, botao: String, faz: () -> Unit) = quadro {
-        addView(texto(if (feito == true) "$nome  ✓" else nome, 18f, forte = true, cor = if (feito == true) Mascote.LIMAO else Color.WHITE))
-        addView(texto(explica, 16f, cor = Painel.CLARO).apply { setPadding(0, dp(4), 0, 0) })
-        if (feito != true || botao == "Trocar") addView(pilula(botao, forte = feito == false).apply { setOnClickListener { faz() } }, embaixo(14))
+    /** `feito` null é um ajuste, e não uma etapa. */
+    private fun passo(nome: String, explica: String, feito: Boolean?, botao: String, faz: () -> Unit) {
+        val botoes = if (feito != true || botao == "Trocar") arrayOf(botao to faz) else emptyArray()
+        etapa(nome, explica, feito == false, *botoes, pronta = feito == true)
     }
 
     // --- o banco ---
@@ -212,7 +222,19 @@ class InicioActivity : Pagina() {
             .setItems(IAS.values.map { "${it.nome}, ${it.resumo}" }.toTypedArray()) { _, n -> pedirChave(IAS.keys.elementAt(n)) }.show()
     }
 
+    private fun abrirConector() = abrir(Intent(this, ConectorActivity::class.java))
+
+    private fun escolheu(qual: String) {
+        config.ia = qual
+        PikoServico.vivo?.atendimento?.trocarCerebro()
+        refazer()
+    }
+
     private fun pedirChave(qual: String) {
+        if (qual == Config.PLANO) {
+            escolheu(qual)
+            return abrirConector()
+        }
         val ia = IAS.getValue(qual)
         val campo = EditText(this).apply {
             hint = "Cole a chave aqui"
@@ -225,9 +247,7 @@ class InicioActivity : Pagina() {
         AlertDialog.Builder(this).setTitle("Sua chave: ${ia.nome}").setMessage(ia.aviso).setView(dentro)
             .setPositiveButton("Guardar") { _, _ ->
                 if (campo.text.isNotBlank()) config.guardarChave(qual, campo.text.toString())
-                if (config.chave(qual).isNotEmpty()) config.ia = qual
-                PikoServico.vivo?.atendimento?.trocarCerebro()
-                refazer()
+                if (config.chave(qual).isNotEmpty()) escolheu(qual)
             }
             .setNeutralButton("Criar uma chave") { _, _ -> abrir(Intent(Intent.ACTION_VIEW, Uri.parse(ia.pagina))) }
             .setNegativeButton("Cancelar", null).show()
@@ -269,17 +289,6 @@ class InicioActivity : Pagina() {
 
     private fun paginaDoAplicativo() = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
 
-    private fun abrir(pedido: Intent) {
-        volta = true
-        try {
-            startActivity(pedido)
-        } catch (_: ActivityNotFoundException) {
-            startActivity(Intent(Settings.ACTION_SETTINGS)) // alguns fabricantes tiram a página direta: a geral existe em todos
-        } catch (_: SecurityException) {
-            startActivity(Intent(Settings.ACTION_SETTINGS))
-        }
-    }
-
     // --- o que ele guardou ---
 
     private fun guardadas() {
@@ -317,13 +326,14 @@ class InicioActivity : Pagina() {
         private class Ia(val nome: String, val resumo: String, val pagina: String, val aviso: String)
 
         private val IAS = linkedMapOf(
+            Config.PLANO to Ia("Claude com o seu plano", "sem chave e sem cobrança à parte", "", ""),
             "gemini" to Ia(
                 "Gemini", "do Google", "https://aistudio.google.com/apikey",
                 "A chave é de graça no Google AI Studio, com limite por dia. No plano grátis, o Google pode usar e ler o que passa por ela, " +
                     "e isso inclui o texto das telas que o Piko lê. Para usar com o banco, prefira o plano pago.",
             ),
             "claude" to Ia(
-                "Claude", "da Anthropic", "https://platform.claude.com/settings/keys",
+                "Claude com chave", "da Anthropic", "https://platform.claude.com/settings/keys",
                 "A chave é do site platform.claude.com e cobra por uso.",
             ),
             "nvidia" to Ia(

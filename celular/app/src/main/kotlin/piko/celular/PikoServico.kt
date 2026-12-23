@@ -18,6 +18,8 @@ class PikoServico : AccessibilityService() {
     var atendimento: Atendimento? = null
         private set
     private var cheguei = false // já vi quem estava na frente quando me ligaram
+    private val principal = Handler(Looper.getMainLooper())
+    private val fechaPagina = Runnable { if (noInicio()) pagina?.sair() }
 
     override fun onServiceConnected() {
         atendimento = Atendimento(this).also { it.abrir() }
@@ -32,7 +34,7 @@ class PikoServico : AccessibilityService() {
 
     /** Quem já está na frente quando me ligam também se anuncia ao Android, e parece ter acabado de abrir. Vejo antes quem é. */
     private fun olharEmVolta(tentativas: Int) {
-        Handler(Looper.getMainLooper()).postDelayed(
+        principal.postDelayed(
             {
                 val pacote = frente()
                 atendimento?.jaAberto(pacote)
@@ -51,11 +53,13 @@ class PikoServico : AccessibilityService() {
         atendimento?.celular?.mudou(evento)
         if (evento.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         if (cheguei) atendimento?.abriram(pacote)
-        if (pagina != null && noInicio()) pagina?.sair()
+        if (pagina == null) return
+        principal.removeCallbacks(fechaPagina) // quem acabou de abrir a minha tela ainda tem a inicial na frente por um instante
+        principal.postDelayed(fechaPagina, 500)
     }
 
     /** Quem está na frente agora. */
-    private fun frente() = windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isFocused }?.root?.packageName?.toString().orEmpty()
+    fun frente() = windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isFocused }?.root?.packageName?.toString().orEmpty()
 
     /** A tela inicial ou a lista de recentes, que é dela, está na frente. */
     private fun noInicio() = atendimento?.celular?.nomes?.de(frente()) == TELA_INICIAL
@@ -69,6 +73,7 @@ class PikoServico : AccessibilityService() {
 
     override fun onUnbind(quem: Intent?): Boolean {
         vivo = null
+        principal.removeCallbacksAndMessages(null)
         atendimento?.encerrar()
         atendimento = null
         return super.onUnbind(quem)

@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import java.util.concurrent.CountDownLatch
 
 // Um celular de mentira: telas montadas à mão e um registro do que foi tocado.
 
@@ -148,21 +149,62 @@ open class CelularDeMentira(var tela: Foto) : Aparelho {
     override fun pessoaTocou() = tocou.also { tocou = false }
 }
 
-/** Quem está com o celular na mão. Anota os cartões que viu. */
+/** Quem está com o celular na mão. Anota os cartões que viu e quanto tempo teve para responder. */
 class PessoaDeMentira(var resposta: Resposta = Resposta.SIM) : Pessoa {
     val cartoes = mutableListOf<Cartao>()
+    val prazos = mutableListOf<Long>()
     var durante: () -> Unit = {}
     var termina = true
+    var desistiu = 0
 
-    override fun autorizar(cartao: Cartao): Resposta {
+    override fun autorizar(cartao: Cartao, segundos: Long): Resposta {
         cartoes += cartao
+        prazos += segundos
         durante()
         return resposta
     }
 
-    override fun esperar(recado: String, pronto: () -> Boolean): Boolean {
+    override fun esperar(recado: String, segundos: Long, pronto: () -> Boolean): Boolean {
+        prazos += segundos
         durante()
         return termina
+    }
+
+    override fun desistir() {
+        desistiu++
+    }
+}
+
+/** O que a pessoa vê e ouve. */
+class PresencaDeMentira : Presenca {
+    val falas = mutableListOf<String>()
+    val passos = mutableListOf<String>()
+    val perguntas = mutableListOf<String>()
+    var aoPerguntar: () -> Unit = {}
+    var comecos = 0
+    val fim = CountDownLatch(1)
+    var espera = false
+
+    override fun comecou() {
+        comecos++
+    }
+
+    override fun passo(texto: String) {
+        passos += texto
+    }
+
+    override fun dizer(frase: String) {
+        falas += frase
+    }
+
+    override fun perguntar(frase: String) {
+        perguntas += frase
+        aoPerguntar()
+    }
+
+    override fun terminou(esperaResposta: Boolean) {
+        espera = esperaResposta
+        fim.countDown()
     }
 }
 

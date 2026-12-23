@@ -35,6 +35,7 @@ import piko.nucleo.Abre
 import piko.nucleo.Aparelho
 import piko.nucleo.App
 import piko.nucleo.Arquivo
+import piko.nucleo.CLAUDE_DO_CELULAR
 import piko.nucleo.Caixa
 import piko.nucleo.Destino
 import piko.nucleo.Direcao
@@ -203,7 +204,9 @@ class Celular(private val servico: PikoServico, private val painel: Painel) : Ap
             val inteira = chegou.poll(5, TimeUnit.SECONDS)?.orElse(null) ?: return null
             val escala = minOf(1.0, 1280.0 / maxOf(inteira.width, inteira.height))
             val menor = Bitmap.createScaledBitmap(inteira, (inteira.width * escala).toInt(), (inteira.height * escala).toInt(), true)
-            val bytes = ByteArrayOutputStream().also { menor.compress(Bitmap.CompressFormat.JPEG, 75, it) }.toByteArray()
+            val bytes = listOf(75, 50, 25).firstNotNullOf { q ->
+                ByteArrayOutputStream().also { menor.compress(Bitmap.CompressFormat.JPEG, q, it) }.toByteArray().takeIf { it.size < IMAGEM || q == 25 }
+            }
             return Imagem(Base64.encodeToString(bytes, Base64.NO_WRAP), menor.width, menor.height, escala)
         } finally {
             painel.sumir(false)
@@ -506,7 +509,20 @@ class Celular(private val servico: PikoServico, private val painel: Painel) : Ap
         servico.disableSelf() // já: o banco pode estar abrindo agora mesmo
     }
 
+    /**
+     * Abre o Claude com o pedido, e também o deixa copiado. Quem envia é a pessoa: naquela conversa eu não mexo, porque é lá que ela
+     * permite o que ele pode usar.
+     */
+    fun levarAoClaude(pedido: String): String {
+        servico.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Piko", pedido))
+        val texto = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, pedido).setPackage(CLAUDE_DO_CELULAR)
+        if (comecar(texto).isEmpty()) return "Abri o Claude com o seu pedido. Se ele não aparecer escrito, é só colar. Depois, envie."
+        val abre = servico.packageManager.getLaunchIntentForPackage(CLAUDE_DO_CELULAR) ?: return "Não achei o aplicativo do Claude neste celular."
+        return if (comecar(abre).isEmpty()) "Copiei o seu pedido e abri o Claude. Cole na conversa e envie." else "Copiei o seu pedido, mas não consegui abrir o Claude."
+    }
+
     private companion object {
+        const val IMAGEM = 100_000 // maior do que isto, a resposta não cabe no que o Claude aceita de um conector
         const val SEM_WHATSAPP = "o WhatsApp não está instalado neste celular"
         val LISTAS = Regex("(?:ListView|RecyclerView|GridView)$")
         val ROLAGENS = listOf(

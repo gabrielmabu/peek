@@ -2,6 +2,7 @@ package piko.celular
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import piko.nucleo.CLAUDE
@@ -16,6 +17,7 @@ import piko.nucleo.Servico
 import piko.nucleo.baixar
 import piko.nucleo.custo
 import piko.nucleo.lerDolar
+import java.security.SecureRandom
 import java.time.LocalDate
 import kotlin.concurrent.thread
 
@@ -24,7 +26,7 @@ class Config(contexto: Context) : Memoria, Gasto {
     val guardado: SharedPreferences = contexto.applicationContext.getSharedPreferences("piko", Context.MODE_PRIVATE)
     private val cofre = Cofre(guardado)
 
-    /** "gemini", "claude" ou "nvidia". */
+    /** "gemini", "claude" ou "nvidia", com a chave da pessoa. Ou o PLANO: o Claude dela, que chega pela ponte. */
     var ia: String
         get() = guardado.getString("ia", "gemini")!!
         set(valor) = guardado.edit().putString("ia", valor).apply()
@@ -32,6 +34,26 @@ class Config(contexto: Context) : Memoria, Gasto {
     var fala: Boolean
         get() = guardado.getBoolean("fala", true)
         set(valor) = guardado.edit().putBoolean("fala", valor).apply()
+
+    /** O Claude do plano já chegou aqui com a chave deste celular? */
+    var claudeVeio: Boolean
+        get() = guardado.getBoolean("claudeVeio", false)
+        set(valor) = guardado.edit().putBoolean("claudeVeio", valor).apply()
+
+    /** Já há quem pense? */
+    val temIa: Boolean get() = if (ia == PLANO) claudeVeio else chave().isNotEmpty()
+
+    /** Só este celular tem. A chave que a pessoa põe no Claude sai daqui, e trocar o segredo invalida a que estava lá. */
+    fun segredo(novo: Boolean = false): String = synchronized(Config) {
+        val atual = if (novo) "" else cofre.ler("ponte")
+        atual.ifEmpty {
+            claudeVeio = false
+            val sorteado = Base64.encodeToString(ByteArray(32).also(SecureRandom()::nextBytes), Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+            sorteado.also { cofre.guardar("ponte", it) }
+        }
+    }
+
+    val ponte: String get() = (if (BuildConfig.DEBUG) guardado.getString("ponte", null) else null) ?: PONTE
 
     fun chave(qual: String = ia) = cofre.ler(qual)
 
@@ -54,7 +76,9 @@ class Config(contexto: Context) : Memoria, Gasto {
         get() = guardado.getBoolean("ligar", false)
         set(valor) = guardado.edit().putBoolean("ligar", valor).apply()
 
+    /** Quem pensa aqui no celular. Com o plano, ninguém: o Claude pensa lá. */
     fun cerebro(gasto: Gasto = this): Cerebro? {
+        if (ia == PLANO) return null
         val chave = chave().ifEmpty { return null }
         // Um endereço diferente só existe na versão de teste, para conversar com uma IA de mentira.
         val teste = if (BuildConfig.DEBUG) guardado.getString("endereco", null) else null
@@ -85,4 +109,9 @@ class Config(contexto: Context) : Memoria, Gasto {
     /** Em dólares, pelo preço cheio. */
     val gastoDeHoje: Double
         get() = guardado.getString("gasto", "")!!.split(' ').let { if (it[0] == LocalDate.now().toString()) it[1].toDouble() else 0.0 }
+
+    companion object {
+        const val PLANO = "plano"
+        const val PONTE = "https://piko-ponte.onrender.com"
+    }
 }

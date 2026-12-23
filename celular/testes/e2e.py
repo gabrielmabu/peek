@@ -5,6 +5,7 @@ no lugar do botão, como o dedo faria.
 """
 
 import base64
+import hashlib
 import json
 import os
 import queue
@@ -15,13 +16,15 @@ import sys
 import threading
 import time
 import traceback
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 PIKO = "io.github.gabrielmabu.piko"
 SERVICO = f"{PIKO}/piko.celular.PikoServico"
 BANCO, MENSAGEIRO = "br.ficticio.banco", "br.ficticio.mensageiro"
-PORTA = 8765
+PORTA, PONTE = 8765, 8766
 FOTOS = Path(os.environ.get("FOTOS", "fotos"))
 FOTOS.mkdir(parents=True, exist_ok=True)
 problemas = []
@@ -148,6 +151,47 @@ class Roteiro:
 roteiro = Roteiro()
 
 
+class ClaudeDoPlano:
+    """O Claude da pessoa: pensa longe daqui e pede ao celular pela ponte, como um conector. A ponte é a de verdade."""
+
+    SEGREDO = "segredo-de-teste-que-so-este-celular-tem"
+
+    def __enter__(self):
+        ponte = Path(__file__).parent.parent / "ponte" / "ponte.py"
+        self.ponte = subprocess.Popen([sys.executable, str(ponte)], env=os.environ | {"PORT": str(PONTE)})
+        self.fila = ThreadPoolExecutor(1)
+        time.sleep(1)
+        recado("--es", "ia", "plano", "--es", "ponte", f"http://10.0.2.2:{PONTE}", "--es", "segredo", self.SEGREDO)
+        return self
+
+    def __exit__(self, *_):
+        self.ponte.kill()
+        self.fila.shutdown(wait=False)
+        recado("--es", "ia", "claude")
+
+    def pedir(self, metodo, **parametros):
+        corpo = json.dumps({"jsonrpc": "2.0", "id": 1, "method": metodo, "params": parametros}).encode()
+        cabecalhos = {
+            "x-api-key": hashlib.sha256(f"claude:{self.SEGREDO}".encode()).hexdigest()[:32],
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+        }
+        pedido = urllib.request.Request(f"http://127.0.0.1:{PONTE}/mcp", corpo, cabecalhos)
+        with urllib.request.urlopen(pedido, timeout=250) as volta:
+            return json.loads(volta.read().decode().split("data: ")[-1])["result"]
+
+    def usar(self, nome, /, **dados):
+        """Chama a ferramenta e espera. Devolve o que ele leu."""
+        print("   CLAUDE pediu:", nome, json.dumps(dados, ensure_ascii=False), flush=True)
+        lido = self.pedir("tools/call", name=nome, arguments=dados)["content"][0]["text"]
+        print("   CLAUDE leu:", lido[-600:].replace("\n", " "), flush=True)
+        return lido
+
+    def usando(self, nome, /, **dados):
+        """Chama sem esperar: agora é a vez da pessoa."""
+        return self.fila.submit(self.usar, nome, **dados)
+
+
 # Um formulário como os do Google Apps Script: o que se vê está num quadro, dentro de outro, e cada um é de um site.
 QUADRO = """<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <iframe src="{}" style="border:0;width:100%;height:1500px"></iframe>"""
@@ -237,10 +281,11 @@ class Pessoa:
 
     def esperar_fechar(self):
         """Espera o painel sumir e diz onde o mascote mora."""
-        linhas, contam = self.diario.linhas, ("painel", "fechou", "ligado")
+        linhas, contam = self.diario.linhas, ("fala", "painel", "fechou", "ligado")
         ultima = max(n for n, (de, t) in enumerate(linhas) if de == "PikoTeste" and t["tipo"] in contam)
         estado = linhas[ultima][1]
-        if estado["tipo"] == "painel":
+        # O que ele fala abre o painel, e a notícia do painel vem um pouco depois.
+        if estado["tipo"] in ("fala", "painel"):
             estado = self.diario.esperar("PikoTeste", lambda t: t["tipo"] == "fechou", ultima)
         return estado["mascote"]
 
@@ -457,6 +502,71 @@ def mensagem(pessoa):
     conferir("enviou só a mensagem corrigida", enviada() == "Maria Teste|Oi, Maria! Chego às 9. Beijo!")
     conferir("disse que mandou", dito and "Mandei a mensagem" in dito)
     conferir("o telefone não foi para a IA", "90000" not in re.sub(r"\D", "", " ".join(roteiro.recebido)))
+
+
+def conector(pessoa):
+    """O Claude do plano da pessoa pede pela ponte, sem chave de IA. As perguntas e os cartões aparecem no celular."""
+    inicio = pessoa.desde = len(pessoa.diario.linhas)
+
+    def enviada():
+        return pessoa.diario.procurar("MensagemTeste", lambda t: "|" in t, inicio)
+
+    with ClaudeDoPlano() as claude:
+        conferir("a ponte apresenta as ferramentas", len(claude.pedir("tools/list")["tools"]) > 25)
+        volta = claude.usando("perguntar", pergunta="O que eu escrevo para o João?")
+        pergunta = pessoa.painel("Escrever", 60)
+        fotografar("conector-pergunta")
+        conferir("a pergunta do Claude aparece no celular", pergunta and "O que eu escrevo" in pergunta["textos"][0])
+        toque(pergunta["botoes"]["Escrever"])
+        caixa = pessoa.painel("Enviar", 10)
+        time.sleep(2)
+        celular("input", "text", "diz%sque%seu%sja%svou")
+        toque(caixa["botoes"]["Enviar"])
+        volta = volta.result(60)
+        conferir("o Claude recebeu a resposta, e o guia", "diz que eu ja vou" in volta and '"guia"' in volta)
+
+        codigo = re.search(r'"codigo":"(c\d+)"', claude.usar("procurar_contato", nome="João")).group(1)
+        claude.usar("whatsapp", contato=codigo, mensagem="Oi, João! Já vou.")
+        volta = claude.usando("tocar", alvo="Enviar", segurar=False)
+        cartao = pessoa.cartao()
+        fotografar("conector-cartao")
+        certo = {"Aplicativo": "Mensageiro Fictício", "Para": "João Teste", "Mensagem": "Oi, João! Já vou."}
+        conferir("um cartão só, e ele diz tudo", cartao and cartao["detalhes"] == certo)
+        conferir("nada sai antes do dedo", not enviada())
+        pessoa.aprovar(cartao)
+        volta.result(60)
+        conferir("a mensagem saiu", enviada() == "João Teste|Oi, João! Já vou.")
+
+        volta = claude.usando("tocar", alvo="Mais opções", segurar=False)
+        cartao = pessoa.cartao()
+        conferir("mexer no aplicativo é outra licença", cartao and cartao["titulo"] == "Usar o Mensageiro Fictício?")
+        pessoa.recusar(cartao)
+        conferir("com o não, ele não toca", "não quer que eu mexa" in volta.result(60))
+        claude.usar("terminar", fala="Mandei para o João que você já vai.")
+        dito = pessoa.terminar()
+        conferir("contou no celular como ficou", dito and "Mandei para o João" in dito)
+
+        celular("input", "keyevent", "KEYCODE_SLEEP")
+        time.sleep(2)
+        conferir("com a tela apagada, o Claude fica sabendo", "não respondeu" in claude.usar("ver_tela"))
+        celular("input", "keyevent", "KEYCODE_WAKEUP")
+        celular("wm", "dismiss-keyguard")
+        pessoa.desde = len(pessoa.diario.linhas)
+        conferir("acesa, ele volta a atender sozinho", '"conteudo_da_tela"' in claude.usar("ver_tela"))
+        toque(pessoa.painel("Parar", 20)["botoes"]["Parar"])
+        conferir("a pessoa parou, e o pedido acabou", pessoa._proximo("fim", 20))
+        conferir("insistir não adianta", "mandou parar" in claude.usar("ver_tela"))
+
+        celular("am", "start", "-W", "-n", f"{PIKO}/piko.celular.ConectorActivity")
+        time.sleep(2)
+        fotografar("conector-tela")
+        celular("input", "swipe", "500", "1800", "500", "500", "200")
+        time.sleep(1)
+        fotografar("conector-passos")
+        celular("input", "keyevent", "KEYCODE_HOME")
+        pessoa.pedir("Resolve uma coisa para mim", iter(()))
+        dito = pessoa.terminar()
+        conferir("sem o aplicativo do Claude, ele avisa", dito and "Não achei o aplicativo do Claude" in dito)
 
 
 def deitado(pessoa):
@@ -703,7 +813,6 @@ def contagem(pessoa):
     dito = pessoa.terminar()
     conferir("criou a contagem sem usar a IA", dito and "10" in dito and not roteiro.recebido)
     fotografar("contagem")
-    # Contando, a tela inicial muda a cada segundo, e o Android desiste de dizer onde ficam os ícones.
     celular("am", "force-stop", "com.google.android.deskclock")
 
 
@@ -976,11 +1085,12 @@ def janelas(quantas):
     while True:
         blocos = celular("dumpsys", "window", "windows").split("  Window #")
         nossos = [b for b in blocos if " Piko}" in b.split("\n")[0]]
-        if len(nossos) == quantas or time.monotonic() > limite:
-            break
+        lugar = r"rame=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\] last"
+        onde = [tuple(map(int, re.search(lugar, b).groups())) for b in nossos]
+        # Quem acabou de aparecer ainda não tem tamanho, e um toque ali cairia no canto da tela.
+        if len(onde) == quantas and all(d > e and b > c for e, c, d, b in onde) or time.monotonic() > limite:
+            return onde
         time.sleep(0.3)
-    lugar = r"rame=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\] last"
-    return [tuple(map(int, re.search(lugar, b).groups())) for b in nossos]
 
 
 def na_tela(texto, menos="nenhum"):
@@ -1033,20 +1143,12 @@ def entregue(_):
     fotografar("entregue-ouvindo")
 
 
-# As duas partes não dependem uma da outra: no GitHub, cada uma roda num celular, ao mesmo tempo.
+# Uma parte não depende da outra: no GitHub, cada uma roda num celular, ao mesmo tempo.
 PARTES = {
     "banco": [pix, pix_deslizando, pix_negado, golpe, correcao, escondido],
+    "apps": [mensagem, conector, deitado, imagem, pessoa_no_meio, fotos, pagina, foto, arquivo],
     # os últimos no fim: eles desligam o Piko, e um troca o aplicativo de teste pelo que a pessoa instala
     "resto": [
-        mensagem,
-        deitado,
-        imagem,
-        pessoa_no_meio,
-        fotos,
-        pagina,
-        foto,
-        arquivo,
-        contagem,
         fechar,
         voz,
         atalho,
@@ -1054,6 +1156,7 @@ PARTES = {
         banco_pelo_icone,
         volta_sozinho,
         pix_direto,
+        contagem,  # contando, a tela inicial muda a cada segundo, e o Android não diz mais onde ficam os ícones
         entregue,
     ],
 }

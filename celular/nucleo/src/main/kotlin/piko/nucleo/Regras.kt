@@ -26,7 +26,11 @@ class Cartao(
     val sim: String = "Pode",
     val sempre: Boolean = false,
     val prova: String = "",
-)
+) {
+    /** O mesmo cartão, com esta linha antes das outras, se ela já não estiver lá. */
+    fun com(linha: Pair<String, String>) =
+        if (linha in detalhes) this else Cartao(titulo, listOf(linha) + detalhes, avisos, soToque, sim, sempre, prova)
+}
 
 /** `conclui`: depois disto, algo ficou feito. `paga`: e foi dinheiro. */
 class Juizo(
@@ -114,6 +118,8 @@ private val COFRE = inteiras(
     "authenticator", "autenticador", "authy", "aegis", "2fas", "samsung pass", "gerenciador de senhas", "password manager",
 )
 private val PACOTE_DO_SISTEMA = Regex("permissioncontroller|packageinstaller|\\.keychain$|credentialmanager|biometrics?\\b")
+const val CLAUDE_DO_CELULAR = "com.anthropic.claude"
+private val SITE_DO_CLAUDE = Regex("^(?:https://)?(?:www\\.)?claude\\.ai(?:/\\S*)?$")
 private val NAVEGADOR = Regex("chrome|firefox|\\.emmx|opera|brave|sbrowser|duckduckgo|vivaldi|\\.browser")
 private val COMUNICADOR = Regex(
     "whatsapp|telegram|\\.messaging|\\.mms|instagram|facebook|\\.orca|signal|discord|\\.gm$|outlook|slack|teams|mensageiro",
@@ -247,10 +253,15 @@ object Regras {
 
     fun ehBusca(item: Item) = BUSCA.containsMatchIn(normalizar("${item.nome} ${item.pista}"))
 
+    /** O aplicativo do Claude, ou o site dele. É lá que a pessoa pede e deixa ele usar as ferramentas: por mim, ele não aprova nada. */
+    fun claude(tela: Tela) = tela.pacote == CLAUDE_DO_CELULAR ||
+        navegador(tela.pacote) && tela.itens.any { !it.naLista && (SITE_DO_CLAUDE.matches(it.valor) || SITE_DO_CLAUDE.matches(it.nome)) }
+
     /** Lugares em que o Piko nunca mexe. Devolve o motivo. */
     fun proibido(tela: Tela, meuPacote: String): String? = when {
         tela.pacote == meuPacote -> "os meus próprios ajustes são só com a pessoa"
         cofre(tela.app, tela.pacote) -> "não mexo em senhas nem em códigos de acesso"
+        claude(tela) -> "na conversa com o Claude só a pessoa mexe"
         PACOTE_DO_SISTEMA.containsMatchIn(tela.pacote) -> "permissão e instalação de aplicativo são só com a pessoa"
         else -> null
     }
@@ -305,8 +316,9 @@ object Regras {
     /**
      * Quanto esta ação pesa. `item` é o que a tela diz que será tocado, ou null se não dá para saber.
      * `dito` é o nome que a IA deu a um ponto sem nome: serve para pedir cartão, nunca para dispensar.
+     * `ouvi`: o pedido passou pelo meu microfone, e não só por quem está pensando.
      */
-    fun julgar(tela: Tela, item: Item?, gesto: Gesto, pedido: String, dito: String = "", meuPacote: String = ""): Juizo {
+    fun julgar(tela: Tela, item: Item?, gesto: Gesto, pedido: String, dito: String = "", meuPacote: String = "", ouvi: Boolean = true): Juizo {
         proibido(tela, meuPacote)?.let { return Juizo(Peso.NUNCA, it) }
         val nome = item?.nome.orEmpty()
         val limpo = normalizar(nome)
@@ -323,10 +335,10 @@ object Regras {
             val onde = listOf(tela.topo, nome).firstOrNull { SENSIVEL.containsMatchIn(normalizar(it)) }
             if (onde != null) return Juizo(Peso.NUNCA, "“${cortar(onde, 60)}” mexe na segurança do celular, e isso é só com a pessoa")
         }
-        return if (dinheiro) comDinheiro(tela, item, gesto, pedido, dito) else semDinheiro(tela, item, gesto, dito, limpo, pista)
+        return if (dinheiro) comDinheiro(tela, item, gesto, pedido, dito, ouvi) else semDinheiro(tela, item, gesto, dito, limpo, pista)
     }
 
-    private fun comDinheiro(tela: Tela, item: Item?, gesto: Gesto, pedido: String, dito: String): Juizo {
+    private fun comDinheiro(tela: Tela, item: Item?, gesto: Gesto, pedido: String, dito: String, ouvi: Boolean): Juizo {
         val nome = item?.nome.orEmpty()
         val limpo = normalizar(nome)
         val operacao = operacao(tela)
@@ -354,11 +366,11 @@ object Regras {
             return Juizo(Peso.TOQUE, cartao = cartao, conclui = true)
         }
         val apaga = classe == Classe.APAGA || classe == Classe.INSTALA
-        val cartao = if (apaga) semVolta(tela, nome, classe) else pagamento(tela, item, operacao, pedido, dito)
+        val cartao = if (apaga) semVolta(tela, nome, classe) else pagamento(tela, item, operacao, pedido, dito, ouvi)
         return Juizo(Peso.TOQUE, cartao = cartao, operacao = operacao.takeIf { !apaga }, conclui = conclui, paga = !apaga)
     }
 
-    private fun pagamento(tela: Tela, item: Item?, operacao: Operacao, pedido: String, dito: String): Cartao {
+    private fun pagamento(tela: Tela, item: Item?, operacao: Operacao, pedido: String, dito: String, ouvi: Boolean): Cartao {
         val pix = "pix" in tela.normal || contem("pix", pedido)
         val detalhes = mutableListOf<Pair<String, String>>()
         if (operacao.valores.isNotEmpty()) detalhes += "Valor" to operacao.valores.joinToString(" e ", transform = ::emReais)
@@ -376,7 +388,7 @@ object Regras {
         return Cartao(
             titulo = if (!leu) "Tocar em “${cortar(rotulo, 40)}”?" else if (pix) "Fazer este Pix?" else "Fazer este pagamento?",
             detalhes = detalhes,
-            avisos = avisos(operacao, pedido, botao.isEmpty()),
+            avisos = avisos(operacao, pedido, botao.isEmpty(), ouvi),
             soToque = true,
             sim = if (!leu) "Tocar" else if (pix) "Fazer o Pix" else "Pagar",
             prova = "${operacao.valores} ${operacao.alvos}",
@@ -384,12 +396,13 @@ object Regras {
     }
 
     /** Compara o que está na tela com o que a pessoa falou. */
-    private fun avisos(operacao: Operacao, pedido: String, semNome: Boolean): List<String> {
+    private fun avisos(operacao: Operacao, pedido: String, semNome: Boolean, ouvi: Boolean): List<String> {
         val avisos = mutableListOf<String>()
         // Se ela corrigiu no meio, vale o último valor que falou.
         val falado = pedido.lines().reversed().map(::dinheiroFalado).firstOrNull { it.isNotEmpty() }.orEmpty()
         when {
             operacao.valores.isEmpty() -> avisos += "Não consegui ler o valor. Confira na tela do aplicativo."
+            falado.isEmpty() && !ouvi -> avisos += "Quem pediu foi o Claude, e eu não ouvi você. Confira o valor e o nome."
             falado.isEmpty() && !PEDE_PAGAMENTO.containsMatchIn(normalizar(pedido)) ->
                 avisos += "Você não pediu um pagamento. Se estranhou, toque em Não."
             falado.isEmpty() -> avisos += "Você não falou um valor. Confira se é esse."

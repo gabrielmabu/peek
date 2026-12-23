@@ -2,10 +2,13 @@ package piko.celular
 
 import android.app.Activity
 import android.app.ActivityManager
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
 import android.os.PowerManager
+import android.provider.Settings
 import android.util.TypedValue
 import android.view.WindowInsets
 import android.widget.LinearLayout
@@ -73,6 +76,26 @@ abstract class Pagina : Activity() {
         }
         quadro.montar()
         lista.addView(quadro, embaixo(10))
+    }
+
+    /** Um cartão com o nome, a explicação e os botões. O primeiro é o que faz; o tom dele é o de sempre quando não falta nada. */
+    protected fun etapa(nome: String, explica: String, falta: Boolean, vararg botoes: Pair<String, () -> Unit>, pronta: Boolean = false) = quadro {
+        addView(texto(if (pronta) "$nome  ✓" else nome, 18f, forte = true, cor = if (pronta) Mascote.LIMAO else Color.WHITE))
+        addView(texto(explica, 16f, cor = Painel.CLARO).apply { setPadding(0, dp(4), 0, 0) })
+        botoes.forEachIndexed { n, (rotulo, faz) ->
+            addView(pilula(rotulo, forte = falta && n == 0).apply { setOnClickListener { faz() } }, embaixo(if (n == 0) 14 else 8))
+        }
+    }
+
+    protected fun abrir(pedido: Intent) {
+        volta = true
+        try {
+            startActivity(pedido)
+        } catch (_: ActivityNotFoundException) {
+            startActivity(Intent(Settings.ACTION_SETTINGS)) // alguns fabricantes tiram a página direta: a geral existe em todos
+        } catch (_: SecurityException) {
+            startActivity(Intent(Settings.ACTION_SETTINGS))
+        }
     }
 
     protected fun embaixo(n: Int) = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(n) }
