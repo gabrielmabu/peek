@@ -1,0 +1,68 @@
+package piko.nucleo
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class TextoTeste {
+    @Test
+    fun `compara como uma pessoa compara`() {
+        assertEquals("valor unitario r$", normalizar("  Valor Unitário (R$): "))
+        assertTrue(contem("joão", "Fala com o JOAO agora"))
+        assertFalse(contem("pix", "pixels"))
+    }
+
+    @Test
+    fun `codigo de confirmacao nao aparece`() {
+        assertEquals("Seu código do WhatsApp: ••••. Não compartilhe", esconderCodigos("Seu código do WhatsApp: 123-456. Não compartilhe"))
+        assertEquals("•••• é o seu código de verificação", esconderCodigos("482913 é o seu código de verificação"))
+        assertEquals("•••• is your Google verification code", esconderCodigos("G-482913 is your Google verification code"))
+        assertEquals("Use a senha •••• para entrar", esconderCodigos("Use a senha 4821 para entrar"))
+    }
+
+    @Test
+    fun `o que nao e codigo continua`() {
+        for (t in listOf("Pedido 12345 saiu para entrega", "Código de rastreio 12345678", "Valor R$ 1500,00", "Reunião 14:30 dia 23/12/2026")) {
+            assertEquals(t, esconderCodigos(t))
+        }
+    }
+
+    @Test
+    fun `le os valores da tela`() {
+        assertEquals(listOf(123456L), valores("R$ 1.234,56"))
+        assertEquals(listOf(5000L), valores("R$\u00A050,00"))
+        assertEquals(listOf(5000L), valores("Transferir R$50"))
+        assertEquals(listOf(2590L), valores("Total 25,90"))
+        assertEquals(emptyList(), valores("CPF ***.123.456-** às 14:30, 12,5%"))
+        assertEquals("R$ 1.234,56", emReais(123456))
+        assertEquals("R$ 0,05", emReais(5))
+    }
+
+    @Test
+    fun `entende o valor falado`() {
+        val casos = mapOf(
+            "manda um pix de 50 reais pra Maria" to setOf(5000L),
+            "manda um pix de R$ 25,50 pra Maria" to setOf(2550L),
+            "transfere vinte e cinco reais e cinquenta centavos" to setOf(2550L),
+            "transfere vinte e cinco reais e cinquenta pro João" to setOf(2550L),
+            "paga mil e duzentos reais" to setOf(120000L),
+            "manda 2 mil reais" to setOf(200000L),
+            "manda 1.500 reais" to setOf(150000L),
+            "manda dez conto pro Zé" to setOf(1000L),
+            "manda 50 centavos" to setOf(50L),
+            "manda cinquenta" to setOf(5000L),
+            "manda um pix pra Maria" to setOf(100L), // só o "um": sem outra pista, é o que dá para saber
+        )
+        for ((frase, valores) in casos) assertEquals(valores, dinheiroFalado(frase), frase)
+        assertEquals(emptySet(), dinheiroFalado("manda pix pra Maria"))
+    }
+
+    @Test
+    fun `sabe quando ficou esperando resposta`() {
+        assertTrue(pergunta("Achei duas Marias. Qual delas?"))
+        assertTrue(pergunta("Confirme o valor para eu continuar."))
+        assertFalse(pergunta("Pronto, mandei."))
+        assertFalse(pergunta("Se quiser, me diga outro."))
+    }
+}

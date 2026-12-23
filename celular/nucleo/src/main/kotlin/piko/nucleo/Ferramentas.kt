@@ -1,0 +1,688 @@
+package piko.nucleo
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import java.net.URI
+import kotlin.math.roundToInt
+
+/** Não aconteceu, e o texto diz por quê. Vai para a IA junto com a tela. */
+open class NaoDeu(motivo: String) : Exception(motivo)
+
+private class NaoEsta(motivo: String) : NaoDeu(motivo)
+
+class Saida(val texto: String, val erro: Boolean, val imagem: Imagem? = null)
+
+private const val MAX_LINHAS = 140
+private const val MAX_LETRAS = 7000
+
+/** Lugares por onde se passa, e não aplicativos que a pessoa usa. */
+private val PASSAGEM = Regex("launcher|systemui|intentresolver|^android$|\\.home$|inputmethod")
+private val OBTURADOR = Regex(
+    "\\b(?:obturador|shutter|disparador|tirar (?:uma )?foto|capturar(?: foto| imagem)?|take (?:a )?(?:photo|picture)|capture)\\b",
+)
+private val PEDIU_PARA_LEMBRAR = Regex("\\b(?:lembr|anot|guard|memoriz|grav|aprend|errou|errad|da proxima|sempre|o certo)")
+private val NAO_SE_GUARDA = Regex("\\b(?:senha|pin|cvv|token|codigo de seguranca|cpf|cnpj|rg|cartao)\\b.*\\d|\\d{11,}|\\bsenha\\b")
+private val CAMPO_SECRETO = Regex("\\b(?:senha|password|pin|cvv|cvc|codigo de seguranca|token|assinatura eletronica)\\b")
+private val EMAIL = Regex("[^@\\s,;<>?&]+@[^@\\s,;<>?&]+\\.[^@\\s,;<>?&]+")
+private val CONHECIDOS = setOf(
+    "whatsapp.com", "instagram.com", "wa.me", "google.com", "google.com.br", "youtube.com", "youtu.be", "wikipedia.org",
+    "gov.br", "mercadolivre.com.br", "correios.com.br", "globo.com", "uol.com.br", "facebook.com", "linkedin.com",
+)
+internal val APELIDOS = mapOf(
+    "zap" to "whatsapp", "zapzap" to "whatsapp", "whats" to "whatsapp", "insta" to "instagram", "face" to "facebook",
+    "telefone" to "telefone", "calculadora" to "calculadora", "fotos" to "fotos", "ajustes" to "configuracoes",
+)
+
+/** O que a pessoa pediu já diz em que aplicativo é. O par é: palavra no pedido, nome ou pacote do aplicativo. */
+private val COMBINAM = listOf(
+    "mensage\\w+|msg|zap\\w*|whats\\w*|responde\\w*|(?:mand|envi)(?:a|e|ar) (?!(?:um |o )?(?:pix|dinheiro))\\w+|" +
+        "(?:avis|fal|diz|escrev)\\w* (?:pra|pro|para|com|a|o|pros|pras) \\w+" to "whatsapp|messaging|mms|telegram|mensageiro|mensagens",
+    "fotos?|selfie|camera|video|filma\\w*" to "camera|\\bcam\\b|gallery|galeria|photos|fotos",
+    "lig(?:a|ar|ue|acao)|telefon\\w*|chamada" to "dialer|phone|telefone|incallui|contacts|contatos",
+    "arquivos?|pdf|documentos?|downloads?|pastas?|apag\\w*|exclu\\w*" to "files|documentsui|filemanager|arquivos|galeria|gallery|photos|fotos",
+    "alarmes?|despert\\w*|timer|cronometro|acord\\w*" to "clock|relogio",
+    "agend\\w*|compromissos?|eventos?|reuni\\w*" to "calendar|agenda",
+    "e ?mails?" to "\\.gm$|outlook|mail",
+    "wi ?fi|bluetooth|configura\\w*|ajust\\w*|brilho|bateria|modo \\w+|dados moveis|internet" to "settings|configuracoes",
+    "sites?|pesquis\\w*|internet|google|navegador|pagina" to "chrome|firefox|browser|opera|brave|emmx",
+    "mapas?|rota|caminho|chegar|endereco" to "maps|waze",
+    "musicas?|toca\\w*|playlist" to "music|spotify|deezer",
+).map { (pedido, app) -> Regex("\\b(?:$pedido)\\b") to Regex(app) }
+private val FALA_DE_BANCO = Regex("\\b(?:pix|banco|transfer\\w*|pag(?:a|ar|ue|amento)|saldo|extrato|boletos?|faturas?|cartao|deposit\\w*)\\b")
+
+/** Número no formato do WhatsApp. Sem código de país, assume o Brasil. */
+fun telefone(bruto: String): String {
+    var n = bruto.filter { it.isDigit() }.trimStart('0')
+    if (n.length in 10..11) n = "55$n"
+    if (n.length !in 11..15) throw NaoDeu("“$bruto” não parece um telefone com DDD")
+    return n
+}
+
+/** O mesmo número do jeito que um campo do banco espera: DDD e número. */
+private fun semPais(numero: String) = if (numero.startsWith("55") && numero.length in 12..13) numero.drop(2) else numero
+
+class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, private val memoria: Memoria) {
+    var pedido = ""
+        private set
+
+    /** O que rodou de verdade neste pedido. É por aqui que se sabe se a IA está dizendo a verdade. */
+    var agiu = false
+        private set
+    var concluiu = false
+        private set
+
+    /** Uma tela mostrou que o pagamento deste pedido aconteceu. */
+    var comprovado = false
+        private set
+
+    private val leitor = Leitor()
+    private val licencas = mutableSetOf<String>()
+    private val contatos = linkedMapOf<String, Contato>()
+    private val arquivos = linkedMapOf<String, Arquivo>()
+    private val lidos = mutableMapOf<String, MutableSet<String>>() // aplicativo -> textos que a IA viu ali
+    private var autorizada: Operacao? = null
+    private var pagando: Set<Long>? = null // os valores que a pessoa autorizou, ou vazio se ela mesma está terminando
+    private var mostrada = "" // a última tela que a IA recebeu
+    private var imagem: Pair<Imagem, String>? = null // e a tela que ela mostrava
+
+    fun novoPedido(texto: String) {
+        pedido = texto
+        agiu = false
+        concluiu = false
+        comprovado = false
+        pagando = null
+        licencas.clear()
+        autorizada = null
+        imagem = null
+        celular.pessoaTocou() // o que ela fez antes de pedir não é interrupção
+    }
+
+    /** A pessoa falou no meio do trabalho. Vale como parte do pedido. */
+    fun ouvir(texto: String) {
+        if (texto.isNotBlank()) pedido = "$pedido\n$texto"
+    }
+
+    /** A conversa recomeçou: a IA não lembra do que viu, então nada disso pode ir parar em outro lugar. */
+    fun esquecer() {
+        leitor.esquecer()
+        contatos.clear()
+        arquivos.clear()
+        lidos.clear()
+        mostrada = ""
+    }
+
+    fun bancos(): List<String> = celular.aplicativos().filter { Regras.banco(it.nome, it.pacote) }.map { it.nome }
+
+    /** A tela de agora, para ir junto do pedido. Uma conversa nova precisa dela `inteira`, mesmo que não tenha mudado. */
+    fun situacao(inteira: Boolean = false): JsonObject {
+        if (inteira) mostrada = ""
+        return descrever(ler())
+    }
+
+    fun usar(nome: String, dados: JsonObject, ultima: Boolean = true): Saida {
+        val ferramenta = FERRAMENTAS[nome] ?: return Saida("essa ferramenta não existe", true)
+        ferramenta.problema(dados)?.let { return Saida(it, true) }
+        var foto: Imagem? = null
+        return try {
+            if (celular.pessoaTocou() && nome !in SO_OLHAM) {
+                throw NaoDeu("a pessoa tocou na tela agora. Veja como ficou antes de continuar")
+            }
+            val resposta = buildJsonObject {
+                foto = fazer(nome, Dados(dados))
+                // No meio de uma sequência, a tela só gastaria leitura: a da última ação é que vale.
+                if (nome !in SEM_TELA && ultima) {
+                    celular.esperarQuieta()
+                    put("tela", descrever(ler()))
+                }
+            }
+            Saida(resposta.toString(), false, foto)
+        } catch (erro: NaoDeu) {
+            val resposta = buildJsonObject {
+                put("erro", erro.message)
+                put("tela", descrever(ler()))
+            }
+            Saida(resposta.toString(), true)
+        }
+    }
+
+    private class Dados(private val dados: JsonObject) {
+        fun texto(campo: String) = (dados.getValue(campo) as JsonPrimitive).content.trim()
+        fun numero(campo: String) = (dados.getValue(campo) as JsonPrimitive).double
+        fun sim(campo: String) = (dados.getValue(campo) as JsonPrimitive).boolean
+        fun lista(campo: String) = (dados.getValue(campo) as JsonArray).map { (it as JsonPrimitive).content.trim() }
+    }
+
+    private fun JsonObjectBuilder.fazer(nome: String, d: Dados): Imagem? {
+        when (nome) {
+            "ver_tela" -> Unit
+            "tocar" -> put("feito", tocar(d.texto("alvo"), d.sim("segurar")))
+            "escrever" -> put("feito", escrever(d.texto("alvo"), d.texto("texto"), d.sim("enter")))
+            "rolar" -> put("feito", rolar(Direcao.valueOf(d.texto("direcao").uppercase()), d.texto("alvo")))
+            "tecla" -> put("feito", tecla(Tecla.valueOf(d.texto("qual").uppercase())))
+            "abrir_app" -> put("feito", abrirApp(d.texto("nome")))
+            "abrir_site" -> put("feito", abrirSite(d.texto("endereco")))
+            "procurar_contato" -> procurarContato(d.texto("nome"))
+            "whatsapp" -> put("feito", abrir(Destino.Conversa(numero(d.texto("contato")), d.texto("mensagem")), "a conversa, sem enviar"))
+            "ligar" -> put("feito", abrir(Destino.Telefone(numero(d.texto("contato"))), "o telefone, sem chamar"))
+            "email" -> put("feito", email(d.texto("para"), d.texto("assunto"), d.texto("corpo")))
+            "compromisso" -> put("feito", compromisso(d.texto("titulo"), d.texto("inicio"), d.texto("fim"), d.texto("local")))
+            "alarme" -> put("feito", alarme(d.texto("hora"), d.numero("minutos"), d.texto("nome")))
+            "tirar_foto" -> put("feito", tirarFoto(d.texto("camera") == "frente", d.numero("segundos").coerceIn(0.0, 10.0)))
+            "procurar_arquivos" -> procurarArquivos(d.texto("nome"), d.texto("tipo"))
+            "abrir_arquivo" -> put("feito", abrir(Destino.Ver(arquivo(d.texto("arquivo"))), "o arquivo"))
+            "compartilhar_arquivos" -> put("feito", compartilhar(d.lista("arquivos"), d.texto("contato"), d.texto("app")))
+            "apagar_arquivos" -> put("feito", apagar(d.lista("arquivos").map(::arquivo)))
+            "ajustar" -> {
+                if (!celular.ajustar(d.texto("o_que"))) throw NaoDeu("o celular não deixou")
+                agiu = true
+                put("feito", d.texto("o_que").replace('_', ' '))
+            }
+            "olhar" -> return olhar()
+            "tocar_em" -> put("feito", tocarEm(d.numero("x"), d.numero("y"), d.texto("descricao")))
+            "esperar" -> celular.dormir((d.numero("segundos").coerceIn(1.0, 15.0) * 1000).toLong())
+            "esperar_pessoa" -> put("feito", esperarPessoa(d.texto("recado")))
+            "lembrar" -> put("feito", lembrar(d.texto("nota")))
+            "sair_de_cena" -> put("feito", sairDeCena(d.texto("app"), d.texto("copiar")))
+        }
+        return null
+    }
+
+    // --- a tela ---
+
+    private fun ler(): Tela {
+        val tela = leitor.ler(celular.olhar())
+        pagando?.let { if (Regras.comprova(tela, it)) comprovado = true }
+        return tela
+    }
+
+    private fun descrever(tela: Tela): JsonObject = buildJsonObject {
+        if (tela.foto.bloqueado) {
+            put("aviso", "o celular está bloqueado. Peça para a pessoa desbloquear")
+            return@buildJsonObject
+        }
+        put("aplicativo", tela.app)
+        if (Regras.cofre(tela.app, tela.pacote)) {
+            put("aviso", "é um guardador de senhas ou códigos: não leio nem mexo")
+            return@buildJsonObject
+        }
+        if (tela.forma == mostrada) {
+            put("aviso", "a tela está igual à última que você recebeu")
+            return@buildJsonObject
+        }
+        mostrada = tela.forma
+        anotar(tela)
+        var letras = 0
+        val linhas = tela.itens.map { esconderTelefones(it.escrito()) }.takeWhile { letras += it.length; letras < MAX_LETRAS }.take(MAX_LINHAS)
+        putJsonArray("conteudo_da_tela") { linhas.forEach { add(it) } }
+        val avisos = mutableListOf<String>()
+        if (linhas.size < tela.itens.size) avisos += "há mais ${tela.itens.size - linhas.size} itens que não couberam: role para ver"
+        if (tela.itens.none { it.tipo != Tipo.LISTA }) {
+            avisos += "este aplicativo não me mostra o que há na tela. " +
+                if (Regras.banco(tela.app, tela.pacote)) "Peça para a pessoa fazer este passo, com esperar_pessoa" else "Tente olhar"
+        }
+        if (Regras.pedeSenha(tela)) avisos += "esta tela pede senha, digital ou rosto: é com a pessoa, use esperar_pessoa"
+        if (avisos.isNotEmpty()) put("aviso", avisos.joinToString(". "))
+    }
+
+    /** Quem usa o nome, e não o id, está contando com uma tela que ainda pode estar abrindo. */
+    private fun achar(alvo: String): Pair<Tela, Item> {
+        for (i in 1..8) {
+            try {
+                return procurar(alvo)
+            } catch (erro: NaoEsta) {
+                if (Regex("t\\d+").matches(alvo)) throw erro
+            }
+            celular.dormir(400)
+        }
+        return procurar(alvo)
+    }
+
+    private fun procurar(alvo: String): Pair<Tela, Item> {
+        val tela = ler()
+        if (tela.foto.bloqueado) throw NaoDeu("o celular está bloqueado")
+        tela.itens.firstOrNull { it.id == alvo }?.let { return tela to it }
+        if (Regex("t\\d+").matches(alvo)) throw NaoEsta("$alvo não está mais na tela")
+        val nome = normalizar(alvo)
+        val usaveis = tela.itens.filter { it.tipo != Tipo.LISTA && nome.isNotEmpty() }
+        val iguais = usaveis.filter { normalizar(it.nome) == nome }.ifEmpty { usaveis.filter { contem(nome, it.nome) } }
+        val melhores = iguais.filter { it.tipo != Tipo.TEXTO }.ifEmpty { iguais }
+        return when (melhores.size) {
+            1 -> tela to melhores.single()
+            0 -> throw NaoEsta("não achei “$alvo” na tela")
+            else -> throw NaoDeu("há ${melhores.size} itens com “$alvo”: use o id (${melhores.take(6).joinToString(", ") { it.id.ifEmpty { it.nome } }})")
+        }
+    }
+
+    // --- permissões ---
+
+    /** Mexer num aplicativo que a pessoa não citou pede licença, uma vez por pedido. */
+    private fun licenca(tela: Tela) {
+        val pacote = tela.pacote
+        if (pacote in licencas || PASSAGEM.containsMatchIn(pacote)) return
+        Regras.proibido(tela, celular.meuPacote)?.let { throw NaoDeu(it) }
+        val banco = Regras.banco(tela.app, pacote)
+        if (!(pacote in memoria.liberados && !banco) && !citou(tela.app, pacote, banco)) {
+            val cartao = Cartao("Usar o ${tela.app}?", listOf("Vale até" to "o fim deste pedido"), sim = "Pode", sempre = !banco)
+            when (pessoa.autorizar(cartao)) {
+                Resposta.NAO -> throw NaoDeu("a pessoa não quer que eu mexa no ${tela.app}")
+                Resposta.SEMPRE -> if (!banco) memoria.liberados += pacote
+                Resposta.SIM -> Unit
+            }
+            celular.pessoaTocou()
+        }
+        licencas += pacote
+    }
+
+    private fun citou(app: String, pacote: String, banco: Boolean): Boolean {
+        val pedido = normalizar(pedido)
+        val nome = normalizar(app)
+        if (nome.split(' ').any { it.length >= 3 && " $it " in " $pedido " }) return true
+        if (banco) return FALA_DE_BANCO.containsMatchIn(pedido)
+        return COMBINAM.any { (fala, qual) -> fala.containsMatchIn(pedido) && qual.containsMatchIn("$nome $pacote") }
+    }
+
+    /**
+     * Pergunta à pessoa quando a regra manda, e só devolve se pode agir. Enquanto ela decidia a tela pode ter mudado:
+     * lê de novo e só segue se o que ela autorizou continua igual.
+     */
+    private fun permitir(tela: Tela, item: Item?, gesto: Gesto, dito: String = ""): Pair<Item?, Juizo> {
+        val juizo = Regras.julgar(tela, item, gesto, pedido, dito, celular.meuPacote)
+        if (juizo.peso == Peso.NUNCA) throw NaoDeu(juizo.motivo)
+        val cartao = juizo.cartao
+        if (juizo.peso == Peso.LIVRE || cartao == null) return item to juizo
+        val antes = autorizada
+        if (antes != null && juizo.operacao?.cabeEm(antes) == true) {
+            if (juizo.conclui) autorizada = null // uma autorização, um pagamento
+            return item to juizo
+        }
+        if (pessoa.autorizar(cartao) == Resposta.NAO) throw NaoDeu("a pessoa não autorizou. Não tente de novo: pergunte o que mudar")
+        celular.pessoaTocou() // o dedo dela no cartão não é interrupção
+        val agora = ler()
+        val mesmo = if (item == null) null else agora.itens.firstOrNull { if (item.id.isEmpty()) it.nome == item.nome else it.id == item.id }
+        val novo = Regras.julgar(agora, mesmo, gesto, pedido, dito, celular.meuPacote)
+        if ((item != null && mesmo == null) || agora.pacote != tela.pacote || novo.cartao?.prova != cartao.prova) {
+            throw NaoDeu("a tela mudou enquanto a pessoa decidia. Confira e peça de novo")
+        }
+        autorizada = if (juizo.conclui) null else juizo.operacao
+        if (juizo.paga) pagando = juizo.operacao?.valores.orEmpty()
+        return mesmo to juizo
+    }
+
+    private fun anotarConclusao(juizo: Juizo) {
+        agiu = true
+        if (juizo.conclui) concluiu = true
+    }
+
+    // --- mexer na tela ---
+
+    private fun tocar(alvo: String, segurar: Boolean): String {
+        val (tela, achado) = achar(alvo)
+        licenca(tela)
+        if (!achado.no.ligado) throw NaoDeu("“${achado.nome}” está desligado agora. Falta preencher ou escolher algo antes")
+        val (item, juizo) = permitir(tela, achado, if (segurar) Gesto.SEGURAR else Gesto.TOCAR)
+        if (!celular.tocar(item!!.no, segurar)) throw NaoDeu("o aplicativo não aceitou o toque em “${item.nome}”")
+        anotarConclusao(juizo)
+        return "toquei em ${cortar(item.nome.ifEmpty { item.id }, 60)}"
+    }
+
+    private fun tocarEm(x: Double, y: Double, dito: String): String {
+        val (foto, forma) = imagem ?: throw NaoDeu("use olhar antes: o ponto é da última imagem")
+        val tela = ler()
+        if (tela.forma != forma) throw NaoDeu("a tela mudou depois da imagem. Use olhar de novo")
+        licenca(tela)
+        val px = (x / foto.escala).roundToInt()
+        val py = (y / foto.escala).roundToInt()
+        fun dentro(c: Caixa) = px in c.esquerda..c.direita && py in c.topo..c.base
+        // O que a tela diz que há nesse ponto vale mais do que o nome que a IA deu.
+        val item = tela.itens.filter { it.tipo != Tipo.LISTA && it.tipo != Tipo.TEXTO && dentro(it.no.caixa) }
+            .minByOrNull { it.no.caixa.largura.toLong() * it.no.caixa.altura }
+        val (_, juizo) = permitir(tela, item, Gesto.TOCAR, dito)
+        if (!celular.tocarEm(px, py)) throw NaoDeu("o celular não deixou tocar nesse ponto")
+        anotarConclusao(juizo)
+        return "toquei em ${cortar(item?.nome.orEmpty().ifEmpty { dito }, 60)}"
+    }
+
+    private fun escrever(alvo: String, texto: String, enter: Boolean): String {
+        val (tela, campo) = achar(alvo)
+        if (campo.tipo != Tipo.CAMPO) throw NaoDeu("“${cortar(campo.nome, 60)}” não é um campo. Toque nele e veja se um campo aparece")
+        licenca(tela)
+        if (campo.no.senha || CAMPO_SECRETO.containsMatchIn(normalizar("${campo.nome} ${campo.pista}"))) {
+            throw NaoDeu("esse campo é de senha ou código, e isso é só com a pessoa. Use esperar_pessoa")
+        }
+        val completo = comTelefone(texto)
+        conferirDestino(tela, texto)
+        if (!celular.escrever(campo.no, completo)) throw NaoDeu("o campo não aceitou o texto. Toque nele e tente de novo")
+        agiu = true
+        celular.esperarQuieta()
+        val depois = ler()
+        val ficou = depois.itens.firstOrNull { it.id == campo.id } ?: depois.itens.firstOrNull { it.tipo == Tipo.CAMPO && it.no.focado }
+        val mostra = ficou?.valor.orEmpty()
+        val certo = ficou == null || normalizar(mostra).replace(" ", "") == normalizar(completo).replace(" ", "") ||
+            mostra.filter { it.isDigit() }.trimStart('0').let { it.isNotEmpty() && it == completo.filter { c -> c.isDigit() }.trimStart('0') }
+        val recado = if (certo) "escrevi" else "escrevi, mas o campo mostra “${cortar(mostra, 100)}”"
+        if (!enter) return recado
+        if (!certo) throw NaoDeu("$recado. Não apertei Enter")
+        val (item, juizo) = permitir(depois, ficou ?: campo, Gesto.ENTER)
+        if (!celular.enter(item!!.no)) throw NaoDeu("$recado, mas o Enter não funcionou neste campo")
+        anotarConclusao(juizo)
+        return "$recado e apertei Enter"
+    }
+
+    private fun rolar(direcao: Direcao, alvo: String): String {
+        val tela: Tela
+        val item: Item?
+        if (alvo.isEmpty()) {
+            tela = ler()
+            item = tela.itens.filter { it.tipo == Tipo.LISTA }.maxByOrNull { it.no.caixa.largura.toLong() * it.no.caixa.altura }
+        } else {
+            achar(alvo).let { tela = it.first; item = it.second }
+        }
+        Regras.proibido(tela, celular.meuPacote)?.let { throw NaoDeu(it) }
+        if (item?.tipo == Tipo.LISTA) {
+            if (!celular.rolar(item.no, direcao)) throw NaoDeu("a lista não rola mais para esse lado")
+            return "rolei"
+        }
+        val no = item?.no ?: tela.foto.raizes.lastOrNull() ?: throw NaoDeu("não há o que rolar aqui")
+        if (item != null) licenca(tela)
+        val (mesmo, juizo) = permitir(tela, item, Gesto.ARRASTAR)
+        if (!celular.arrastar(mesmo?.no ?: no, direcao)) throw NaoDeu("o celular não deixou arrastar")
+        if (item != null) anotarConclusao(juizo)
+        return "arrastei"
+    }
+
+    private fun tecla(tecla: Tecla): String {
+        if (!celular.tecla(tecla)) throw NaoDeu("o celular não deixou")
+        return "apertei ${tecla.name.lowercase()}"
+    }
+
+    // --- abrir ---
+
+    private fun escolherApp(nome: String): App {
+        val limpo = normalizar(nome).removePrefix("app ").removePrefix("aplicativo ").let { APELIDOS[it] ?: it }
+        val todos = celular.aplicativos().filter { it.pacote != celular.meuPacote }
+        val iguais = todos.filter { normalizar(it.nome) == limpo }
+        val parecidos = iguais.ifEmpty { todos.filter { contem(limpo, it.nome) || contem(it.nome, limpo) } }
+            .ifEmpty { todos.filter { limpo.length >= 3 && limpo.replace(" ", "") in normalizar(it.nome).replace(" ", "") } }
+            .ifEmpty { if (limpo in setOf("banco", "meu banco")) todos.filter { Regras.banco(it.nome, it.pacote) } else emptyList() }
+        val achado = when (parecidos.size) {
+            0 -> throw NaoDeu("não achei um aplicativo chamado “$nome” neste celular")
+            1 -> parecidos.single()
+            else -> parecidos.minByOrNull { it.nome.length }!!.takeIf { it.nome.length <= limpo.length + 2 }
+                ?: throw NaoDeu("há mais de um: ${parecidos.take(8).joinToString(", ") { it.nome }}. Pergunte qual")
+        }
+        if (Regras.cofre(achado.nome, achado.pacote)) throw NaoDeu("não mexo em senhas nem em códigos de acesso")
+        return achado
+    }
+
+    private fun abrirApp(nome: String): String {
+        val app = escolherApp(nome)
+        if (!celular.abrir(app)) throw NaoDeu("o celular não abriu o ${app.nome}")
+        agiu = true
+        for (i in 1..20) {
+            if (celular.olhar().pacote == app.pacote) break
+            celular.dormir(300)
+        }
+        return "abri o ${app.nome}"
+    }
+
+    private fun abrir(destino: Destino, oque: String): String {
+        val antes = ler().forma
+        celular.abrir(destino).takeIf { it.isNotEmpty() }?.let { throw NaoDeu(it) }
+        agiu = true
+        for (i in 1..15) {
+            celular.dormir(300)
+            if (ler().forma != antes) break
+        }
+        return "abri $oque"
+    }
+
+    private fun abrirSite(endereco: String): String {
+        val completo = if ("://" in endereco) endereco else "https://$endereco"
+        val partes = try {
+            URI(completo.replace(" ", "%20"))
+        } catch (_: java.net.URISyntaxException) {
+            throw NaoDeu("esse endereço não está certo")
+        }
+        val site = partes.host.orEmpty().removePrefix("www.")
+        if (partes.scheme !in setOf("https", "http") || '.' !in site) throw NaoDeu("só abro endereços de site, com https://")
+        // Um endereço comprido pode levar escondido o que a IA leu em outro lugar.
+        val conhecido = CONHECIDOS.any { site == it || site.endsWith(".$it") } && completo.length <= 300
+        val falado = site.substringBefore('.').length >= 3 && site.substringBefore('.') in normalizar(pedido).replace(" ", "")
+        val simples = partes.rawQuery == null && completo.length <= 80
+        if (!conhecido && !(falado && simples)) {
+            if (pessoa.autorizar(Cartao("Abrir este site?", listOf("Endereço" to cortar(completo, 300)), sim = "Abrir")) == Resposta.NAO) {
+                throw NaoDeu("a pessoa não quis abrir esse site")
+            }
+            celular.pessoaTocou()
+        }
+        return abrir(Destino.Endereco(completo.replace(" ", "%20")), site)
+    }
+
+    private fun email(para: String, assunto: String, corpo: String): String {
+        val destinos = para.split(',', ';').map { it.trim() }.filter { it.isNotEmpty() }
+        destinos.firstOrNull { !EMAIL.matches(it) }?.let { throw NaoDeu("“$it” não é um e-mail. Pergunte o endereço certo") }
+        return abrir(Destino.Email(destinos.joinToString(","), assunto, corpo), "o e-mail, sem enviar")
+    }
+
+    private fun compromisso(titulo: String, inicio: String, fim: String, local: String): String {
+        val formato = Regex("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}")
+        if (!formato.matches(inicio) || !formato.matches(fim)) throw NaoDeu("as datas precisam ser AAAA-MM-DDTHH:MM")
+        if (fim <= inicio) throw NaoDeu("o fim precisa ser depois do início")
+        return abrir(Destino.Compromisso(titulo, inicio, fim, local), "o compromisso, sem salvar")
+    }
+
+    private fun alarme(hora: String, minutos: Double, nome: String): String {
+        if (hora.isNotEmpty()) {
+            val (h, m) = Regex("([01]?\\d|2[0-3]):([0-5]\\d)").matchEntire(hora)?.destructured ?: throw NaoDeu("a hora precisa ser HH:MM")
+            abrir(Destino.Alarme(h.toInt(), m.toInt(), nome), "o relógio")
+            return "criei o despertador das $hora"
+        }
+        if (minutos !in 0.1..1440.0) throw NaoDeu("diga quantos minutos, até um dia")
+        abrir(Destino.Contagem((minutos * 60).roundToInt(), nome), "o relógio")
+        return "comecei a contar ${if (minutos % 1 == 0.0) minutos.toInt() else minutos} minutos"
+    }
+
+    // --- contatos ---
+
+    private fun JsonObjectBuilder.procurarContato(nome: String) {
+        val achados = celular.contatos(nome) ?: throw NaoDeu(
+            "a pessoa não me deu acesso aos contatos. Procure o nome dentro do aplicativo, ou peça para ela liberar abrindo o Piko",
+        )
+        if (achados.isEmpty()) throw NaoDeu("não achei “$nome” nos contatos")
+        putJsonArray("contatos") {
+            for (contato in achados.take(8)) {
+                val codigo = contatos.entries.firstOrNull { it.value.telefone == contato.telefone }?.key
+                    ?: "c${contatos.size + 1}".also { contatos[it] = contato }
+                addJsonObject {
+                    put("codigo", codigo)
+                    put("nome", numaLinha(contato.nome))
+                    put("telefone", "${contato.tipo} final ${contato.telefone.filter { it.isDigit() }.takeLast(4)}".trim())
+                }
+            }
+        }
+        if (achados.size > 8) put("aviso", "há mais ${achados.size - 8}. Peça o sobrenome")
+    }
+
+    private fun numero(contato: String): String {
+        if (Regex("\\{?c\\d+\\}?").matches(contato)) {
+            val achado = contatos[contato.trim('{', '}')] ?: throw NaoDeu("não conheço $contato. Use procurar_contato antes")
+            return telefone(achado.telefone)
+        }
+        return telefone(contato)
+    }
+
+    /** O número de um contato também não vai para a IA quando aparece escrito na tela. */
+    private fun esconderTelefones(linha: String): String = contatos.entries.fold(linha) { texto, (codigo, contato) ->
+        val numero = semPais(contato.telefone.filter { it.isDigit() })
+        if (numero.length < 8) texto else texto.replace(Regex(numero.toList().joinToString("[\\s().-]{0,3}")), "{$codigo}")
+    }
+
+    private fun comTelefone(texto: String) = Regex("\\{(c\\d+)\\}").replace(texto) { semPais(numero(it.groupValues[1])) }
+
+    // --- câmera e arquivos ---
+
+    private fun tirarFoto(frente: Boolean, segundos: Double): String {
+        val antes = celular.arquivos("", "foto")?.firstOrNull()?.origem
+        abrir(Destino.Camera(frente), "a câmera")
+        var botao: Item? = null
+        var tela = ler()
+        for (i in 1..20) {
+            botao = tela.itens.firstOrNull { it.tipo == Tipo.BOTAO && OBTURADOR.containsMatchIn(normalizar("${it.nome} ${it.pista}")) }
+            if (botao != null) break
+            celular.dormir(400)
+            tela = ler()
+        }
+        licenca(tela)
+        if (botao == null) throw NaoDeu("abri a câmera, mas não achei o botão de tirar a foto. Procure na tela e toque nele")
+        celular.dormir((segundos * 1000).toLong())
+        val (agora, mesmo) = achar(botao.id)
+        permitir(agora, mesmo, Gesto.TOCAR)
+        if (!celular.tocar(mesmo.no, false)) throw NaoDeu("a câmera não aceitou o toque")
+        celular.dormir(1500)
+        val depois = celular.arquivos("", "foto")
+        if (depois != null) {
+            for (i in 1..6) {
+                val nova = celular.arquivos("", "foto")?.firstOrNull()
+                if (nova != null && nova.origem != antes) return "tirei a foto. Ela está na galeria: ${codigo(nova)} ${nova.nome}"
+                celular.dormir(500)
+            }
+            throw NaoDeu("toquei no botão, mas nenhuma foto nova apareceu na galeria. Veja o que a câmera mostra")
+        }
+        return "toquei no botão de tirar a foto"
+    }
+
+    private fun JsonObjectBuilder.procurarArquivos(nome: String, tipo: String) {
+        val achados = celular.arquivos(nome, tipo)
+            ?: throw NaoDeu("a pessoa não me deu acesso aos arquivos. Use o aplicativo de arquivos ou a galeria, ou peça para ela liberar abrindo o Piko")
+        if (achados.isEmpty()) throw NaoDeu("não achei nada assim no celular")
+        putJsonArray("arquivos") {
+            for (arquivo in achados.take(15)) {
+                add("${codigo(arquivo)} ${numaLinha(arquivo.nome)}, ${arquivo.tamanho}, ${arquivo.quando}, em ${numaLinha(arquivo.pasta)}")
+            }
+        }
+        if (achados.size > 15) put("aviso", "há mais ${achados.size - 15}")
+    }
+
+    private fun codigo(arquivo: Arquivo) = arquivos.entries.firstOrNull { it.value.origem == arquivo.origem }?.key
+        ?: "a${arquivos.size + 1}".also { arquivos[it] = arquivo }
+
+    private fun arquivo(codigo: String) = arquivos[codigo] ?: throw NaoDeu("não conheço $codigo. Use procurar_arquivos antes")
+
+    private fun compartilhar(codigos: List<String>, contato: String, app: String): String {
+        if (codigos.isEmpty()) throw NaoDeu("diga quais arquivos")
+        val numero = if (contato.isEmpty()) "" else numero(contato)
+        val pacote = if (app.isEmpty() || numero.isNotEmpty()) "" else escolherApp(app).pacote
+        return abrir(Destino.Compartilhar(codigos.map(::arquivo), numero, pacote), "o envio, sem enviar")
+    }
+
+    private fun apagar(quais: List<Arquivo>): String {
+        if (quais.isEmpty()) throw NaoDeu("diga quais arquivos")
+        val detalhes = quais.take(6).map { it.nome to "${it.tamanho}, ${it.quando}, em ${it.pasta}" } +
+            if (quais.size > 6) listOf("E mais" to "${quais.size - 6}") else emptyList()
+        val titulo = if (quais.size == 1) "Mandar para a lixeira?" else "Mandar ${quais.size} arquivos para a lixeira?"
+        if (pessoa.autorizar(Cartao(titulo, detalhes, soToque = true, sim = "Para a lixeira")) == Resposta.NAO) {
+            throw NaoDeu("a pessoa não autorizou. Não tente de novo: pergunte o que mudar")
+        }
+        celular.pessoaTocou()
+        val foram = celular.apagar(quais)
+        if (foram < quais.size) throw NaoDeu("só ${foram} de ${quais.size} foram para a lixeira. O celular não deixou o resto")
+        agiu = true
+        concluiu = true
+        return "mandei ${quais.joinToString(", ") { it.nome }} para a lixeira. Dá para recuperar por uns 30 dias"
+    }
+
+    // --- olhar, esperar, lembrar ---
+
+    private fun olhar(): Imagem {
+        val tela = ler()
+        if (Regras.financeiro(tela) || Regras.pedeSenha(tela) || Regras.proibido(tela, celular.meuPacote) != null) {
+            throw NaoDeu("não tiro imagem de banco, de senha nem de ajuste de segurança")
+        }
+        val nova = celular.imagem() ?: throw NaoDeu("o Android não deixou ver a imagem deste aplicativo")
+        imagem = nova to tela.forma
+        return nova
+    }
+
+    private fun esperarPessoa(recado: String): String {
+        val tela = ler()
+        val pedia = Regras.pedeSenha(tela)
+        val terminou = pessoa.esperar(recado) { pedia && !Regras.pedeSenha(ler()) }
+        celular.pessoaTocou()
+        if (!terminou) throw NaoDeu("a pessoa não terminou. Pergunte se ela quer continuar")
+        if (pagando == null && Regras.financeiro(tela)) pagando = emptySet() // quem confirmou foi ela, no aplicativo
+        celular.esperarQuieta()
+        return "a pessoa terminou a parte dela"
+    }
+
+    private fun lembrar(nota: String): String {
+        if (nota.isEmpty()) throw NaoDeu("diga o que é para lembrar")
+        if (NAO_SE_GUARDA.containsMatchIn(normalizar(nota))) throw NaoDeu("não guardo senha, documento nem cartão")
+        if (!PEDIU_PARA_LEMBRAR.containsMatchIn(normalizar(pedido))) {
+            if (pessoa.autorizar(Cartao("Guardar isto para as próximas vezes?", listOf("Nota" to nota), sim = "Guardar")) == Resposta.NAO) {
+                throw NaoDeu("a pessoa não quis guardar")
+            }
+            celular.pessoaTocou()
+        }
+        memoria.notas = (memoria.notas.filter { normalizar(it) != normalizar(nota) } + cortar(nota, 300)).takeLast(40)
+        return "guardei"
+    }
+
+    private fun sairDeCena(nome: String, copiar: String): String {
+        val app = escolherApp(nome)
+        val texto = comTelefone(copiar)
+        val detalhes = listOf("Aplicativo" to app.nome, "Vou copiar" to texto.ifEmpty { "nada" }, "Depois" to "toque no aviso para me ligar de novo")
+        if (pessoa.autorizar(Cartao("Eu me desligo e você termina?", detalhes, sim = "Pode")) == Resposta.NAO) {
+            throw NaoDeu("a pessoa preferiu não")
+        }
+        celular.sairDeCena(app, texto)
+        agiu = true
+        return "copiei e me desliguei"
+    }
+
+    // --- dados não mudam de lugar escondidos ---
+
+    private fun anotar(tela: Tela) {
+        val guardados = lidos.getOrPut(tela.pacote) { mutableSetOf() }
+        for (t in tela.textos) {
+            val limpo = normalizar(t)
+            if (guardados.size < 3000 && (limpo.length >= 10 || limpo.count { it.isDigit() } >= 5)) guardados += limpo
+        }
+    }
+
+    /** Três palavras seguidas, ou um número comprido: o bastante para reconhecer uma cópia, mesmo de um pedaço só. */
+    private fun pedacos(limpo: String): List<String> {
+        val palavras = limpo.split(' ')
+        return palavras.windowed(minOf(3, palavras.size)).map { it.joinToString(" ") }.filter { it.length >= 10 } +
+            palavras.filter { p -> p.count { it.isDigit() } >= 5 }
+    }
+
+    /**
+     * O que foi lido num aplicativo só vai para um site com a pessoa vendo. Protege de uma página que convença a IA a
+     * copiar para ela o que está em outro lugar: o site lê o campo antes mesmo de alguém tocar em enviar.
+     */
+    private fun conferirDestino(tela: Tela, texto: String) {
+        if (!Regras.navegador(tela.pacote)) return
+        val levados = pedacos(normalizar(texto)).filter { " $it " !in " ${normalizar(pedido)} " }
+        val de = lidos.entries.firstOrNull { (de, trechos) -> de != tela.pacote && trechos.any { t -> levados.any { " $it " in " $t " } } } ?: return
+        val origem = celular.aplicativos().firstOrNull { it.pacote == de.key }?.nome ?: "outro aplicativo"
+        val detalhes = listOf("De" to origem, "Texto" to cortar(texto, 300))
+        if (pessoa.autorizar(Cartao("Levar isto para o site?", detalhes, sim = "Pode levar")) == Resposta.NAO) {
+            throw NaoDeu("a pessoa não autorizou levar dados de um aplicativo para esse site")
+        }
+        celular.pessoaTocou()
+    }
+
+    private companion object {
+        val SO_OLHAM = setOf("ver_tela", "olhar", "procurar_contato", "procurar_arquivos", "esperar", "esperar_pessoa", "lembrar")
+        val SEM_TELA = setOf("procurar_contato", "procurar_arquivos", "apagar_arquivos", "ajustar", "olhar", "lembrar", "sair_de_cena")
+    }
+}

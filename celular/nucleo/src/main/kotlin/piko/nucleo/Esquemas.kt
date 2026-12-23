@@ -1,0 +1,187 @@
+package piko.nucleo
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
+
+/** Uma ferramenta que a IA pode usar. Nenhuma aprova, desliga ou contorna o cartão. */
+class Ferramenta(val nome: String, val descricao: String, val campos: Map<String, JsonObject>) {
+    fun esquema(fechado: Boolean): JsonObject = buildJsonObject {
+        put("type", "object")
+        put("properties", JsonObject(campos))
+        putJsonArray("required") { campos.keys.forEach { add(it) } }
+        if (fechado) put("additionalProperties", false)
+    }
+
+    /** Devolve o que está errado no pedido da IA, ou null. */
+    fun problema(dados: JsonObject): String? {
+        for ((campo, tipo) in campos) {
+            val valor = dados[campo] ?: return "faltou $campo"
+            val certo = when ((tipo["type"] as JsonPrimitive).content) {
+                "string" -> valor is JsonPrimitive && valor.isString &&
+                    (tipo["enum"] as? JsonArray)?.contains(valor) != false
+                "number" -> valor is JsonPrimitive && valor.doubleOrNull != null
+                "boolean" -> valor is JsonPrimitive && valor.booleanOrNull != null
+                else -> valor is JsonArray && valor.all { it is JsonPrimitive }
+            }
+            if (!certo) return "$campo veio num formato que não serve"
+        }
+        return null
+    }
+}
+
+private fun texto(descricao: String) = buildJsonObject { put("type", "string"); put("description", descricao) }
+
+private fun numero(descricao: String) = buildJsonObject { put("type", "number"); put("description", descricao) }
+
+private fun simNao(descricao: String) = buildJsonObject { put("type", "boolean"); put("description", descricao) }
+
+private fun escolha(vararg opcoes: String) = buildJsonObject {
+    put("type", "string")
+    putJsonArray("enum") { opcoes.forEach { add(it) } }
+}
+
+private fun lista(descricao: String) = buildJsonObject {
+    put("type", "array")
+    putJsonObject("items") { put("type", "string") }
+    put("description", descricao)
+}
+
+private fun f(nome: String, descricao: String, vararg campos: Pair<String, JsonObject>) =
+    nome to Ferramenta(nome, descricao, linkedMapOf(*campos))
+
+private val ALVO = texto("id que aparece na tela, como t12, ou o texto exato que está escrito")
+private val PARA = texto("código de procurar_contato, como c1, ou o número com DDD que a pessoa disse")
+
+val FERRAMENTAS: Map<String, Ferramenta> = linkedMapOf(
+    f("ver_tela", "Lê a tela de agora. As outras ações já devolvem a tela depois delas."),
+    f(
+        "tocar",
+        "Toca num botão, item de lista, chave ou texto. Com segurar=true, mantém o dedo, para selecionar ou abrir opções.",
+        "alvo" to ALVO,
+        "segurar" to simNao("quase sempre false"),
+    ),
+    f(
+        "escrever",
+        "Escreve num campo, no lugar do que havia. Para o telefone de um contato, escreva o código entre chaves: {c1}. " +
+            "enter=true aperta o Enter do teclado no fim: serve para pesquisar, e em conversa isso envia, com autorização.",
+        "alvo" to ALVO,
+        "texto" to texto("o texto"),
+        "enter" to simNao("apertar Enter no fim"),
+    ),
+    f(
+        "rolar",
+        "Rola a lista para ver mais. Com um alvo que não é lista, arrasta esse item para o lado, como em “deslize para confirmar”.",
+        "direcao" to escolha("baixo", "cima", "esquerda", "direita"),
+        "alvo" to texto("vazio para a lista principal, ou um id"),
+    ),
+    f("tecla", "Aperta uma tecla do sistema.", "qual" to escolha("voltar", "inicio", "recentes", "notificacoes", "atalhos")),
+    f("abrir_app", "Abre um aplicativo pelo nome.", "nome" to texto("nome, como Nubank ou Galeria")),
+    f("abrir_site", "Abre um endereço no navegador.", "endereco" to texto("endereço completo, com https://")),
+    f(
+        "procurar_contato",
+        "Procura na agenda de contatos. Devolve um código para cada um; o número não sai do celular.",
+        "nome" to texto("nome ou parte dele"),
+    ),
+    f(
+        "whatsapp",
+        "Abre a conversa no WhatsApp com a mensagem já escrita. Não envia: para enviar, toque em Enviar.",
+        "contato" to PARA,
+        "mensagem" to texto("a mensagem, ou vazio"),
+    ),
+    f("ligar", "Abre o telefone com o número pronto. Para chamar, toque no botão de ligar.", "contato" to PARA),
+    f(
+        "email",
+        "Abre um e-mail novo já escrito. Não envia.",
+        "para" to texto("endereços separados por vírgula, ou vazio"),
+        "assunto" to texto("assunto"),
+        "corpo" to texto("mensagem"),
+    ),
+    f(
+        "compromisso",
+        "Abre um compromisso já preenchido na agenda. Não salva.",
+        "titulo" to texto("título"),
+        "inicio" to texto("AAAA-MM-DDTHH:MM"),
+        "fim" to texto("AAAA-MM-DDTHH:MM"),
+        "local" to texto("local ou vazio"),
+    ),
+    f(
+        "alarme",
+        "Cria um despertador para uma hora, ou uma contagem de alguns minutos. Serve para “me lembra daqui a…”.",
+        "hora" to texto("HH:MM, ou vazio para contar minutos"),
+        "minutos" to numero("quantos minutos contar, ou 0 se deu a hora"),
+        "nome" to texto("do que é o aviso"),
+    ),
+    f(
+        "tirar_foto",
+        "Abre a câmera do celular e tira a foto. Ela fica na galeria.",
+        "camera" to escolha("tras", "frente"),
+        "segundos" to numero("tempo para a pessoa se arrumar, de 0 a 10. Use 3 se ela não disser"),
+    ),
+    f(
+        "procurar_arquivos",
+        "Procura fotos, vídeos, áudios e documentos guardados no celular, dos mais novos para os mais velhos.",
+        "nome" to texto("parte do nome, ou vazio para os mais novos"),
+        "tipo" to escolha("qualquer", "foto", "video", "audio", "documento"),
+    ),
+    f("abrir_arquivo", "Abre um arquivo achado em procurar_arquivos.", "arquivo" to texto("código, como a1")),
+    f(
+        "compartilhar_arquivos",
+        "Abre o envio de arquivos por outro aplicativo. Não envia.",
+        "arquivos" to lista("códigos, como a1"),
+        "contato" to texto("código do contato para ir direto à conversa do WhatsApp, ou vazio"),
+        "app" to texto("nome do aplicativo, ou vazio para a pessoa escolher"),
+    ),
+    f(
+        "apagar_arquivos",
+        "Manda arquivos para a lixeira do celular, de onde dá para recuperar por um tempo. A pessoa autoriza com o dedo.",
+        "arquivos" to lista("códigos, como a1"),
+    ),
+    f(
+        "ajustar",
+        "Mexe direto na lanterna, no volume e na música. Para Wi-Fi, Bluetooth e o resto, use tecla atalhos.",
+        "o_que" to escolha(
+            "ligar_lanterna", "desligar_lanterna", "aumentar_volume", "abaixar_volume", "tirar_o_som", "tocar_ou_pausar",
+            "proxima_musica", "musica_anterior",
+        ),
+    ),
+    f(
+        "olhar",
+        "Vê a tela como imagem. Use quando o texto não basta: foto, mapa, jogo, ou aplicativo que não mostra os botões. " +
+            "Não funciona em banco nem em tela de senha.",
+    ),
+    f(
+        "tocar_em",
+        "Toca num ponto da última imagem de olhar. Só quando não há item para tocar pelo nome.",
+        "x" to numero("x na imagem"),
+        "y" to numero("y na imagem"),
+        "descricao" to texto("o que há nesse ponto, como botão Enviar"),
+    ),
+    f("esperar", "Espera a tela carregar e mostra como ficou.", "segundos" to numero("de 1 a 15")),
+    f(
+        "esperar_pessoa",
+        "Pede para a pessoa fazer uma parte com a mão dela e espera: senha, digital, rosto, código, captcha, login ou uma " +
+            "tela que você não consegue ler.",
+        "recado" to texto("o que ela precisa fazer, em uma frase curta"),
+    ),
+    f(
+        "lembrar",
+        "Guarda uma preferência ou apelido que a pessoa pediu para lembrar, como o banco que ela usa. Nunca guarde senha " +
+            "nem número de documento ou cartão.",
+        "nota" to texto("uma frase"),
+    ),
+    f(
+        "sair_de_cena",
+        "Para quando o banco não funciona com um assistente ligado. Copia a chave Pix ou outro texto, desliga o Piko e abre o " +
+            "aplicativo, para a pessoa terminar sozinha. Só com o acordo dela, e é a última coisa do pedido.",
+        "app" to texto("nome do aplicativo"),
+        "copiar" to texto("o que ela vai colar lá, ou vazio. Aceita {c1}"),
+    ),
+)
