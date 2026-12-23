@@ -120,7 +120,8 @@ class Computador:
         return [no("toolbar", "", 0, 30, 1000, 40, children=moldura), pagina]
 
     def arvore_da_nota(self, j):
-        return [no("textfield", "Editor de texto", 0, 60, 1000, 600, ref_id="@s:nota", value=j["texto"])]
+        menu = [texto(nome, 10 + 80 * i, 35) for i, nome in enumerate(("Arquivo", "Editar", "Exibir"))]
+        return [*menu, no("textfield", "Editor de texto", 0, 60, 1000, 600, ref_id="@s:nota", value=j["texto"])]
 
     def acionar(self, nome):
         if nome == "Entrar" and self.senha:

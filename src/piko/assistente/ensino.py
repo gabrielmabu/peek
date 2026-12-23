@@ -46,6 +46,7 @@ ABRE_PROGRAMA = 40  # idem, para um programa ou um site que ainda vai abrir
 BAIXA = 90  # segundos para um download acabar
 LOGIN = 300  # segundos para a pessoa entrar no sistema
 QUIETA, ELA_PARA = 2.0, 60  # segundos sem ela mexer para ele seguir, e o máximo que ele espera por isso
+AINDA_NO_LOGIN = 40  # segundos em que um clique dela ainda é por causa do login
 CALCULA = 1.5  # segundos para o programa preencher sozinho o que depende do campo escrito
 JUNTO = 0.5  # idem, quando ele já preencheu outro dos campos
 # Verbos que num menu costumam ser o nome de uma tela. Salvar, excluir, enviar, sim e ok nunca dispensam o cartão.
@@ -99,13 +100,15 @@ class Ensino:
         self.em_uso: dict[str, str] = {}  # programa -> a janela que a lição abriu nele
         self.de_antes: dict[str, dict[str, float]] = {}  # modelo -> os arquivos que já estavam lá quando ele começou
         self.no_passo = 0
+        self.entrou_em = -AINDA_NO_LOGIN  # quando ela acabou de entrar num sistema, no meio de uma tarefa
         self.parada: tuple[Licao, dict[str, str], int] | None = None  # a tarefa que parou no meio, e em que passo
         # Quem tem janela liga estes. Sem eles, não há como mostrar.
         self.falar: Callable[[str], None] = lambda texto: None
         self.mostrar_lugar: Callable[[str, list], tuple[float, float] | None] = lambda fala, alvos: None
         self.acompanhar: Callable[[str, Olheiro | None], bool] = lambda titulo, olheiro: False
         self.conferir_aula: Callable[[str, list[Passo], list[str]], tuple[str, list[Passo]] | None] = self._no_cartao
-        self.andou: Callable[[Licao, int, str], None] = lambda licao, i, estado: None  # agora, pronto ou parou
+        # agora, espera (é com ela), pronto ou parou
+        self.andou: Callable[[Licao, int, str], None] = lambda licao, i, estado: None
 
     # --- o que a IA fica sabendo ---
 
@@ -427,6 +430,13 @@ class Ensino:
                         feito.avisada, feito.ensinado = not feito.palpites, True
                 else:
                     saida = self._agir_da_licao(licao, i)
+            except PessoaNoComando:
+                # Logo depois do login, ela ainda responde ao navegador, que pergunta se guarda a senha. Isso não é
+                # tomar o computador de volta: ele espera e refaz o passo, que não chegou a acontecer.
+                if time.monotonic() - self.entrou_em > AINDA_NO_LOGIN:
+                    raise
+                self._esperar_ela_parar()
+                continue
             except (NaoDeu, ErroMao) as erro:
                 raise NaoDeu(
                     f"parei no passo {i + 1} de {total} ({passo.descrever()}): {erro}. Resolva esse passo e continue "
@@ -610,6 +620,7 @@ class Ensino:
         while not self.parou():
             for _, tela in self._abertas(programa):
                 if lugares.pede_login(tela):
+                    self.andou(licao, i, "espera")
                     self._esperar_o_login(programa)
                     return fim - i
                 if seguinte and self._ja_da(tela, seguinte):
@@ -633,6 +644,7 @@ class Ensino:
             lidas = [tela for _, tela in self._abertas(programa)]
             fora = fora + 1 if lidas and not any(map(lugares.pede_login, lidas)) else 0
         self._esperar_ela_parar()
+        self.entrou_em = time.monotonic()
 
     def _esperar_ela_parar(self) -> None:
         """Depois do login ela ainda responde ao “Salvar a senha?” do navegador. Os dois mexendo juntos não dá certo."""

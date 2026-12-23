@@ -135,7 +135,7 @@ class PeloCelular:
             self.fio.append([quem, texto])
 
     def _contar_ao_celular(self) -> None:
-        if self.celular:
+        if self.celular and self.celular.presente:
             self.celular.publicar(self._retrato())
 
     def _retrato(self) -> dict:

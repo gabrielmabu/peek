@@ -318,6 +318,9 @@ def test_o_desenho_leva_ao_endereco(app):
     chegou = []
     janela = LigarCelular(["http://192.168.0.12:7456/#x", "http://100.90.1.2:7456/#x"], lambda: bool(chegou))
     assert janela.endereco.text() == "192.168.0.12:7456" and "Esperando" in janela.estado.text()
+    janela.abriu_em -= 60
+    janela._olhar()
+    assert "mesmo Wi-Fi" in janela.estado.text()
     janela._outro()
     assert janela.endereco.text() == "100.90.1.2:7456"
     chegou.append(1)

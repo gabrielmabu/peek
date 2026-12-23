@@ -340,6 +340,7 @@ async function enviar() {
   if (!texto || mandando || !chaves) return;
   mandando = true;
   $("enviar").disabled = true;
+  campo.blur(); // o teclado entrega o que ainda estava ditando, e sai da frente da resposta
   try {
     if (!(await mandar({ o: "pedir", texto }))) throw new Error("recusado");
     campo.value = "";
@@ -360,6 +361,14 @@ campo.oninput = ajustar;
 campo.onkeydown = (e) => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); enviar(); }
 };
+// No iPhone, o teclado cobre a página em vez de encolhê-la: a altura passa a ser a do que se vê.
+if (window.visualViewport) {
+  visualViewport.addEventListener("resize", () => {
+    document.body.style.height = `${visualViewport.height}px`;
+    window.scrollTo(0, 0);
+    conversa.scrollTop = conversa.scrollHeight;
+  });
+}
 // O celular congela a página no bolso. Na volta, pergunta de novo em vez de esperar a resposta velha.
 document.addEventListener("visibilitychange", () => { if (!document.hidden && espera) espera.abort(); });
 window.addEventListener("hashchange", () => location.reload());

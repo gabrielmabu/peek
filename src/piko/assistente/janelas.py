@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 
 from PySide6.QtCore import Qt, QTimer
@@ -223,6 +224,10 @@ def desenho_do_link(link: str, lado: int = 264) -> QPixmap:
     return mapa
 
 
+DEMORA_O_CELULAR = 40  # segundos
+NAO_CHEGOU = "Ainda nada. O celular está no mesmo Wi-Fi? O Windows deixou o Piko usar a rede?"
+
+
 class LigarCelular(Janela):
     """O QR code que abre a página do Piko no celular. Fecha sozinha quando ele chega."""
 
@@ -232,6 +237,7 @@ class LigarCelular(Janela):
         self.links, self.qual, self.presente = links, 0, presente
         self.desligar = False
         self.ja_estava = presente()
+        self.abriu_em = time.monotonic()
         fora = QVBoxLayout(self)
         fora.setContentsMargins(28, 24, 28, 24)
         fora.setSpacing(16)
@@ -276,6 +282,12 @@ class LigarCelular(Janela):
         self.relogio.start(500)
         self._olhar()
 
+    def showEvent(self, evento) -> None:
+        """O Windows pergunta pela rede no meio da tela, e esta janela fica por cima de todas: ela vai para o canto."""
+        super().showEvent(evento)
+        tela = self.screen().availableGeometry()
+        self.move(tela.right() - self.width() - 24, tela.top() + 40)
+
     def _mostrar(self) -> None:
         link = self.links[self.qual]
         self.desenho.setPixmap(desenho_do_link(link))
@@ -291,8 +303,9 @@ class LigarCelular(Janela):
         self.reject()
 
     def _olhar(self) -> None:
-        chegou = self.presente()
-        self.estado.setText("Celular ligado. Pode falar por ele." if chegou else "Esperando o celular…")
+        chegou, demorou = self.presente(), time.monotonic() - self.abriu_em > DEMORA_O_CELULAR
+        esperando = NAO_CHEGOU if demorou else "Esperando o celular…"
+        self.estado.setText("Celular ligado. Pode falar por ele." if chegou else esperando)
         if chegou and not self.ja_estava:
             self.ja_estava = True
             QTimer.singleShot(2500, self, self.accept)

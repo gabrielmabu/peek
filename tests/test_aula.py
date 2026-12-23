@@ -188,6 +188,10 @@ def test_mostra_em_que_passo_esta(app):  # noqa: F811
     assert "4 de 6: clicar em Base de vendas" in app.painel.recado.text()
     app._mostrar_andamento("Passo 4 de 6: clicar em Base de vendas")
     assert not app.balao.isVisible()  # já está na lista
+    app._ver_andamento(licao, 3, "espera")
+    assert not app.painel.isVisible() and app._retrato()["lista"]  # no computador sai da frente; no celular, fica
+    app._ver_andamento(licao, 3, "agora")
+    assert app.painel.isVisible()
     app._ver_andamento(licao, 4, "parou")
     app._falhou("Não achei Filial.")
     assert estados()[3] == "parou" and app.painel.recado.text() == "Não achei Filial." and app.painel.isVisible()

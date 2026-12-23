@@ -42,6 +42,7 @@ def mesa(tmp_path, monkeypatch):
     f.licoes = Licoes(tmp_path / "licoes", prontas=None)
     f.abrir_endereco, f.abrir_caminho = pc.abrir_endereco, pc.abrir_arquivo
     monkeypatch.setattr("piko.assistente.ferramentas.NO_WINDOWS", False)
+    monkeypatch.setattr(ensino, "NO_WINDOWS", False)
     monkeypatch.setattr("piko.assistente.ferramentas.digitar", pc.digitar)
     monkeypatch.setattr("piko.assistente.mesa.ponto_livre", lambda *_: True)
     monkeypatch.setattr(
@@ -169,14 +170,34 @@ def test_sessao_vencida_espera_a_pessoa_entrar(mesa):
         f.pc.senha = "segredo"
         threading.Timer(0.4, lambda: f.pc.acionar("Entrar")).start()
 
-    f.falar = falar
+    f.falar, andou = falar, []
+    f.andou = lambda licao, i, estado: andou.append((i, estado))
     parada = iter([100, 700, 1500, 2600])  # ela entrou, e ainda fechou o “Salvar a senha?” do navegador
     olhadas = []
     f.vez.entrada = lambda: (0, olhadas.append(next(parada, 9000)) or olhadas[-1])
     f.repetir(licao, NOTA)
     assert olhadas[:4] == [100, 700, 1500, 2600]  # só seguiu depois de dois segundos sem ela mexer
     assert "Entre com a sua senha" in falas[0] and len(f.pc.exportados) == 2
+    assert andou[2:5] == [(2, "agora"), (2, "espera"), (5, "agora")]
     assert not any("Usuário" in x or "segredo" in x for x in f.pc.diario)  # no login, quem escreve é ela
+
+
+def test_logo_depois_do_login_um_clique_dela_nao_para_a_tarefa(mesa):
+    """O navegador ainda pergunta se guarda a senha, e ela responde com ele já trabalhando."""
+    f, ensinar = mesa
+    licao = ensinar("exportar a base de vendas", exportar)
+    outro_dia(f, logado=False)
+    acionar, mexidas = f.pc.acionar, [ensino.PessoaNoComando()]
+    f.falar = lambda texto: setattr(f.pc, "senha", "segredo") or acionar("Entrar")
+
+    def tropecar(nome):
+        if nome == "Relatórios" and mexidas:
+            raise mexidas.pop()
+        return acionar(nome)
+
+    f.pc.acionar = tropecar
+    f.repetir(licao, NOTA)
+    assert not mexidas and f.pc.exportados == [(DE, ATE)] * 2
 
 
 def test_arquivo_que_nao_chega_para_e_explica(mesa):

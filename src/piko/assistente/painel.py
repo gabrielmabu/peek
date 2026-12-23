@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QFrame,
@@ -112,6 +112,8 @@ class Painel(QWidget):
         self.numeros: list[tuple[QLabel, list[int]]] = []  # o número de cada etapa e os passos dela
         self.vai_ser: str | None = None  # o nome da etapa que ainda não começou
         self.folga = 0  # espaço para a caixa de escrever, entre ele e o mascote
+        self.pego: QPoint | None = None  # a pessoa está arrastando a lista
+        self.arrastou = False  # e a lista fica onde ela largar, até fechar
 
     def showEvent(self, evento) -> None:
         super().showEvent(evento)
@@ -165,8 +167,19 @@ class Painel(QWidget):
             self._ajustar()
 
     def fechar(self) -> None:
-        self.modo = ""
+        self.modo, self.arrastou = "", False
         self.hide()
+
+    def mousePressEvent(self, e) -> None:
+        self.pego = e.globalPosition().toPoint() - self.pos()
+
+    def mouseMoveEvent(self, e) -> None:
+        if self.pego is not None:
+            self.arrastou = True
+            self.move(e.globalPosition().toPoint() - self.pego)
+
+    def mouseReleaseEvent(self, e) -> None:
+        self.pego = None
 
     # --- a lista ---
 
@@ -315,7 +328,7 @@ class Painel(QWidget):
     def acompanhar(self, avatar: QWidget | None = None) -> None:
         """Ensinando, fica no lugar do balão. Repetindo, ao lado dele, que ainda pode abrir um cartão."""
         self.avatar = avatar or getattr(self, "avatar", None)
-        if not self.avatar:
+        if not self.avatar or self.arrastou:
             return
         perto_do_mascote(self, self.avatar, self.folga)
         if self.modo == "repetindo":

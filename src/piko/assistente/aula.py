@@ -92,7 +92,8 @@ class Aula:
         self.balao.hide()
         self.some_painel.stop()
         self.painel.acompanhar(self.avatar)
-        self.painel.ensinar(titulo, bool(self.ouvido and (self.ouvido.vivo or self.conversa)))
+        ouvindo = self.ouvido and (self.ouvido.vivo or self.conversa) or self.celular and self.celular.presente
+        self.painel.ensinar(titulo, bool(ouvindo))
 
     def _ver_passos(self, visto: tuple[list[Passo], str | None]) -> None:
         if self.ensinando and self.painel.modo == "ensinando":
@@ -224,10 +225,14 @@ class Aula:
 
     def _ver_andamento(self, licao: Licao, i: int, estado: str) -> None:
         self.some_painel.stop()
+        if estado == "espera":  # a vez é dela, e a lista poderia estar bem em cima do botão de entrar
+            self.painel.hide()
+            return
         parada = self.painel.sim.text() and estado == "agora"
         if self.painel.modo != "repetindo" or self.painel.passos != list(licao.passos) or parada:
             self.painel.acompanhar(self.avatar)
             self.painel.repetir(licao.nome, licao.passos)
+        self.painel.show()
         self.painel.andar(i, estado)
         if estado == "agora":
             self.painel.dizer(f"{i + 1} de {len(licao.passos)}: {licao.passos[i].descrever()}")
