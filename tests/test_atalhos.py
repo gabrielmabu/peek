@@ -8,6 +8,7 @@ from piko import atalhos
 from piko.assistente import ferramentas
 from piko.assistente.ferramentas import Ferramentas
 from piko.atalhos import dos_arquivos, endereco_do_site, escolher, soam_como
+from piko.mao import ErroMao
 
 
 def test_acha_na_area_de_trabalho_e_no_menu(tmp_path):
@@ -94,6 +95,23 @@ def test_nao_abre_sem_sim_nem_quando_ha_duvida(bancada):
     f, cartoes, abertos = bancada({"Caixa 1": "a.lnk", "Caixa 2": "b.lnk"})
     saida, erro = f.usar("abrir_programa", {"nome": "caixa"})
     assert erro and "Caixa 1, Caixa 2" in saida and not cartoes and not abertos
+
+
+def test_programa_ja_aberto_so_vem_para_a_frente(bancada):
+    """Medido com um modelo de verdade: mandou abrir o sistema que já estava na tela, e ouviu que ele não existe."""
+    f, cartoes, abertos = bancada({}, True)
+    f.mao.abertas.append("Sistema Comercial - Loja 1")
+    frente = []
+    f.mao.trazer_para_frente = frente.append
+    saida, erro = f.usar("abrir_programa", {"nome": "Sistema Comercial"})
+    assert not erro and json.loads(saida)["ja_estava_aberto"] and frente == ["w-2"] and not cartoes and not abertos
+
+    def abrir(programa, argumentos, prazo):
+        raise ErroMao("APP_NOT_FOUND", "Bare launch name is not in the system directories")
+
+    f.mao.abrir = abrir
+    saida, erro = f.usar("abrir_programa", {"nome": "Gestor"})
+    assert erro and "não achei o programa “Gestor”" in saida and "Bare launch" not in saida
 
 
 def test_terminal_nunca_ganha_sempre(bancada):

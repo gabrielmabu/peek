@@ -26,6 +26,7 @@
 - **Não confunde tamanho com quantidade.** Em "lança água de 20 litros", sem dizer quantas, a IA chegou a pôr 20. Agora ele
   não grava e pergunta.
 - **Olha antes de dizer que não achou.** Se a IA responde isso sem ter lido nenhuma tela, ele manda ler e tentar de novo.
+- **"Abre o sistema", com ele já aberto,** traz a janela para a frente, mesmo que o Menu Iniciar não conheça esse nome.
 
 ## 0.4.3
 

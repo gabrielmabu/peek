@@ -20,11 +20,14 @@ PROMETE = re.compile(
     r"(?:eu )?(?:ja |agora )?(?:vou|irei) "
     r"(?!(?:te |lhe )?(?:avis|lembr|esper|aguard|precis|fica|guard|anot))"
 )
+CLICO = re.compile(r"(?:eu )?(?:clico|preencho|digito|escrevo|abro) ")  # “O arquivo já existe. Clico em Sim.”, e parou
 FRASES = re.compile(r"(?<=[.!?])\s+")
 PEDE = re.compile(
     r"\b(?:confirm[ea]|me (?:diga|diz|fala|fale|conta|conte|informe|passa|passe)|informe|preciso (?:saber|que))\b"
 )
-SE_QUISER = re.compile(r"\b(?:se (?:quiser|precisar|preferir|for|tiver)|qualquer coisa|quando (?:quiser|precisar))\b")
+SE_QUISER = re.compile(
+    r"\b(?:se (?:voce )?(?:quiser|precisar|preferir|for|tiver)|qualquer coisa|quando (?:quiser|precisar))\b"
+)
 COBRANCA = "Se ainda falta alguma coisa, faça agora. Se já acabou, conte em uma frase, no passado, o que ficou feito."
 
 # Já aconteceu de um modelo dizer “preenchi e salvei” sem ter feito nada. Quem sabe o que rodou é o código, não ela.
@@ -48,7 +51,8 @@ NAO_FEZ = (
 )
 # E de outro dizer “não achei o relatório” com ele aberto na frente, sem ter lido tela nenhuma.
 NAO_ACHOU = re.compile(
-    r"\bnao (?:achei|encontrei|localizei|vi|vejo|(?:estou|to) vendo|(?:consegui|consigo) (?:achar|encontrar|ver|ler))\b"
+    r"\bnao (?:achei|encontrei|localizei|vi|vejo|(?:estou|to) vendo|(?:consegui|consigo) (?:achar|encontrar|ver|ler)|"
+    r"(?:esta|estao|ha|tem|existe) (?:\w+ ){0,4}abert[oa]s?)\b"
 )
 NAO_OLHOU = (
     "Você disse que não achou, mas não leu nenhuma tela neste pedido. Se o que falta pode estar numa janela aberta, "
@@ -231,7 +235,7 @@ class Agente:
                     cobrado = True
                     self._novo_recado(NAO_FEZ)
                     continue
-                if not cobrado and not pergunta(resposta) and PROMETE.match(normalizar(resposta)):
+                if not cobrado and not pergunta(resposta) and _promete(resposta):
                     cobrado = True
                     self._novo_recado(COBRANCA)
                     continue
@@ -401,6 +405,12 @@ class Agente:
 def _afirma(padrao: re.Pattern, texto: str) -> bool:
     limpo = normalizar(texto)
     return any(not NEGA & {*limpo[: m.start()].split()[-4:], *m[0].split()} for m in padrao.finditer(limpo))
+
+
+def _promete(texto: str) -> bool:
+    """Ele diz o que vai fazer, e para sem ter feito."""
+    fim = normalizar(FRASES.split(texto.strip())[-1])
+    return bool(PROMETE.match(normalizar(texto)) or CLICO.match(fim) and not SE_QUISER.search(fim))
 
 
 def pergunta(texto: str) -> bool:

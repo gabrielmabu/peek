@@ -255,6 +255,42 @@ def test_nao_diz_que_fez_o_que_nao_fez():
     assert a.conversar("salva então").startswith("Não salvei") and len(recebidos) == 7
 
 
+def test_quem_promete_no_fim_da_resposta_tambem_e_cobrado():
+    """Medido com um modelo de verdade: “O arquivo já existe. Clico em Yes para salvar.”, e parou ali."""
+    _, f, _ = preparar()
+    url, recebidos = servir_compativel(
+        [
+            mensagem(None, ("1", "listar_janelas", {})),
+            mensagem("O arquivo já existe. Perguntou se quer substituir. Clico em Yes para salvar."),
+            mensagem("Substituí o arquivo?"),
+            mensagem("Está tudo aberto. Clico em Exportar se você quiser."),
+        ]
+    )
+    a = AgenteCompativel(url, "k", f, nada, nada, nada, "x")
+    assert a.conversar("Exporta o relatório") == "Substituí o arquivo?"
+    assert "faça agora" in recebidos[2]["messages"][-1]["content"]
+    assert a.conversar("e aí?").endswith("se você quiser.") and len(recebidos) == 4  # é uma oferta
+
+
+@pytest.mark.parametrize(
+    ("dito", "chutou"),
+    [
+        ("Não achei o relatório para exportar. Pode me mostrar a tela?", True),
+        ("Ainda não estou vendo um programa de relatório aberto.", True),
+        ("O que você quer exportar não está aberto. Me diga o programa.", True),
+        ("Não há nenhum relatório aberto.", True),
+        ("Para qual cliente é o pedido?", False),
+        ("São dez e meia.", False),
+    ],
+)
+def test_reconhece_quem_diz_que_nao_achou(dito, chutou):
+    _, f, _ = preparar()
+    a = AgenteCompativel("http://localhost:1", "k", f, nada, nada, nada, "x")
+    assert a._nem_olhou(dito) is chutou
+    a.olhou = True
+    assert not a._nem_olhou(dito)
+
+
 def test_nao_diz_que_nao_achou_sem_ter_olhado():
     """Medido com um modelo de verdade: “Não achei o relatório”, com ele aberto na frente e nenhuma tela lida."""
     mao, f, _ = preparar()

@@ -703,6 +703,10 @@ class Ferramentas(Mesa, Pastas, Ensino):
                 qual = "programa com nome parecido" if dito else "um programa com esse nome"
                 raise NaoDeu(f"há mais de {qual}: {', '.join(list(achados)[:8])}. Pergunte qual")
             titulo, caminho = next(iter(achados.items()), (nome, ""))
+            abertas = [] if caminho else [j for j in self.mao.janelas() if contem(nome, j.get("title", ""))]
+            for aberta in abertas[:1]:  # o Menu Iniciar não conhece esse nome, e ele já está na tela
+                self.mao.trazer_para_frente(aberta["id"])
+                return {"ja_estava_aberto": True, "janela": self._apelido(aberta["id"]), "titulo": aberta["title"]}
             perguntou = self._deixar_abrir(titulo, caminho, dito)
             if caminho:
                 return self._pelo_atalho(titulo, caminho, com_licenca=perguntou)
@@ -712,6 +716,10 @@ class Ferramentas(Mesa, Pastas, Ensino):
         except ErroMao as erro:
             if programa == "chrome" and erro.codigo == "APP_NOT_FOUND":
                 janela = self.mao.abrir("msedge", [], 30).get("window")  # sem Chrome, serve o Edge
+            elif erro.codigo == "APP_NOT_FOUND":
+                raise NaoDeu(
+                    f"não achei o programa “{nome}” neste computador. Pergunte como ele se chama no Menu Iniciar"
+                ) from None
             else:
                 raise
         if not janela:
