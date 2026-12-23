@@ -34,7 +34,7 @@ fun foto(app: String, pacote: String, vararg nos: No, altura: Int = 2400): Foto 
         val caixa = if (no.caixa == SEM) Caixa(40, 200 + n * 130, 1040, 310 + n * 130) else no.caixa
         return No(
             no.texto, no.descricao, no.dica, no.recurso, caixa, no.clicavel, no.editavel, no.marcavel, no.marcado, no.rolavel, no.senha,
-            no.ligado, no.visivel, no.selecionado, no.focado, no.filhos.map { posto(it, n) }, no.origem,
+            no.ligado, no.visivel, no.selecionado, no.focado, no.filhos.map { posto(it, n) }, no.origem, no.abre, no.lista,
         )
     }
     val raiz = No(caixa = Caixa(0, 0, 1080, altura), filhos = nos.mapIndexed { n, no -> posto(no, n) })
@@ -90,7 +90,7 @@ open class CelularDeMentira(var tela: Foto) : Aparelho {
 
     override fun arrastar(no: No, direcao: Direcao) = fazer("arrastar $direcao", "arrastar")
 
-    override fun tecla(tecla: Tecla) = fazer("tecla $tecla", tecla)
+    override fun tecla(tecla: Tecla) = fazer("tecla $tecla", tecla.name)
 
     override fun esperarQuieta() = Unit
 
@@ -152,7 +152,9 @@ class PessoaDeMentira(var resposta: Resposta = Resposta.SIM) : Pessoa {
     }
 }
 
-class MemoriaDeMentira(override var notas: List<String> = emptyList(), override var liberados: Set<String> = emptySet()) : Memoria
+class MemoriaDeMentira(override var notas: List<String> = emptyList(), override var liberados: Set<String> = emptySet()) : Memoria {
+    override var recusam = emptySet<String>()
+}
 
 fun json(texto: String): JsonObject = Json.parseToJsonElement(texto).jsonObject
 

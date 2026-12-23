@@ -33,7 +33,8 @@ class Conversa(
         private set
 
     @Synchronized
-    fun ouvir(texto: String) {
+    fun ouvir(falado: String) {
+        val texto = ouvirPix(falado)
         when {
             texto.isBlank() -> Unit
             !trabalhando -> {

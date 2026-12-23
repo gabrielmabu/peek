@@ -22,6 +22,7 @@
 
     <!-- O que ele precisa enxergar no celular: os aplicativos que a pessoa abre, a fala e quem atende cada tipo de pedido. -->
     <queries>
+        <package android:name="com.miui.securitycenter" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
@@ -65,6 +66,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".SairActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <service
             android:name=".PikoServico"

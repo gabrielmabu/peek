@@ -39,6 +39,10 @@ class Config(contexto: Context) : Memoria, Gasto {
         get() = guardado.getStringSet("liberados", emptySet())!!.toSet()
         set(valor) = guardado.edit().putStringSet("liberados", valor).apply()
 
+    override var recusam: Set<String>
+        get() = guardado.getStringSet("recusam", emptySet())!!.toSet()
+        set(valor) = guardado.edit().putStringSet("recusam", valor).apply()
+
     fun cerebro(): Cerebro? {
         val chave = chave().ifEmpty { return null }
         // Um endereço diferente só existe na versão de teste, para conversar com uma IA de mentira.

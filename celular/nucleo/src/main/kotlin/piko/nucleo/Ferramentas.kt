@@ -12,6 +12,8 @@ import kotlinx.serialization.json.double
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import java.net.URI
+import java.time.LocalDate
+import java.time.YearMonth
 import kotlin.math.roundToInt
 
 /** Não aconteceu, e o texto diz por quê. Vai para a IA junto com a tela. */
@@ -23,6 +25,12 @@ class Saida(val texto: String, val erro: Boolean, val imagem: Imagem? = null)
 
 private const val MAX_LINHAS = 140
 private const val MAX_LETRAS = 7000
+private const val MAX_MESES = 24 // cada toque na seta leva quase um segundo
+private const val EMPACOU = 6 // tantas ações seguidas sem a tela mudar: insistir só gasta
+
+private val CONFIRMA = Regex("ok|pronto|conclui(?:r|do)|definir|aplicar|selecionar|confirmar|feito|set|done|apply|select")
+private val MES_SEGUINTE = Regex("\\b(?:proximo mes|mes seguinte|next month)\\b|android id next$")
+private val MES_ANTERIOR = Regex("\\b(?:mes anterior|mes passado|previous month)\\b|android id prev$")
 
 /** Lugares por onde se passa, e não aplicativos que a pessoa usa. */
 private val PASSAGEM = Regex("launcher|systemui|intentresolver|^android$|\\.home$|inputmethod")
@@ -84,6 +92,9 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
     var comprovado = false
         private set
 
+    /** Nada do que se tenta muda esta tela. */
+    val empacou get() = paradas >= EMPACOU
+
     /** Se a IA de agora recebe imagem. */
     var enxerga = true
 
@@ -94,7 +105,10 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
     private val lidos = mutableMapOf<String, MutableSet<String>>() // aplicativo -> textos que a IA viu ali
     private var autorizada: Operacao? = null
     private var pagando: Set<Long>? = null // os valores que a pessoa autorizou, ou vazio se ela mesma está terminando
+    private val repetidas = mutableMapOf<String, Int>() // ação e tela -> quantas vezes neste pedido
+    private var paradas = 0 // ações seguidas em que a tela não mudou
     private var mostrada = "" // a última tela que a IA recebeu
+    private var linhas = emptyList<String>() // e o que ela dizia
     private var imagem: Pair<Imagem, String>? = null // e a tela que ela mostrava
 
     fun novoPedido(texto: String) {
@@ -103,6 +117,8 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
         concluiu = false
         comprovado = false
         pagando = null
+        paradas = 0
+        repetidas.clear()
         licencas.clear()
         autorizada = null
         imagem = null
@@ -121,13 +137,17 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
         arquivos.clear()
         lidos.clear()
         mostrada = ""
+        linhas = emptyList()
     }
 
     fun bancos(): List<String> = celular.aplicativos().filter { Regras.banco(it.nome, it.pacote) }.map { it.nome }
 
     /** A tela de agora, para ir junto do pedido. Uma conversa nova precisa dela `inteira`, mesmo que não tenha mudado. */
     fun situacao(inteira: Boolean = false): JsonObject {
-        if (inteira) mostrada = ""
+        if (inteira) {
+            mostrada = ""
+            linhas = emptyList()
+        }
         return descrever(ler())
     }
 
@@ -194,7 +214,7 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
             "esperar" -> celular.dormir((d.numero("segundos").coerceIn(1.0, 15.0) * 1000).toLong())
             "esperar_pessoa" -> put("feito", esperarPessoa(d.texto("recado")))
             "lembrar" -> put("feito", lembrar(d.texto("nota")))
-            "sair_de_cena" -> put("feito", sairDeCena(d.texto("app"), d.texto("copiar")))
+            "sair_de_cena" -> put("feito", sairDeCena(d.texto("app"), d.texto("copiar"), d.texto("valor")))
         }
         return null
     }
@@ -204,6 +224,7 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
     private fun ler(): Tela {
         val tela = leitor.ler(celular.olhar())
         pagando?.let { if (Regras.comprova(tela, it)) comprovado = true }
+        if (tela.pacote !in memoria.recusam && Regras.recusa(tela)) memoria.recusam += tela.pacote
         return tela
     }
 
@@ -218,20 +239,32 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
             return@buildJsonObject
         }
         if (tela.forma == mostrada) {
-            put("aviso", "a tela está igual à última que você recebeu")
+            paradas++
+            put("aviso", "a tela está igual à última que você recebeu" + if (paradas < 3) "" else ". Já são $paradas vezes: mude de caminho ou pergunte à pessoa")
             return@buildJsonObject
         }
-        mostrada = tela.forma
+        paradas = 0
         anotar(tela)
+        // O nome de um campo já vem junto dele. Escrito duas vezes, só gastaria leitura.
+        val itens = tela.itens.filter { it.campo == null || it.campo?.nome != it.nome }
         var letras = 0
-        val linhas = tela.itens.map { esconderTelefones(it.escrito()) }.takeWhile { letras += it.length; letras < MAX_LETRAS }.take(MAX_LINHAS)
-        putJsonArray("conteudo_da_tela") { linhas.forEach { add(it) } }
+        val agora = itens.map { esconderTelefones(it.escrito()) }.takeWhile { letras += it.length; letras < MAX_LETRAS }.take(MAX_LINHAS)
+        val novas = agora - linhas.toSet()
+        val sairam = linhas - agora.toSet()
+        // Preencher um campo muda uma linha. Mandar as outras de novo a cada passo é quase todo o gasto de um pedido.
+        val poucas = tela.pacote == mostrada.substringBefore('\n') && linhas.size >= 12 && novas.size + sairam.size <= agora.size * 0.4
+        mostrada = tela.forma
+        linhas = agora
+        putJsonArray("conteudo_da_tela") { (if (poucas) novas else agora).forEach { add(it) } }
+        if (poucas && sairam.isNotEmpty()) putJsonArray("saiu_da_tela") { sairam.forEach { add(cortar(it, 60)) } }
         val avisos = mutableListOf<String>()
-        if (linhas.size < tela.itens.size) avisos += "há mais ${tela.itens.size - linhas.size} itens que não couberam: role para ver"
+        if (poucas) avisos += "só o que mudou; o resto da tela continua como estava"
+        if (agora.size < itens.size) avisos += "há mais ${itens.size - agora.size} itens que não couberam: role para ver"
         if (tela.itens.none { it.tipo != Tipo.LISTA }) {
             avisos += "este aplicativo não me mostra o que há na tela. " +
                 if (enxerga && !Regras.banco(tela.app, tela.pacote)) "Tente olhar" else "Peça para a pessoa fazer este passo, com esperar_pessoa"
         }
+        if (Regras.recusa(tela)) avisos += naoAceita(tela.app)
         if (Regras.pedeSenha(tela)) avisos += "esta tela pede senha, digital ou rosto: é com a pessoa, use esperar_pessoa"
         if (avisos.isNotEmpty()) put("aviso", avisos.joinToString(". "))
     }
@@ -257,6 +290,8 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
         val nome = normalizar(alvo)
         val usaveis = tela.itens.filter { it.tipo != Tipo.LISTA && nome.isNotEmpty() }
         val iguais = usaveis.filter { normalizar(it.nome) == nome }.ifEmpty { usaveis.filter { contem(nome, it.nome) } }
+            .ifEmpty { usaveis.filter { it.preenche && it.tipo != Tipo.CAMPO && contem(nome, it.valor) } }
+            .map { it.campo ?: it }.distinct()
         val melhores = iguais.filter { it.tipo != Tipo.TEXTO }.ifEmpty { iguais }
         return when (melhores.size) {
             1 -> tela to melhores.single()
@@ -320,6 +355,13 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
         return mesmo to juizo
     }
 
+    /** O mesmo gesto na mesma tela não dá outro resultado, e cada volta gasta o tempo e o dinheiro da pessoa. */
+    private fun semInsistir(gesto: String, tela: Tela) {
+        if (repetidas.merge("$gesto\n${tela.forma}", 1, Int::plus)!! > 2) {
+            throw NaoDeu("já fiz isso duas vezes nesta mesma tela, e ela não mudou. Tente outro caminho, ou peça para a pessoa fazer este passo, com esperar_pessoa")
+        }
+    }
+
     private fun anotarConclusao(juizo: Juizo) {
         agiu = true
         if (juizo.conclui) concluiu = true
@@ -330,11 +372,16 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
     private fun tocar(alvo: String, segurar: Boolean): String {
         val (tela, achado) = achar(alvo)
         licenca(tela)
-        if (!achado.no.ligado) throw NaoDeu("“${achado.nome}” está desligado agora. Falta preencher ou escolher algo antes")
+        exigirLigado(achado)
+        if (achado.nome.length > 2) semInsistir("tocar ${achado.id}${achado.nome}", tela) // num teclado, repetir é normal
         val (item, juizo) = permitir(tela, achado, if (segurar) Gesto.SEGURAR else Gesto.TOCAR)
         if (!celular.tocar(item!!.no, segurar)) throw NaoDeu("o aplicativo não aceitou o toque em “${item.nome}”")
         anotarConclusao(juizo)
         return "toquei em ${cortar(item.nome.ifEmpty { item.id }, 60)}"
+    }
+
+    private fun exigirLigado(item: Item) {
+        if (!item.no.ligado) throw NaoDeu("“${item.nome}” está desligado agora. Falta preencher ou escolher algo antes")
     }
 
     private fun tocarEm(x: Double, y: Double, dito: String): String {
@@ -348,19 +395,33 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
         // O que a tela diz que há nesse ponto vale mais do que o nome que a IA deu.
         val item = tela.itens.filter { it.tipo != Tipo.LISTA && it.tipo != Tipo.TEXTO && dentro(it.no.caixa) }
             .minByOrNull { it.no.caixa.largura.toLong() * it.no.caixa.altura }
+        semInsistir("ponto ${px / 40} ${py / 40}", tela)
         val (_, juizo) = permitir(tela, item, Gesto.TOCAR, dito)
         if (!celular.tocarEm(px, py)) throw NaoDeu("o celular não deixou tocar nesse ponto")
         anotarConclusao(juizo)
         return "toquei em ${cortar(item?.nome.orEmpty().ifEmpty { dito }, 60)}"
     }
 
+    /** Põe um valor num campo. A IA só diz qual: lidar com a lista e o calendário de cada aplicativo é daqui. */
     private fun escrever(alvo: String, texto: String, enter: Boolean): String {
         val (tela, campo) = achar(alvo)
-        if (campo.tipo != Tipo.CAMPO) throw NaoDeu("“${cortar(campo.nome, 60)}” não é um campo. Toque nele e veja se um campo aparece")
+        val dia = dia(texto)
+        return when {
+            campo.tipo == Tipo.CAMPO -> digitar(tela, campo, texto, enter)
+            campo.tipo == Tipo.ESCOLHA -> escolher(tela, campo, texto)
+            dia != null && (campo.tipo == Tipo.DATA || campo.tipo == Tipo.BOTAO) -> marcarDia(tela, campo, dia)
+            campo.tipo == Tipo.DATA -> throw NaoDeu("“${cortar(campo.nome, 60)}” é uma data: escreva como 2026-12-31")
+            campo.tipo == Tipo.CHAVE -> throw NaoDeu("“${cortar(campo.nome, 60)}” é de ligar e desligar: use tocar")
+            else -> throw NaoDeu("“${cortar(campo.nome, 60)}” não é um campo. Toque nele e veja se um campo aparece")
+        }
+    }
+
+    private fun digitar(tela: Tela, campo: Item, texto: String, enter: Boolean): String {
         licenca(tela)
         if (campo.no.senha || CAMPO_SECRETO.containsMatchIn(normalizar("${campo.nome} ${campo.pista}"))) {
             throw NaoDeu("esse campo é de senha ou código, e isso é só com a pessoa. Use esperar_pessoa")
         }
+        semInsistir("escrever ${campo.id} $texto", tela)
         val completo = comTelefone(texto)
         conferirDestino(tela, texto)
         if (!celular.escrever(campo.no, completo)) throw NaoDeu("o campo não aceitou o texto. Toque nele e tente de novo")
@@ -380,6 +441,118 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
         if (!celular.enter(item!!.no)) throw NaoDeu("$recado, mas o Enter não funcionou neste campo")
         anotarConclusao(juizo)
         return "$recado e apertei Enter"
+    }
+
+    /** Abre um campo que mostra uma lista ou um calendário. Se o primeiro toque não pega, o segundo é com o dedo. */
+    private fun abrirCampo(tela: Tela, campo: Item) {
+        licenca(tela)
+        exigirLigado(campo)
+        val (item, _) = permitir(tela, campo, Gesto.TOCAR)
+        val antes = ler().forma
+        for (comODedo in listOf(false, true)) {
+            if (comODedo) celular.tocarEm(item!!.no.caixa.x, item.no.caixa.y) else celular.tocar(item!!.no, false)
+            agiu = true
+            for (i in 1..7) {
+                celular.dormir(300)
+                if (ler().forma == antes) continue
+                celular.esperarQuieta()
+                return
+            }
+        }
+        throw NaoDeu("toquei em “${cortar(campo.nome, 60)}”, e nada abriu. Peça para a pessoa escolher, com esperar_pessoa")
+    }
+
+    private fun apertar(tela: Tela, item: Item) {
+        val (mesmo, juizo) = permitir(tela, item, Gesto.TOCAR)
+        if (!celular.tocar(mesmo!!.no, false)) throw NaoDeu("o aplicativo não aceitou o toque em “${cortar(item.nome, 60)}”")
+        anotarConclusao(juizo)
+        celular.esperarQuieta()
+    }
+
+    /** Uma lista ou um calendário por cima da tela ainda espera um OK. Devolve o campo, já fechado, ou null se ele não voltou. */
+    private fun fechar(campo: Item): Item? {
+        fun volta(tela: Tela) = tela.itens.firstOrNull { it.id == campo.id }
+            ?: tela.itens.firstOrNull { it.tipo == campo.tipo && it.no.recurso == campo.no.recurso && it.no.caixa == campo.no.caixa }
+        val tela = ler()
+        val confirma = tela.itens.firstOrNull { it.tipo == Tipo.BOTAO && it.no.ligado && CONFIRMA.matches(normalizar(it.nome)) }
+        if (volta(tela) != null || confirma == null) return volta(tela)
+        apertar(tela, confirma)
+        return volta(ler())
+    }
+
+    private fun escolher(tela: Tela, campo: Item, opcao: String): String {
+        if (normalizar(campo.valor) == normalizar(opcao)) return "já estava em “${campo.valor}”"
+        semInsistir("escolher ${campo.id} $opcao", tela)
+        conferirDestino(tela, opcao)
+        abrirCampo(tela, campo)
+        val antigos = tela.itens.map { "${it.tipo} ${it.nome}" }.toSet()
+        val vistas = linkedSetOf<String>()
+        var achada: Item? = null
+        var agora = ler()
+        fun procurarOpcao(): Item? {
+            val opcoes = agora.itens.filter { it.tipo != Tipo.LISTA && !it.preenche && it.nome.isNotEmpty() && "${it.tipo} ${it.nome}" !in antigos }
+            vistas += opcoes.map { cortar(it.nome, 60) }
+            opcoes.filter { normalizar(it.nome) == normalizar(opcao) }.ifEmpty { null }?.let { return it.first() }
+            val parecidas = opcoes.filter { contem(opcao, it.nome) }
+            if (parecidas.size > 1) throw NaoDeu("há mais de uma opção assim: ${parecidas.joinToString(", ") { cortar(it.nome, 60) }}. Escreva o nome inteiro")
+            return parecidas.singleOrNull()
+        }
+        // A lista abre no que já estava escolhido: a opção pode estar mais abaixo ou mais acima.
+        procura@ for (direcao in listOf(Direcao.BAIXO, Direcao.CIMA)) {
+            for (i in 0..15) {
+                achada = procurarOpcao()
+                if (achada != null) break@procura
+                val lista = agora.itens.filter { it.tipo == Tipo.LISTA }.maxByOrNull { it.no.caixa.altura } ?: break
+                if (!celular.rolar(lista.no, direcao)) break
+                celular.esperarQuieta()
+                val depois = ler()
+                if (depois.forma == agora.forma) break
+                agora = depois
+            }
+        }
+        if (achada == null) {
+            // Só volta se a lista cobriu o campo. Na página, voltar perderia o que já foi preenchido.
+            if (agora.itens.none { it.id == campo.id }) celular.tecla(Tecla.VOLTAR)
+            throw NaoDeu("“$opcao” não está na lista de “${cortar(campo.nome, 60)}”. As opções são: ${vistas.take(40).joinToString(", ")}")
+        }
+        apertar(agora, achada)
+        val ficou = fechar(campo)
+        val mostra = "${ficou?.nome} ${ficou?.valor}"
+        return when {
+            ficou == null -> "escolhi “${achada.nome}”, mas não vejo mais o campo. Confira na tela"
+            contem(achada.nome, mostra) -> "escolhi “${achada.nome}”"
+            ficou.valor.isEmpty() -> "escolhi “${achada.nome}”. Este aplicativo não mostra o que ficou escolhido"
+            else -> throw NaoDeu("toquei em “${achada.nome}”, mas o campo mostra “${cortar(ficou.valor, 80)}”")
+        }
+    }
+
+    private fun marcarDia(tela: Tela, campo: Item, dia: LocalDate): String {
+        if (dia(campo.valor) == dia) return "já estava em ${escreverDia(dia)}"
+        semInsistir("marcar ${campo.id} $dia", tela)
+        abrirCampo(tela, campo)
+        val pessoa = "Peça para a pessoa escolher, com esperar_pessoa"
+        for (i in 0..MAX_MESES) {
+            val agora = ler()
+            val mes = mesMostrado(agora.itens.map { it.nome }) ?: throw NaoDeu("abri “${cortar(campo.nome, 60)}”, mas não entendi o calendário. $pessoa")
+            val alvo = YearMonth.from(dia)
+            val dias = agora.itens.filter { it.tipo != Tipo.LISTA && !it.preenche && it.no.ligado }
+            // O dia escrito com o mês é certo. Só o número pode ser do fim do mês anterior ou do começo do seguinte.
+            val achado = dias.filter { dia(it.nome, mes.year) == dia }.let { certos -> certos.firstOrNull { it.no.texto.trim() == "${dia.dayOfMonth}" } ?: certos.firstOrNull() }
+                ?: dias.filter { mes == alvo && it.nome == "${dia.dayOfMonth}" }.let { if (dia.dayOfMonth > 15) it.lastOrNull() else it.firstOrNull() }
+            if (achado != null) {
+                apertar(agora, achado)
+                val ficou = fechar(campo)
+                val mostra = ficou?.let { dia(it.valor) ?: dia(it.nome) }
+                if (mostra != null && mostra != dia) throw NaoDeu("toquei no dia, mas o campo mostra “${cortar(ficou.valor, 40)}”")
+                return "marquei ${escreverDia(dia)}" + if (mostra == null) ", mas não consigo ler como ficou. Confira na tela" else ""
+            }
+            if (mes == alvo) throw NaoDeu("o dia ${escreverDia(dia)} não dá para escolher neste calendário")
+            val seta = (if (alvo > mes) MES_SEGUINTE else MES_ANTERIOR).let { qual ->
+                agora.itens.firstOrNull { it.tipo == Tipo.BOTAO && (qual.containsMatchIn(normalizar(it.nome)) || qual.containsMatchIn(normalizar(it.no.recurso))) }
+            } ?: throw NaoDeu("o calendário está em ${mes.monthValue}/${mes.year}, e não achei como mudar de mês. $pessoa")
+            apertar(agora, seta)
+        }
+        throw NaoDeu("${escreverDia(dia)} está longe demais neste calendário. $pessoa")
     }
 
     private fun rolar(direcao: Direcao, alvo: String): String {
@@ -434,11 +607,28 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
 
     private fun abrirApp(nome: String): String {
         val app = escolherApp(nome)
+        if (app.pacote in memoria.recusam) throw NaoDeu(naoAceita(app.nome))
+        val antes = celular.olhar().pacote
         if (!celular.abrir(app)) throw NaoDeu("o celular não abriu o ${app.nome}")
         agiu = true
         for (i in 1..20) {
-            if (celular.olhar().pacote == app.pacote) break
+            if (celular.olhar().pacote == app.pacote) return chegou(app)
             celular.dormir(300)
+        }
+        // Alguns abrem primeiro outra tela, como a de entrar na conta.
+        if (celular.olhar().pacote == antes) throw NaoDeu("pedi para abrir o ${app.nome}, mas ele não apareceu. Peça para a pessoa abrir, com esperar_pessoa")
+        return "abri o ${app.nome}"
+    }
+
+    private fun naoAceita(banco: String) = "o $banco não abre com um assistente ligado. Diga isso em uma frase e use sair_de_cena, com a chave e o valor"
+
+    /** O banco às vezes mostra a entrada e só depois o aviso de que não quer um assistente. */
+    private fun chegou(app: App): String {
+        if (Regras.banco(app.nome, app.pacote)) {
+            for (i in 1..3) {
+                celular.esperarQuieta()
+                if (app.pacote in memoria.recusam || Regras.recusa(ler())) throw NaoDeu(naoAceita(app.nome))
+            }
         }
         return "abri o ${app.nome}"
     }
@@ -658,11 +848,24 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
         return "guardei"
     }
 
-    private fun sairDeCena(nome: String, copiar: String): String {
+    private fun sairDeCena(nome: String, copiar: String, valor: String): String {
         val app = escolherApp(nome)
-        val texto = comTelefone(copiar)
-        val detalhes = listOf("Aplicativo" to app.nome, "Vou copiar" to texto.ifEmpty { "nada" }, "Depois" to "abra o Piko para me ligar de novo")
-        if (pessoa.autorizar(Cartao("Eu me desligo e você termina?", detalhes, sim = "Pode")) == Resposta.NAO) {
+        val quanto = if (valor.isEmpty()) 0L else dinheiroFalado("R$ ${valor.removePrefix("R$").trim()}").singleOrNull()?.takeIf { it > 0 }
+            ?: throw NaoDeu("“$valor” não é um valor. Escreva como 50,00")
+        val contato = Regex("\\{?(c\\d+)\\}?").matchEntire(copiar)?.let { contatos[it.groupValues[1]] }
+        val chave = if (contato != null) "+${telefone(contato.telefone)}" else comTelefone(copiar)
+        val texto = if (quanto == 0L) comTelefone(copiar) else pixCopiaECola(chavePix(chave), quanto, contato?.nome.orEmpty())
+        val detalhes = mutableListOf("Aplicativo" to app.nome)
+        if (quanto == 0L) {
+            if (texto.isNotEmpty()) detalhes += "Vou copiar" to texto
+        } else {
+            detalhes += "Valor" to emReais(quanto)
+            detalhes += "Para" to listOfNotNull(contato?.nome, chave).joinToString(", ")
+            detalhes += "No banco" to "entre em Pix, toque em “Pix copia e cola” e cole. Confira o nome antes de confirmar"
+        }
+        detalhes += "Depois" to "abra o Piko para me ligar de novo"
+        val titulo = if (texto.isEmpty()) "Me desligo e abro o ${app.nome}?" else "Eu me desligo e você termina?"
+        if (pessoa.autorizar(Cartao(titulo, detalhes, sim = "Pode")) == Resposta.NAO) {
             throw NaoDeu("a pessoa preferiu não")
         }
         celular.sairDeCena(app, texto)

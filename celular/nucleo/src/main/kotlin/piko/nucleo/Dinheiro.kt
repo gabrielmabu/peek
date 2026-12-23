@@ -42,6 +42,11 @@ fun dinheiroFalado(texto: String): Set<Long> {
     return (emDinheiro.ifEmpty { quantias }).map { it.centavos }.toSet()
 }
 
+private val PARECE_PIX = Regex("(?i)(?<=\\b(?:um|o|no|por|pelo|via|de|outro|faz|fazer|faça|manda|mandar|mande) )(?:piques?|pica|picos?|pics|picks?|pixe|pixel|pics)\\b")
+
+/** A transcrição não conhece bem a palavra “Pix”, e escreve “pique” ou “pica”. Só troca quando a frase fala de dinheiro. */
+fun ouvirPix(texto: String): String = if (dinheiroFalado(texto).isEmpty()) texto else PARECE_PIX.replace(texto, "Pix")
+
 private class Quantia(val centavos: Long, val dinheiro: Boolean)
 
 private fun quantias(texto: String): List<Quantia> {

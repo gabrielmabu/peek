@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -12,6 +13,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.PowerManager
 import android.provider.Settings
 import android.text.InputType
 import android.util.TypedValue
@@ -27,6 +29,7 @@ import android.widget.TextView
 class InicioActivity : Activity() {
     private lateinit var config: Config
     private lateinit var lista: LinearLayout
+    private var volta = false // a pessoa foi a outra tela resolver algo, e quer encontrar esta quando voltar
 
     override fun onCreate(guardado: Bundle?) {
         super.onCreate(guardado)
@@ -49,7 +52,23 @@ class InicioActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        volta = false
         montar()
+    }
+
+    /**
+     * Em alguns celulares, fechar um aplicativo na lista de recentes mata tudo o que é dele, e o Piko iria junto.
+     * Por isso esta tela sai da lista assim que a pessoa a deixa.
+     */
+    override fun onStop() {
+        super.onStop()
+        val apagou = !getSystemService(PowerManager::class.java).isInteractive
+        if (!volta && !apagou && !isChangingConfigurations) finishAndRemoveTask()
+    }
+
+    private fun pedir(permissao: String) {
+        volta = true
+        requestPermissions(arrayOf(permissao), 1)
     }
 
     override fun onRequestPermissionsResult(codigo: Int, permissoes: Array<String>, respostas: IntArray) {
@@ -71,23 +90,25 @@ class InicioActivity : Activity() {
             if (temChave) "Usando ${IAS.getValue(config.ia).nome}." else "Escolha quem vai pensar por ele e cole a sua chave.",
             temChave, if (temChave) "Trocar" else "Escolher", ::escolherIa,
         )
-        passo("Microfone", "Só abre quando você toca no mascote ou quando ele faz uma pergunta.", tem(Manifest.permission.RECORD_AUDIO), "Permitir") {
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
+        passo("Microfone", "Só abre quando você toca no mascote ou quando ele faz uma pergunta.", tem(Manifest.permission.RECORD_AUDIO), "Permitir") { pedir(Manifest.permission.RECORD_AUDIO) }
+        val vivo = PikoServico.vivo != null
+        if (!vivo && PikoServico.permitido(this)) {
+            passo("Ver e tocar na tela", "O celular me parou, mas a chave ficou ligada. Na tela que vai abrir, desligue o Piko e ligue de novo.", false, "Abrir", ::abrirAcessibilidade)
+        } else {
+            passo("Ver e tocar na tela", "É o que deixa o Piko usar os aplicativos por você.", vivo, "Ligar", ::explicarAcessibilidade)
+            if (!vivo) ajudaDaAcessibilidade()
         }
-        passo("Ver e tocar na tela", "É o que deixa o Piko usar os aplicativos por você.", PikoServico.vivo != null, "Ligar", ::explicarAcessibilidade)
-        if (PikoServico.vivo == null) ajudaDaAcessibilidade()
+        partidaAutomatica()?.let { tela ->
+            passo("Continuar ligado", "Este celular me desliga quando você fecha os aplicativos. Na lista que vai abrir, ligue o Piko.", null, "Abrir a lista") { abrir(tela) }
+        }
 
         titulo("Se quiser")
-        passo("Contatos", "Para achar “a Maria” pelo nome. O número não vai para a IA.", tem(Manifest.permission.READ_CONTACTS), "Permitir") {
-            requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 2)
-        }
+        passo("Contatos", "Para achar “a Maria” pelo nome. O número não vai para a IA.", tem(Manifest.permission.READ_CONTACTS), "Permitir") { pedir(Manifest.permission.READ_CONTACTS) }
         passo("Arquivos", "Para achar, enviar e mandar para a lixeira fotos e documentos. Ele nunca apaga sem o seu dedo.", Environment.isExternalStorageManager(), "Permitir") {
             abrir(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
         }
         if (Build.VERSION.SDK_INT >= 33) {
-            passo("Avisos", "Para lembrar você de me ligar de novo depois de usar um banco que não me aceita.", tem(Manifest.permission.POST_NOTIFICATIONS), "Permitir") {
-                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 3)
-            }
+            passo("Avisos", "Para lembrar você de me ligar de novo depois de usar um banco que não me aceita.", tem(Manifest.permission.POST_NOTIFICATIONS), "Permitir") { pedir(Manifest.permission.POST_NOTIFICATIONS) }
         }
         passo("Voz do Piko", if (config.fala) "Ele responde falando." else "Ele responde só por escrito.", null, if (config.fala) "Desligar" else "Ligar") {
             config.fala = !config.fala
@@ -166,12 +187,21 @@ class InicioActivity : Activity() {
     private fun explicarAcessibilidade() {
         AlertDialog.Builder(this).setTitle("Antes de ligar").setMessage(getString(R.string.servico) +
             "\n\nNa próxima tela, toque em Piko (pode estar em “Apps baixados” ou “Apps instalados”) e ligue a chave.")
-            .setPositiveButton("Concordo, abrir") { _, _ ->
-                ligando = true
-                abrir(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            }
+            .setPositiveButton("Concordo, abrir") { _, _ -> abrirAcessibilidade() }
             .setNegativeButton("Agora não", null).show()
     }
+
+    private fun abrirAcessibilidade() {
+        ligando = true
+        // O Android puro usa isto para mostrar onde o Piko está na lista. Os outros ignoram.
+        val eu = ComponentName(this, PikoServico::class.java).flattenToString()
+        val realce = Bundle().apply { putString(":settings:fragment_args_key", eu) }
+        abrir(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).putExtra(":settings:fragment_args_key", eu).putExtra(":settings:show_fragment_args", realce))
+    }
+
+    /** A lista da Xiaomi de quem pode ficar ligado. Nos outros celulares ela não existe. */
+    private fun partidaAutomatica() = Intent("miui.intent.action.OP_AUTO_START").addCategory(Intent.CATEGORY_DEFAULT).setPackage("com.miui.securitycenter")
+        .takeIf { packageManager.resolveActivity(it, 0) != null }
 
     private fun ajudaDaAcessibilidade() = quadro {
         addView(texto("Apareceu “configuração restrita”?", 17f, forte = true))
@@ -187,11 +217,15 @@ class InicioActivity : Activity() {
 
     private fun paginaDoAplicativo() = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
 
-    private fun abrir(pedido: Intent) = try {
-        startActivity(pedido)
-    } catch (_: ActivityNotFoundException) {
-        // Alguns fabricantes tiram a página direta: a geral existe em todos.
-        startActivity(Intent(Settings.ACTION_SETTINGS))
+    private fun abrir(pedido: Intent) {
+        volta = true
+        try {
+            startActivity(pedido)
+        } catch (_: ActivityNotFoundException) {
+            startActivity(Intent(Settings.ACTION_SETTINGS)) // alguns fabricantes tiram a página direta: a geral existe em todos
+        } catch (_: SecurityException) {
+            startActivity(Intent(Settings.ACTION_SETTINGS))
+        }
     }
 
     // --- o que ele guardou ---
@@ -199,7 +233,8 @@ class InicioActivity : Activity() {
     private fun guardadas() {
         val notas = config.notas
         val liberados = config.liberados
-        if (notas.isEmpty() && liberados.isEmpty()) return
+        val recusam = config.recusam
+        if (notas.isEmpty() && liberados.isEmpty() && recusam.isEmpty()) return
         titulo("O que ele guardou")
         notas.forEach { nota ->
             quadro {
@@ -207,12 +242,16 @@ class InicioActivity : Activity() {
                 addView(pilula("Esquecer", forte = false).apply { setOnClickListener { config.notas -= nota; montar() } }, embaixo(12))
             }
         }
-        if (liberados.isNotEmpty()) {
-            quadro {
-                addView(texto("Aplicativos que ele usa sem perguntar", 17f, forte = true))
-                addView(texto(liberados.joinToString("\n", transform = ::nomeDo), 16f, cor = Painel.CLARO).apply { setPadding(0, dp(4), 0, 0) })
-                addView(pilula("Voltar a perguntar", forte = false).apply { setOnClickListener { config.liberados = emptySet(); montar() } }, embaixo(12))
-            }
+        aplicativos("Aplicativos que ele usa sem perguntar", liberados, "Voltar a perguntar") { config.liberados = emptySet() }
+        aplicativos("Bancos que não abrem com ele ligado", recusam, "Tentar de novo") { config.recusam = emptySet() }
+    }
+
+    private fun aplicativos(titulo: String, quais: Set<String>, botao: String, esquecer: () -> Unit) {
+        if (quais.isEmpty()) return
+        quadro {
+            addView(texto(titulo, 17f, forte = true))
+            addView(texto(quais.joinToString("\n", transform = ::nomeDo), 16f, cor = Painel.CLARO).apply { setPadding(0, dp(4), 0, 0) })
+            addView(pilula(botao, forte = false).apply { setOnClickListener { esquecer(); montar() } }, embaixo(12))
         }
     }
 
@@ -227,6 +266,16 @@ class InicioActivity : Activity() {
         quadro {
             addView(texto(EXEMPLOS, 17f).apply { setLineSpacing(dp(6).toFloat(), 1f) })
             addView(texto("Toque no mascote para falar. Segure para escrever ou desligar. Arraste para mudar de lugar.", 16f, cor = Painel.CLARO).apply { setPadding(0, dp(12), 0, 0) })
+        }
+        quadro {
+            addView(texto("Seu banco não abre comigo ligado?", 17f, forte = true))
+            addView(
+                texto(
+                    "Peça o Pix assim mesmo: eu copio o Pix pronto, me desligo e abro o banco para você colar. Para me ligar e desligar rápido, " +
+                        "ative o atalho do Piko na tela de acessibilidade e segure os dois botões de volume por três segundos.",
+                    16f, cor = Painel.CLARO,
+                ).apply { setPadding(0, dp(4), 0, 0) },
+            )
         }
         val gasto = config.gastoDeHoje
         if (gasto > 0) lista.addView(texto("Gasto de hoje: US$ %.3f, pelo preço cheio da IA.".format(gasto), 15f, cor = Painel.CLARO).apply { setPadding(dp(4), dp(18), 0, 0) })

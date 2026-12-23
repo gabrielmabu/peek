@@ -35,6 +35,7 @@ import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
 import android.view.accessibility.AccessibilityNodeInfo.RangeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.EditorInfo
+import piko.nucleo.Abre
 import piko.nucleo.Aparelho
 import piko.nucleo.App
 import piko.nucleo.Arquivo
@@ -143,7 +144,19 @@ class Celular(private val servico: PikoServico, private val painel: Painel) : Ap
             focado = n.isFocused,
             filhos = filhos,
             origem = n,
+            abre = abre(n),
+            lista = n.collectionInfo != null || LISTAS.containsMatchIn(n.className ?: ""),
         )
+    }
+
+    /** O Chrome diz o papel de cada pedaço da página. Nos aplicativos, quem diz é a classe. */
+    private fun abre(n: AccessibilityNodeInfo): Abre {
+        val papel = n.extras.getCharSequence("AccessibilityNodeInfo.chromeRole")?.toString()
+        return when {
+            papel == "date" -> Abre.CALENDARIO
+            papel == "comboBoxSelect" || papel == "comboBoxMenuButton" || papel == null && n.className == "android.widget.Spinner" -> Abre.OPCOES
+            else -> Abre.NADA
+        }
     }
 
     /** A roda que gira sem dizer quanto falta. Do Android 16 em diante, ela diz que é desse tipo. */
@@ -503,9 +516,7 @@ class Celular(private val servico: PikoServico, private val painel: Painel) : Ap
             servico.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Piko", copiar))
         }
         avisarComoVoltar()
-        abrir(app)
-        Thread.sleep(800) // quem abre o aplicativo é o serviço: ele só pode sair depois
-        servico.disableSelf()
+        servico.startActivity(SairActivity.para(servico, app.pacote))
     }
 
     private fun avisarComoVoltar() {
@@ -520,6 +531,7 @@ class Celular(private val servico: PikoServico, private val painel: Painel) : Ap
     private companion object {
         const val SISTEMA = "com.android.systemui"
         const val SEM_WHATSAPP = "o WhatsApp não está instalado neste celular"
+        val LISTAS = Regex("(?:ListView|RecyclerView|GridView)$")
         val ROLAGENS = listOf(
             AccessibilityAction.ACTION_SCROLL_FORWARD, AccessibilityAction.ACTION_SCROLL_BACKWARD, AccessibilityAction.ACTION_SCROLL_DOWN,
             AccessibilityAction.ACTION_SCROLL_UP, AccessibilityAction.ACTION_SCROLL_LEFT, AccessibilityAction.ACTION_SCROLL_RIGHT,

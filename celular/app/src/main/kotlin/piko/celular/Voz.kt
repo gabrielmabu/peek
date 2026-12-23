@@ -167,7 +167,9 @@ class Voz(private val contexto: Context) {
         novo.startListening(
             Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR").putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, contexto.packageName),
+                .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, contexto.packageName)
+                // Do Android 13 em diante, ajuda a acertar o que ele costuma ouvir errado.
+                .putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, arrayListOf("Pix", "Piko", "WhatsApp")),
         )
     }
 

@@ -1,8 +1,11 @@
 package piko.celular
 
 import android.accessibilityservice.AccessibilityService
+import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
 
 /** O serviço que o Android liga quando a pessoa permite. Sem ele, o Piko não vê nem toca em nada. */
@@ -41,5 +44,10 @@ class PikoServico : AccessibilityService() {
         /** O serviço ligado, ou null. A tela do Piko mostra por aqui se falta ligar. */
         var vivo: PikoServico? = null
             private set
+
+        /** Está ligado nos ajustes do Android? Alguns celulares matam o serviço e deixam a chave como ligada. */
+        fun permitido(contexto: Context) =
+            Settings.Secure.getString(contexto.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty().split(':')
+                .any { ComponentName.unflattenFromString(it) == ComponentName(contexto, PikoServico::class.java) }
     }
 }

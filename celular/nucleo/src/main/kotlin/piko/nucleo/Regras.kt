@@ -151,6 +151,12 @@ private val COMPROVA = Regex(
 )
 private val DESLIZE = Regex("\\b(?:deslize|arraste|segure|slide|swipe|hold)\\b.{0,30}\\b(?:pagar|confirmar|enviar|transferir|concluir|pay|confirm|send)\\b")
 
+/** O banco fecha ou avisa quando há um assistente ligado. É direito dele. */
+private val RECUSA = Regex(
+    "\\b(?:app|apps|aplicativos?|programas?)\\b.{0,40}\\b(?:malicios|suspeit|perigos|acessibilidade)\\w*|\\bacesso remoto\\b|" +
+        "\\b(?:servico|recurso|permiss|opc|desativ|deslig)\\w*\\b.{0,40}\\bacessibilidade\\b|\\bacessibilidade\\b.{0,40}\\b(?:ativ|ligad|habilitad|desativ|deslig)\\w*",
+)
+
 private enum class Classe { NADA, GRAVA, INSTALA, APAGA, PAGA }
 
 private fun classe(rotulo: String, inteiro: Boolean = false): Classe {
@@ -179,6 +185,9 @@ object Regras {
     fun banco(app: String, pacote: String) =
         PACOTE_DE_BANCO.containsMatchIn(pacote) || BANCO.containsMatchIn(normalizar(app))
 
+    /** Este banco não quer abrir com o Piko ligado? */
+    fun recusa(tela: Tela) = banco(tela.app, tela.pacote) && RECUSA.containsMatchIn(tela.normal)
+
     fun navegador(pacote: String) = NAVEGADOR.containsMatchIn(pacote)
 
     /** Cofre de senhas não se lê nem se toca. */
@@ -202,7 +211,7 @@ object Regras {
      */
     fun comprova(tela: Tela, esperados: Set<Long> = emptySet()): Boolean {
         if (pedeSenha(tela)) return false
-        val diz = tela.itens.any { it.tipo != Tipo.CAMPO && it.partes.isEmpty() && COMPROVA.containsMatchIn(normalizar(it.nome)) }
+        val diz = tela.itens.any { !it.preenche && it.partes.isEmpty() && COMPROVA.containsMatchIn(normalizar(it.nome)) }
         val mostrados = operacao(tela).valores
         return diz && (esperados.isEmpty() || mostrados.isEmpty() || mostrados.any { it in esperados })
     }
@@ -225,7 +234,7 @@ object Regras {
         var rotulo = ""
         for (item in tela.itens) {
             if (item.tipo == Tipo.LISTA) continue
-            val texto = if (item.tipo == Tipo.CAMPO) item.valor else item.nome
+            val texto = if (item.preenche) item.valor else item.nome
             val limpo = normalizar(texto)
             val soValor = limpo.replace(Regex("[\\d\\s]|r\\$"), "").isEmpty()
             val quantias = valores(texto).filter { it > 0 }
@@ -428,7 +437,8 @@ object Regras {
         val escritos = tela.itens.filter { it.tipo == Tipo.CAMPO && it.valor.isNotEmpty() && !ehBusca(it) }
         val detalhes = mutableListOf<Pair<String, String>>()
         if (mensagem) {
-            if (tela.topo.isNotEmpty()) detalhes += "Para" to cortar(tela.topo, 80)
+            // Um nome errado aqui faria a pessoa mandar para quem ela não quer.
+            detalhes += "Para" to if (tela.topoIncerto) "não consegui ler. Confira o nome no alto da conversa" else cortar(tela.topo, 80)
             escritos.forEach { detalhes += (if (escritos.size == 1) "Mensagem" else it.nome.ifEmpty { "Texto" }) to cortar(it.valor, 400) }
         } else {
             detalhes += "Aplicativo" to tela.app
@@ -438,15 +448,20 @@ object Regras {
             titulo = if (mensagem) "Enviar?" else "Tocar em “${cortar(nome, 40)}”?",
             detalhes = detalhes,
             sim = if (mensagem) "Enviar" else cortar(nome, 24),
-            prova = (if (mensagem) tela.topo else "") + escritos.joinToString { it.valor },
+            prova = (if (mensagem && !tela.topoIncerto) tela.topo else "") + escritos.joinToString { it.valor },
         )
+        // Há bancos que fazem Pix por mensagem: ali, uma frase enviada pode mover dinheiro.
+        if (mensagem && !tela.topoIncerto && BANCO.containsMatchIn(normalizar(tela.topo))) {
+            val aviso = "A conversa é com um banco. Uma mensagem aqui pode mover dinheiro."
+            return Juizo(Peso.TOQUE, cartao = Cartao(cartao.titulo, cartao.detalhes, listOf(aviso), soToque = true, sim = cartao.sim, prova = cartao.prova), conclui = true)
+        }
         return Juizo(Peso.VOZ, cartao = cartao, conclui = true)
     }
 
     /** O que está escrito em volta, para a pessoa saber do que se trata. */
     private fun naTela(tela: Tela): List<Pair<String, String>> {
-        val campos = tela.itens.filter { it.tipo == Tipo.CAMPO && it.valor.isNotEmpty() && !ehBusca(it) }
-            .map { cortar(it.nome.ifEmpty { "Escrito" }, 30) to cortar(it.valor, 160) }.take(4)
+        val campos = tela.itens.filter { it.preenche && it.valor.isNotEmpty() && !ehBusca(it) }
+            .map { cortar(it.nome.ifEmpty { "Escrito" }, 30) to cortar(it.valor, 160) }.take(6)
         if (campos.isNotEmpty()) return (if (tela.topo.isEmpty()) emptyList() else listOf("Tela" to cortar(tela.topo, 80))) + campos
         val textos = tela.itens.filter { it.tipo == Tipo.TEXTO }.map { it.nome }.filter { it.length > 1 }.take(4)
         return if (textos.isEmpty()) emptyList() else listOf("Na tela" to cortar(textos.joinToString(". "), 200))

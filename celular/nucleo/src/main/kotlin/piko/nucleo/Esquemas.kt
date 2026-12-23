@@ -70,8 +70,9 @@ val FERRAMENTAS: Map<String, Ferramenta> = linkedMapOf(
     ),
     f(
         "escrever",
-        "Escreve num campo, no lugar do que havia. Para o telefone de um contato, escreva o código entre chaves: {c1}. " +
-            "enter=true aperta o Enter do teclado no fim: serve para pesquisar, e em conversa isso envia, com autorização.",
+        "Põe um valor num campo, no lugar do que havia. Numa lista suspensa, abre e escolhe a opção com esse texto. Numa data, " +
+            "escreva como 2026-12-31, e o dia é marcado no calendário. Para o telefone de um contato, escreva o código entre " +
+            "chaves: {c1}. enter=true aperta o Enter do teclado no fim: serve para pesquisar, e em conversa isso envia, com autorização.",
         "alvo" to ALVO,
         "texto" to texto("o texto"),
         "enter" to simNao("apertar Enter no fim"),
@@ -179,9 +180,10 @@ val FERRAMENTAS: Map<String, Ferramenta> = linkedMapOf(
     ),
     f(
         "sair_de_cena",
-        "Para quando o banco não funciona com um assistente ligado. Copia a chave Pix ou outro texto, desliga o Piko e abre o " +
-            "aplicativo, para a pessoa terminar sozinha. Só com o acordo dela, e é a última coisa do pedido.",
+        "Para quando o banco não funciona com um assistente ligado. Copia o Pix pronto ou outro texto, desliga o Piko e só então " +
+            "abre o aplicativo, para a pessoa colar e terminar sozinha. Só com o acordo dela, e é a última coisa do pedido.",
         "app" to texto("nome do aplicativo"),
-        "copiar" to texto("o que ela vai colar lá, ou vazio. Aceita {c1}"),
+        "copiar" to texto("a chave Pix, ou o texto que ela vai colar lá, ou vazio. Aceita {c1}"),
+        "valor" to texto("o valor do Pix, como 50,00, ou vazio se não for Pix"),
     ),
 )

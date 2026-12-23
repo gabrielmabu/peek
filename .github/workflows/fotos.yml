@@ -1,19 +1,16 @@
-name: Página no navegador (temporário)
+name: Janela de fotos (temporário)
 on:
   push:
-    paths: [".github/workflows/pagina.yml"]
+    paths: [".github/workflows/fotos.yml"]
 permissions:
   contents: read
 jobs:
-  pagina:
-    name: Android ${{ matrix.android }} ${{ matrix.navegador }}
+  fotos:
+    name: Android ${{ matrix.android }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { android: 34, navegador: da-imagem }
-          - { android: 36, navegador: da-imagem }
-          - { android: 36, navegador: novo }
+        android: [30, 34, 35, 36]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -34,7 +31,7 @@ jobs:
           antes = "        if (acao in n.actionList && painel.tocando { n.performAction(acao.id) }) return true\n"
           assert t.count(antes) == 1
           t = t.replace("        leitura.quantos++\n", """        leitura.quantos++
-                  val conta = "NO $fundo ${n.className} clica=${n.isClickable} edita=${n.isEditable} marca=${n.isCheckable} rola=${n.isScrollable} abre=${n.canOpenPopup()} dica=${n.hintText} mostraDica=${n.isShowingHintText} texto=${n.text} descr=${n.contentDescription} estado=${n.stateDescription} entrada=${n.inputType} de=${n.labeledBy?.text} titulo=${n.paneTitle} papel=${n.extras?.getCharSequence("AccessibilityNodeInfo.roleDescription")} chrome=${n.extras?.getCharSequence("AccessibilityNodeInfo.chromeRole")} id=${n.viewIdResourceName} acoes=${n.actionList.map { it.id }.filter { it < 1000000 }} filhos=${n.childCount} em=${n.packageName}"
+                  val conta = "NO $fundo ${n.className} clica=${n.isClickable} edita=${n.isEditable} marca=${n.isCheckable} rola=${n.isScrollable} abre=${n.canOpenPopup()} dica=${n.hintText} mostraDica=${n.isShowingHintText} texto=${n.text} descr=${n.contentDescription} estado=${n.stateDescription} entrada=${n.inputType} de=${n.labeledBy?.text} titulo=${n.paneTitle} selecionado=${n.isSelected} papel=${n.extras?.getCharSequence("AccessibilityNodeInfo.roleDescription")} chrome=${n.extras?.getCharSequence("AccessibilityNodeInfo.chromeRole")} id=${n.viewIdResourceName} acoes=${n.actionList.map { it.id }.filter { it < 1000000 }} filhos=${n.childCount} em=${n.packageName}"
                   if (contados.add(conta)) android.util.Log.i("Gravada", conta)
           """).replace("    private class Leitura {", "    private val contados = mutableSetOf<String>()\n\n    private class Leitura {")
           open(arquivo, "w", encoding="utf-8").write(t)
@@ -47,20 +44,11 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -yq libpulse0 libnss3 libxkbfile1 python3-pil >/dev/null
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           celular/testes/emulador.sh ${{ matrix.android }}
-      - if: matrix.navegador == 'novo'
-        name: Chromium de agora
-        run: |
-          base=https://commondatastorage.googleapis.com/chromium-browser-snapshots/AndroidDesktop_x64
-          curl -sSfL --retry 3 -o chrome.zip "$base/$(curl -sSf "$base/LAST_CHANGE")/chrome-android-desktop.zip"
-          unzip -l chrome.zip | grep -i apk || true
-          unzip -qoj chrome.zip '*ChromePublic*.apk' -d navegador || true
-          ls -la navegador
-          for a in navegador/*.apk; do adb install -r "$a" && break; done
       - if: always()
-        name: A página, com o Piko
+        name: A janela de fotos, com o Piko
         run: |
           mkdir -p apks && find celular/app/build/outputs celular/mentira/build/outputs -name '*.apk' -exec cp {} apks/ \;
-          python3 celular/testes/e2e.py apks pagina || true
+          python3 celular/testes/e2e.py apks fotos || true
           adb logcat -d -s Gravada:I | cut -c1-1200
         env: { FOTOS: fotos }
       - if: always()

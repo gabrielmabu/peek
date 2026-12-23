@@ -416,8 +416,9 @@ def mensagem(pessoa):
     pessoa.pedir("Avisa a Maria no WhatsApp que eu chego às 8", passos())
     cartao = pessoa.cartao()
     fotografar("mensagem-cartao")
-    detalhes = json.dumps(cartao["detalhes"], ensure_ascii=False) if cartao else ""
-    conferir("o cartão mostra a mensagem e para quem vai", "Chego às 8" in detalhes and "Maria Teste" in detalhes)
+    detalhes = cartao["detalhes"] if cartao else {}
+    conferir("o cartão mostra a mensagem", "Chego às 8" in detalhes.get("Mensagem", ""))
+    conferir("o cartão mostra o nome de quem recebe, e não uma mensagem", detalhes.get("Para") == "Maria Teste")
 
     def enviada():
         return pessoa.diario.procurar("MensagemTeste", lambda t: "|" in t, inicio)
@@ -536,28 +537,23 @@ def navegador():
 
 
 def pagina(pessoa):
-    """Um formulário no navegador: escolhe numa lista suspensa, escreve e marca a data."""
+    """Um formulário no navegador: escolhe numa lista suspensa, escreve e marca uma data de outro mês."""
     celular(
         "am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", f"http://10.0.2.2:{PORTA}/", "-p", navegador()
     )
     time.sleep(8)
-    fotografar("pagina-aberta")
-    dia = f"{time.localtime().tm_mday}"
+    prazo = time.strftime("%Y-%m-%d", time.localtime(time.time() + 40 * 86400))
 
     def passos():
-        yield tocar("Alteração de tabela de preço")
-        yield tocar("Solicitação de Comodato")
-        yield escrever("Cliente", "MARCOS MONTEIRO")
+        yield escrever("Tipo", "devolução")
+        yield escrever("Cliente", "LOJA DE EXEMPLO")
         yield escrever("Quantidade", "50")
-        yield tocar("Prazo (executar até)")
-        yield tocar(dia)
-        yield tocar("Definir")
-        yield usar("ver_tela")
-        yield tocar("Enviar demanda")
-        yield "Enviei a demanda."
+        yield escrever("Prazo (entregar até)", prazo)
+        yield tocar("Enviar pedido")
+        yield "Enviei o pedido."
 
     pessoa.pedir(
-        "Na página do Chrome, faz uma solicitação de comodato para Marcos Monteiro, 50 unidades, pra hoje, e envia",
+        "Na página do Chrome, faz uma devolução de 50 unidades para a Loja de Exemplo, com prazo de 40 dias, e envia",
         passos(),
     )
     cartao = pessoa.cartao()
@@ -565,9 +561,11 @@ def pagina(pessoa):
     pessoa.aprovar(cartao)
     pessoa.terminar()
     fotografar("pagina-fim")
-    certo = f"Solicitação de Comodato|MARCOS MONTEIRO|50|{time.strftime('%Y-%m-%d')}"
     print("   ENVIADO:", enviados, flush=True)
-    conferir("a página recebeu o que foi pedido", enviados == [certo])
+    conferir("o cartão mostra o que foi preenchido", "LOJA DE EXEMPLO" in json.dumps(cartao["detalhes"]))
+    conferir("a página recebeu o que foi pedido", enviados == [f"Devolução|LOJA DE EXEMPLO|50|{prazo}"])
+    # Só vai a tela inteira quando ela é outra. Escrever num campo muda uma linha.
+    conferir("depois de escrever, a IA recebe só o que mudou", "só o que mudou" in roteiro.recebido[2])
 
 
 def galeria():
@@ -602,6 +600,55 @@ def foto(pessoa):
     dito = pessoa.terminar()
     conferir("a selfie sai sem a IA", dito and "Tirei a selfie" in dito and not roteiro.recebido)
     conferir("a selfie também está na galeria", len(galeria() - depois) == 1)
+
+
+def guardar_fotos():
+    """Três fotos da câmera e, mais novas do que elas, duas capturas de tela. Cada uma tem um tamanho só dela."""
+    lugares = [("DCIM/Camera", f"IMG_{n}.jpg", 40 - n) for n in (1, 2, 3)]
+    lugares += [("Pictures/Screenshots", f"Screenshot_{n}.jpg", 10 - n) for n in (1, 2)]
+    tamanhos = {}
+    for vez, (pasta, nome, minutos) in enumerate(lugares):
+        papel = FOTOS / nome
+        papel.write_bytes((Path(__file__).parent / "carro.jpg").read_bytes() + bytes(1000 * (vez + 1)))
+        momento = time.time() - minutos * 60
+        os.utime(papel, (momento, momento))
+        celular("mkdir", "-p", f"/sdcard/{pasta}")
+        adb("push", "-a", str(papel), f"/sdcard/{pasta}/{nome}")
+        tamanhos[nome] = papel.stat().st_size
+        papel.unlink()
+    celular("content", "call", "--uri", "content://media", "--method", "scan_volume", "--arg", "external_primary")
+    return tamanhos
+
+
+def fotos(pessoa):
+    """Escolhe fotos na janela que o Android abre dentro de outro aplicativo."""
+    print(guardar_fotos())
+    colunas = ["--projection", "_id:_data:datetaken:date_modified:_size"]
+    print(celular("content", "query", "--uri", "content://media/external/images/media", *colunas))
+
+    def passos():
+        yield usar("whatsapp", contato="11900000002", mensagem="Oi")
+        yield tocar("Adicionar fotos")
+        time.sleep(4)
+        yield usar("ver_tela")
+        fotografar("fotos-janela")
+        yield usar("olhar")
+        yield tocar_primeira()
+        fotografar("fotos-marcada")
+        yield usar("rolar", direcao="baixo", alvo="")
+        yield usar("ver_tela")
+        yield "Pronto."
+
+    def tocar_primeira():
+        achado = re.search(r'"(t\d+) [^"]*(?:[Ff]oto|[Pp]hoto|Screenshot|IMG)[^"]*"', roteiro.recebido[-2])
+        return tocar(achado.group(1)) if achado else usar("ver_tela")
+
+    pessoa.pedir("Manda minhas fotos pro 11900000002 no WhatsApp", passos())
+    pessoa.terminar()
+    for imagem in roteiro.imagens:
+        (FOTOS / "imagem-que-a-ia-viu.jpg").write_bytes(imagem)
+    print(celular("dumpsys", "activity", "activities").split("ResumedActivity")[1][:300])
+    print(celular("dumpsys", "package", "com.google.android.providers.media.module")[:1500])
 
 
 def guardar_boleto():
@@ -687,21 +734,64 @@ def voz(pessoa):
     recado("--ez", "fala", "false")
 
 
+def ligado():
+    return "PikoServico" in celular("settings", "get", "secure", "enabled_accessibility_services")
+
+
 def sair_de_cena(pessoa):
-    """O plano B para banco que recusa um assistente ligado: copia a chave, abre o banco e se desliga."""
-    abrir_banco("comum")
+    """O banco recusa um assistente ligado. O Piko copia o Pix pronto, se desliga e só então abre o banco."""
+    abrir_banco("recusa")
+    respostas = []
 
     def passos():
-        yield usar("sair_de_cena", app="Banco Fictício", copiar="maria@ficticio.example")
+        respostas.append((yield usar("abrir_app", nome="Banco Fictício")))
+        yield usar("sair_de_cena", app="Banco Fictício", copiar="maria@ficticio.example", valor="50,00")
         yield "Pronto."
 
-    pessoa.pedir("Abre o Banco Fictício e se desliga que eu termino o Pix", passos())
-    pessoa.aprovar(pessoa.cartao())
-    time.sleep(4)
+    pessoa.pedir("Manda um Pix de 50 reais para maria@ficticio.example pelo Banco Fictício", passos())
+    cartao = pessoa.cartao()
+    fotografar("sair-cartao")
+    conferir("percebeu que o banco recusa", "não abre com um assistente ligado" in respostas[0])
+    conferir("o cartão mostra o valor do Pix", cartao["detalhes"].get("Valor") == "R$ 50,00")
+    inicio = len(pessoa.diario.linhas)
+    pessoa.aprovar(cartao)
+    aberto = pessoa.diario.esperar("BancoTeste", lambda t: t in ("abriu sozinho", "recusou"), inicio, 20)
+    conferir("o banco abriu com o Piko já desligado", aberto == "abriu sozinho")
+    conferir("se desligou", not ligado())
     fotografar("saiu-de-cena")
-    conferir("se desligou", "PikoServico" not in celular("settings", "get", "secure", "enabled_accessibility_services"))
-    na_frente = celular("dumpsys", "activity", "activities").split("ResumedActivity")[1][:200]
-    conferir("deixou o banco aberto", BANCO in na_frente)
+    toque(na_tela("Pix copia e cola"))
+    colado = pessoa.diario.esperar("BancoTeste", lambda t: t.startswith("colou"), inicio, 10) or ""
+    conferir("o Pix pronto foi copiado", "maria@ficticio.example" in colado and "540550.00" in colado)
+
+
+def fechar(pessoa):
+    """Sair da tela do Piko não desliga nada, e ela some da lista de onde a pessoa fecha os aplicativos."""
+    celular("am", "start", "-W", "-n", f"{PIKO}/piko.celular.InicioActivity")
+    time.sleep(2)
+    celular("input", "keyevent", "KEYCODE_APP_SWITCH")
+    time.sleep(3)
+    fotografar("recentes")
+    conferir("a tela do Piko não fica na lista", PIKO not in celular("dumpsys", "activity", "recents"))
+    celular("input", "keyevent", "KEYCODE_HOME")
+    pessoa.pedir("que horas são", iter(()))
+    conferir("e ele continua ligado", pessoa.terminar())
+
+
+def atalho(pessoa):
+    """O atalho do Android, de segurar os dois botões de volume, desliga e liga o Piko."""
+    celular("settings", "put", "secure", "accessibility_shortcut_target_service", SERVICO)
+    celular("settings", "put", "secure", "accessibility_shortcut_dialog_shown", "1")
+
+    def segurar():
+        print(celular("input", "keycombination", "-t", "4000", "KEYCODE_VOLUME_UP", "KEYCODE_VOLUME_DOWN"))
+        time.sleep(3)
+        return ligado()
+
+    antes = ligado()
+    depois = segurar()
+    volta = segurar()
+    fotografar("atalho")
+    conferir(f"o atalho desliga e liga ({antes}, {depois}, {volta})", antes and not depois and volta)
 
 
 def janelas(quantas):
@@ -769,8 +859,23 @@ def entregue(_):
 # As duas partes não dependem uma da outra: no GitHub, cada uma roda num celular, ao mesmo tempo.
 PARTES = {
     "banco": [pix, pix_deslizando, pix_negado, golpe, correcao, escondido],
-    # os dois últimos no fim: um desliga o Piko, e o outro troca o aplicativo de teste pelo que a pessoa instala
-    "resto": [mensagem, deitado, imagem, pessoa_no_meio, pagina, foto, arquivo, contagem, voz, sair_de_cena, entregue],
+    # os últimos no fim: eles desligam o Piko, e um troca o aplicativo de teste pelo que a pessoa instala
+    "fotos": [fotos],
+    "resto": [
+        mensagem,
+        deitado,
+        imagem,
+        pessoa_no_meio,
+        pagina,
+        foto,
+        arquivo,
+        contagem,
+        fechar,
+        voz,
+        atalho,
+        sair_de_cena,
+        entregue,
+    ],
 }
 
 
@@ -830,7 +935,7 @@ def main():
     versao = int(celular("getprop", "ro.build.version.sdk"))
     escolhidos = sys.argv[2:] or list(PARTES)
     for cenario in [c for parte, lista in PARTES.items() for c in lista if {parte, c.__name__} & set(escolhidos)]:
-        if cenario is escondido and versao < 34:
+        if cenario in (escondido, atalho) and versao < 34:
             continue
         print(f"\n=== {cenario.__name__}: {cenario.__doc__.splitlines()[0]}", flush=True)
         comeco, antes = time.monotonic(), len(problemas)
