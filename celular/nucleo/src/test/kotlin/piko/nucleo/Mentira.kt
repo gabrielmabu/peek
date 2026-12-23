@@ -90,7 +90,9 @@ open class CelularDeMentira(var tela: Foto) : Aparelho {
 
     override fun enter(no: No) = fazer("enter", "enter")
 
-    override fun rolar(no: No, direcao: Direcao) = fazer("rolar $direcao", "rolar")
+    var aoRolar: ((No, Direcao) -> Boolean)? = null
+
+    override fun rolar(no: No, direcao: Direcao) = aoRolar?.invoke(no, direcao) ?: fazer("rolar $direcao", "rolar")
 
     override fun arrastar(no: No, direcao: Direcao) = fazer("arrastar $direcao", "arrastar")
 
@@ -119,7 +121,7 @@ open class CelularDeMentira(var tela: Foto) : Aparelho {
 
     override fun contatos() = agenda
 
-    override fun arquivos(nome: String, tipo: String) = guardados?.filter { normalizar(nome) in normalizar(it.nome) }
+    override fun arquivos(nome: String, tipo: String, ate: Int) = guardados?.filter { normalizar(nome) in normalizar(it.nome) }?.take(ate)
 
     override fun apagar(arquivos: List<Arquivo>): Int {
         guardados = guardados!! - arquivos.toSet()

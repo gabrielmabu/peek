@@ -487,7 +487,7 @@ class Celular(private val servico: PikoServico, private val painel: Painel) : Ap
 
     override fun contatos() = guardados.contatos()
 
-    override fun arquivos(nome: String, tipo: String) = guardados.arquivos(nome, tipo)
+    override fun arquivos(nome: String, tipo: String, ate: Int) = guardados.arquivos(nome, tipo, ate)
 
     override fun apagar(arquivos: List<Arquivo>) = guardados.apagar(arquivos)
 

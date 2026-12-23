@@ -277,8 +277,11 @@ def banco_que_recusa(pessoa, modo="recusa"):
     """Prepara o banco com o Piko desligado, porque ligado ele já sairia da frente. Diz onde fica o ícone do banco."""
     desligar()
     abrir_banco(modo)
-    abrir_gaveta()
-    icone = na_tela("Banco Fictício")
+    for _ in range(4):
+        abrir_gaveta()
+        # O título do próprio banco também se chama assim, e fica na tela enquanto a inicial não vem.
+        if icone := na_tela("Banco Fictício", menos=BANCO):
+            break
     celular("input", "keyevent", "KEYCODE_HOME")
     ligar(pessoa.diario, fico_ligado_em="")
     return icone
@@ -623,52 +626,44 @@ def foto(pessoa):
 
 
 def guardar_fotos():
-    """Três fotos da câmera e, mais novas do que elas, duas capturas de tela. Cada uma tem um tamanho só dela."""
-    lugares = [("DCIM/Camera", f"IMG_{n}.jpg", 40 - n) for n in (1, 2, 3)]
-    lugares += [("Pictures/Screenshots", f"Screenshot_{n}.jpg", 10 - n) for n in (1, 2)]
-    tamanhos = {}
-    for vez, (pasta, nome, minutos) in enumerate(lugares):
-        papel = FOTOS / nome
-        papel.write_bytes((Path(__file__).parent / "carro.jpg").read_bytes() + bytes(1000 * (vez + 1)))
-        momento = time.time() - minutos * 60
-        os.utime(papel, (momento, momento))
+    """Nove fotos da câmera e, mais novos do que elas, dez prints. Devolve o tamanho das sete últimas da câmera."""
+    carro = (Path(__file__).parent / "carro.jpg").read_bytes()
+    minuto = time.time() // 60 * 60 + 50
+    # A cada 40 segundos: há duas do mesmo minuto, e uma janela que só mostra o minuto não diz qual é qual.
+    lugares = [("DCIM/Camera", f"IMG_{n}.jpg", minuto - 40 * 60 - 40 * n) for n in range(9)]
+    lugares += [("DCIM/Screenshots", f"Screenshot_{n}.jpg", minuto - 20 * 60 - 40 * n) for n in range(10)]
+    tamanhos = []
+    for pasta in ("DCIM/Camera", "DCIM/Screenshots"):
         celular("mkdir", "-p", f"/sdcard/{pasta}")
+    for vez, (pasta, nome, momento) in enumerate(lugares):
+        papel = FOTOS / nome
+        papel.write_bytes(carro + bytes(1000 * (vez + 1)))
+        os.utime(papel, (momento, momento))
         adb("push", "-a", str(papel), f"/sdcard/{pasta}/{nome}")
-        tamanhos[nome] = papel.stat().st_size
+        tamanhos.append(papel.stat().st_size)
         papel.unlink()
     celular("content", "call", "--uri", "content://media", "--method", "scan_volume", "--arg", "external_primary")
-    return tamanhos
+    return tamanhos[:7]
 
 
 def fotos(pessoa):
-    """Escolhe fotos na janela que o Android abre dentro de outro aplicativo."""
-    print(guardar_fotos())
-    colunas = ["--projection", "_id:_data:datetaken:date_modified:_size"]
-    print(celular("content", "query", "--uri", "content://media/external/images/media", *colunas))
+    """A pessoa pede as últimas sete fotos. A janela é do Android, e as mais novas nela são prints."""
+    certas = guardar_fotos()
 
     def passos():
-        yield usar("whatsapp", contato="11900000002", mensagem="Oi")
+        yield usar("whatsapp", contato="11900000002", mensagem="As fotos do carro")
         yield tocar("Adicionar fotos")
-        time.sleep(4)
-        yield usar("ver_tela")
-        fotografar("fotos-janela")
-        yield usar("olhar")
-        yield tocar_primeira()
-        fotografar("fotos-marcada")
-        yield usar("rolar", direcao="baixo", alvo="")
-        yield usar("ver_tela")
-        yield "Pronto."
+        yield usar("escolher_fotos", quantas=7, quais=[])
+        fotografar("fotos-entregues")
+        yield "Escolhi as sete fotos."
 
-    def tocar_primeira():
-        achado = re.search(r'"(t\d+) [^"]*(?:[Ff]oto|[Pp]hoto|Screenshot|IMG)[^"]*"', roteiro.recebido[-2])
-        return tocar(achado.group(1)) if achado else usar("ver_tela")
-
-    pessoa.pedir("Manda minhas fotos pro 11900000002 no WhatsApp", passos())
+    inicio = len(pessoa.diario.linhas)
+    pessoa.pedir("Põe as minhas últimas 7 fotos na conversa com 11900000002 no WhatsApp", passos())
     pessoa.terminar()
-    for imagem in roteiro.imagens:
-        (FOTOS / "imagem-que-a-ia-viu.jpg").write_bytes(imagem)
-    print(celular("dumpsys", "activity", "activities").split("ResumedActivity")[1][:300])
-    print(celular("dumpsys", "package", "com.google.android.providers.media.module")[:1500])
+    foram = pessoa.diario.procurar("MensagemTeste", lambda t: t.startswith("fotos "), inicio) or ""
+    print("   FORAM:", foram, "CERTAS:", certas, flush=True)
+    conferir("as sete da câmera, e nenhum print", sorted(map(int, foram.split()[1:])) == sorted(certas))
+    conferir("o Piko sabe o que escolheu", any("escolhi 7 fotos" in t for t in roteiro.recebido))
 
 
 def guardar_boleto():
@@ -916,6 +911,7 @@ def volta_sozinho(pessoa):
     pessoa.diario.esperar("PikoTeste", lambda t: t["tipo"] == "ligado", inicio, 20)
     time.sleep(3)
     conferir("com o banco na frente, ele não fica ligado", not ligado())
+    print("   BANCO:", do_banco(pessoa, inicio), flush=True)
     conferir("e o banco não recomeça", not do_banco(pessoa, inicio))
     sair()
 
@@ -985,13 +981,13 @@ def janelas(quantas):
     return [tuple(map(int, re.search(lugar, b).groups())) for b in nossos]
 
 
-def na_tela(texto):
+def na_tela(texto, menos="nenhum"):
     """Onde está quem começa com esse texto. Só com o Piko desligado: este comando do Android derruba os serviços.
 
-    Serve para as telas que o Piko de teste não conta.
+    Serve para as telas que o Piko de teste não conta. `menos` é um aplicativo que não vale.
     """
     celular("uiautomator", "dump", "/sdcard/tela.xml")
-    lugar = rf'text="{re.escape(texto)}[^>]* bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"'
+    lugar = rf'text="{re.escape(texto)}(?![^>]* package="{menos}")[^>]* bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"'
     achado = re.search(lugar, celular("cat", "/sdcard/tela.xml"))
     if not achado:
         return None
@@ -1038,12 +1034,12 @@ def entregue(_):
 PARTES = {
     "banco": [pix, pix_deslizando, pix_negado, golpe, correcao, escondido],
     # os últimos no fim: eles desligam o Piko, e um troca o aplicativo de teste pelo que a pessoa instala
-    "fotos": [fotos],
     "resto": [
         mensagem,
         deitado,
         imagem,
         pessoa_no_meio,
+        fotos,
         pagina,
         foto,
         arquivo,
@@ -1093,6 +1089,8 @@ def ligar(diario, ia="claude", fico_ligado_em=BANCO):
     celular("settings", "put", "secure", "enabled_accessibility_services", SERVICO)
     celular("settings", "put", "secure", "accessibility_enabled", "1")
     ligado = diario.esperar("PikoTeste", lambda t: t["tipo"] == "ligado", desde, 40)
+    if not ligado:
+        print(adb("logcat", "-b", "crash", "-d")[-4000:], flush=True)
     conferir("o serviço ligou", ligado)
     recado("--es", "ia", ia, "--es", "chave", "chave-de-mentira", "--ez", "fala", "false")
     recado("--es", "endereco", f"http://10.0.2.2:{PORTA}/", "--es", "ficoLigadoEm", fico_ligado_em)
@@ -1121,7 +1119,7 @@ def main():
     versao = int(celular("getprop", "ro.build.version.sdk"))
     escolhidos = sys.argv[2:] or list(PARTES)
     for cenario in [c for parte, lista in PARTES.items() for c in lista if {parte, c.__name__} & set(escolhidos)]:
-        if cenario in (escondido, atalho) and versao < 34:
+        if cenario in (escondido, atalho, fotos) and versao < 34:
             continue
         print(f"\n=== {cenario.__name__}: {cenario.__doc__.splitlines()[0]}", flush=True)
         comeco, antes = time.monotonic(), len(problemas)

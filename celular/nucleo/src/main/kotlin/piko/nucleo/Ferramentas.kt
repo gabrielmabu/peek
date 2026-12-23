@@ -54,7 +54,7 @@ internal val APELIDOS = mapOf(
 private val COMBINAM = listOf(
     "mensage\\w+|msg|zap\\w*|whats\\w*|responde\\w*|(?:mand|envi)(?:a|e|ar) (?!(?:um |o )?(?:pix|dinheiro))\\w+|" +
         "(?:avis|fal|diz|escrev)\\w* (?:pra|pro|para|com|a|o|pros|pras) \\w+" to "whatsapp|messaging|mms|telegram|mensageiro|mensagens",
-    "fotos?|selfie|camera|video|filma\\w*" to "camera|\\bcam\\b|gallery|galeria|photos|fotos",
+    "fotos?|selfie|camera|video|filma\\w*|imagens?|imagem|galeria|prints?" to "camera|\\bcam\\b|gallery|galeria|photos|fotos|photopicker|providers\\.media",
     "lig(?:a|ar|ue|acao)|telefon\\w*|chamada" to "dialer|phone|telefone|incallui|contacts|contatos",
     "arquivos?|pdf|documentos?|downloads?|pastas?|apag\\w*|exclu\\w*" to "files|documentsui|filemanager|arquivos|galeria|gallery|photos|fotos",
     "alarmes?|despert\\w*|timer|cronometro|acord\\w*" to "clock|relogio",
@@ -114,6 +114,7 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
     private var linhas = emptyList<String>() // e o que ela dizia
     private var ultima: Tela? = null
     private var imagem: Pair<Imagem, String>? = null // e a tela que ela mostrava
+    private var antesDasFotos: Tela? = null // quem abriu a janela de escolher fotos
 
     fun novoPedido(texto: String) {
         pedido = texto
@@ -126,6 +127,7 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
         licencas.clear()
         autorizada = null
         imagem = null
+        antesDasFotos = null
         celular.pessoaTocou() // o que ela fez antes de pedir não é interrupção
     }
 
@@ -233,6 +235,7 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
             "tirar_foto" -> put("feito", tirarFoto(d.texto("camera") == "frente", d.numero("segundos").coerceIn(0.0, 10.0)))
             "procurar_arquivos" -> procurarArquivos(d.texto("nome"), d.texto("tipo"))
             "abrir_arquivo" -> put("feito", abrir(Destino.Ver(arquivo(d.texto("arquivo"))), "o arquivo"))
+            "escolher_fotos" -> put("feito", escolherFotos(d.numero("quantas").toInt(), d.lista("quais")))
             "compartilhar_arquivos" -> put("feito", compartilhar(d.lista("arquivos"), d.texto("contato"), d.texto("app")))
             "apagar_arquivos" -> put("feito", apagar(d.lista("arquivos").map(::arquivo)))
             "ajustar" -> {
@@ -276,6 +279,7 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
             return@buildJsonObject
         }
         paradas = 0
+        if (tela.itens.none(::ehFoto) && !ENTRE_OS_DOIS.containsMatchIn(tela.pacote)) antesDasFotos = tela
         anotar(tela)
         // O nome de um campo já vem junto dele. Escrito duas vezes, só gastaria leitura.
         val itens = tela.itens.filter { it.campo == null || it.campo?.nome != it.nome }
@@ -365,6 +369,7 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
      * lê de novo e só segue se o que ela autorizou continua igual.
      */
     private fun permitir(tela: Tela, item: Item?, gesto: Gesto, dito: String = ""): Pair<Item?, Juizo> {
+        if (item != null && ehFoto(item) && antesDasFotos?.let { Regras.navegador(it.pacote) } == true) entregar(listOf("Foto" to cortar(item.nome, 80)))
         val juizo = Regras.julgar(tela, item, gesto, pedido, dito, celular.meuPacote)
         if (juizo.peso == Peso.NUNCA) throw NaoDeu(juizo.motivo)
         val cartao = juizo.cartao
@@ -780,7 +785,7 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
     // --- câmera e arquivos ---
 
     private fun tirarFoto(frente: Boolean, segundos: Double): String {
-        val antes = celular.arquivos("", "foto")?.firstOrNull()?.origem
+        val antes = celular.arquivos("", "foto")?.map { it.origem }?.toSet()
         abrir(Destino.Camera(frente), "a câmera")
         var botao: Item? = null
         var tela = ler()
@@ -797,11 +802,10 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
         permitir(agora, mesmo, Gesto.TOCAR)
         if (!celular.tocar(mesmo.no, false)) throw NaoDeu("a câmera não aceitou o toque")
         celular.dormir(1500)
-        val depois = celular.arquivos("", "foto")
-        if (depois != null) {
+        if (antes != null) {
             for (i in 1..6) {
-                val nova = celular.arquivos("", "foto")?.firstOrNull()
-                if (nova != null && nova.origem != antes) return "tirei a foto. Ela está na galeria: ${codigo(nova)} ${nova.nome}"
+                val nova = celular.arquivos("", "foto")?.firstOrNull { it.origem !in antes }
+                if (nova != null) return "tirei a foto. Ela está na galeria: ${codigo(nova)} ${nova.nome}"
                 celular.dormir(500)
             }
             throw NaoDeu("toquei no botão, mas nenhuma foto nova apareceu na galeria. Veja o que a câmera mostra")
@@ -819,6 +823,115 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
             }
         }
         if (achados.size > 15) put("aviso", "há mais ${achados.size - 15}")
+    }
+
+    /** Marca as fotos na janela que o aplicativo abriu, e confirma. */
+    private fun escolherFotos(quantas: Int, codigos: List<String>): String {
+        if (quantas < 1 && codigos.isEmpty()) throw NaoDeu("diga quantas fotos, ou quais")
+        var tela = ler()
+        for (i in 1..12) {
+            if (tela.itens.any(::ehFoto)) break
+            celular.dormir(400) // a janela demora a encher
+            tela = ler()
+        }
+        if (tela.itens.none(::ehFoto)) {
+            throw NaoDeu("não vejo uma janela de fotos que diga a data de cada uma. Toque antes no botão de adicionar foto. Se ela já está aberta, toque nas fotos você mesmo: as mais novas vêm primeiro")
+        }
+        licenca(tela)
+        val todas = celular.arquivos("", "foto", MUITAS_FOTOS)?.filter { it.momento != null }
+            ?: throw NaoDeu("sem acesso aos arquivos, não sei quais fotos são da câmera e quais são prints. As mais novas vêm primeiro: toque nelas você mesmo e confirme, ou peça para a pessoa liberar os arquivos, abrindo o Piko")
+        val pedidas = if (codigos.isEmpty()) ultimasFotos(todas, quantas) else codigos.map(::arquivo)
+        if (pedidas.isEmpty()) throw NaoDeu("não há nenhuma foto no celular")
+        val quem = antesDasFotos
+        // Um aplicativo que a pessoa citou só recebe as fotos dentro dele, e o que ele envia depois tem o seu próprio cartão.
+        if (quem == null || quem.pacote !in licencas || Regras.navegador(quem.pacote)) entregar(pedidas.map { cortar(it.nome, 40) to it.quando })
+        val faltam = marcarFotos(todas, pedidas)
+        val foram = pedidas.filter { p -> faltam.none { it.origem == p.origem } }
+        if (foram.isEmpty()) throw NaoDeu("não achei essas fotos nesta janela")
+        agiu = true
+        confirmarFotos(foram.size)
+        val quais = if (foram.size == 1) "a foto de ${foram[0].quando}" else "${foram.size} fotos, da de ${foram.last().quando} à de ${foram.first().quando}"
+        val partes = mutableListOf("escolhi $quais")
+        if (codigos.isEmpty()) {
+            partes += "Prints de tela ficaram de fora"
+            if (!foram.all(::daCamera)) partes += "Da câmera havia só ${foram.count(::daCamera)}"
+        }
+        if (faltam.isNotEmpty()) {
+            partes += "${if (faltam.size == 1) "Faltou 1" else "Faltaram ${faltam.size}"}: ${faltam.joinToString(", ", transform = ::codigo)}"
+            partes += "Se este aplicativo pega poucas de cada vez, abra a janela de novo e chame escolher_fotos com elas"
+        }
+        return partes.joinToString(". ")
+    }
+
+    /** Toca em cada foto pedida, rolando até ela. Devolve as que não deu para marcar. */
+    private fun marcarFotos(todas: List<Arquivo>, pedidas: List<Arquivo>): List<Arquivo> {
+        val horas = todas.map { it.momento!! }
+        val faltam = pedidas.toMutableList()
+        var tocada: Arquivo? = null
+        var antes: Tela? = null
+        for (i in 1..30) if (!rolarFotos(ler(), Direcao.CIMA)) break
+        var doComeco = true
+        var ateOFim = false
+        for (volta in 1..pedidas.size + MAX_ROLADAS) {
+            val tela = ler()
+            val quadros = tela.itens.filter(::ehFoto)
+            val quais = reconhecer(quadros.map { momento(it.nome)!! }, horas, doComeco, ateOFim).map { n -> n?.let(todas::get) }
+            quadros.zip(quais).forEach { (quadro, foto) -> if (foto != null && marcada(quadro)) faltam.removeAll { it.origem == foto.origem } }
+            tocada?.takeIf { foto -> faltam.any { it.origem == foto.origem } }?.let { foto ->
+                // Nem toda janela diz qual está marcada. Se nada mudou nela, ou se ela reclamou, o toque não valeu.
+                if (quadros.isNotEmpty() && (tela.forma == antes?.forma || naoCabeMais(tela) && !naoCabeMais(antes!!))) return faltam
+                faltam.removeAll { it.origem == foto.origem }
+            }
+            tocada = null
+            if (quadros.isEmpty() || faltam.isEmpty()) return faltam // ela fecha sozinha quando só cabe uma
+            val n = quais.indexOfFirst { foto -> foto != null && faltam.any { it.origem == foto.origem } }
+            when {
+                n >= 0 -> {
+                    tocada = quais[n]
+                    antes = tela
+                    if (!celular.tocar(quadros[n].no, false)) return faltam
+                    celular.esperarQuieta()
+                }
+                rolarFotos(tela, Direcao.BAIXO) -> doComeco = false
+                ateOFim -> return faltam
+                else -> ateOFim = true
+            }
+        }
+        return faltam
+    }
+
+    /** Rola a lista mais de dentro, e nenhuma outra: em volta dela há janela com uma que rola de lado e troca de aba. */
+    private fun rolarFotos(tela: Tela, direcao: Direcao): Boolean {
+        val foto = tela.itens.firstOrNull(::ehFoto) ?: return false
+        fun caminho(no: No): List<No>? = if (no === foto.no) emptyList() else no.filhos.firstNotNullOfOrNull(::caminho)?.let { listOf(no) + it }
+        val lista = tela.foto.raizes.firstNotNullOfOrNull(::caminho)?.lastOrNull { it.rolavel || it.lista }
+        if (lista == null || !lista.rolavel || !celular.rolar(lista, direcao)) return false
+        celular.esperarQuieta()
+        return ler().forma != tela.forma
+    }
+
+    private fun confirmarFotos(quantas: Int) {
+        val tela = ler()
+        if (tela.itens.none(::ehFoto)) {
+            val quem = antesDasFotos
+            if (quem != null && quem.pacote != tela.pacote) throw NaoDeu("toquei na foto, e a janela virou outra coisa. Veja a tela")
+            return // só cabia uma, e a janela já fechou
+        }
+        val marcadas = if (quantas == 1) "marquei a foto" else "marquei $quantas fotos"
+        val botao = confirmaFotos(tela) ?: throw NaoDeu("$marcadas, mas não achei o botão de confirmar. Procure na tela e toque nele")
+        if ((quantasVao(botao) ?: quantas) != quantas) throw NaoDeu("$marcadas, mas o botão diz “${botao.nome}”. Veja o que mais está marcado antes de tocar nele")
+        if (!celular.tocar(botao.no, false)) throw NaoDeu("$marcadas, mas a janela não aceitou o toque em “${botao.nome}”")
+        celular.esperarQuieta()
+        if (ler().itens.any(::ehFoto)) throw NaoDeu("$marcadas e toquei em “${botao.nome}”, mas a janela continua aberta. Veja a tela")
+    }
+
+    /** Um site fica com a foto assim que ela é escolhida, sem botão de enviar. Por isso quem decide é a pessoa, e antes. */
+    private fun entregar(quais: List<Pair<String, String>>) {
+        val quem = antesDasFotos?.let { "${it.app}, ${cortar(it.topo, 60)}" } ?: "quem abriu esta janela"
+        val mais = if (quais.size > 6) listOf("E mais" to "${quais.size - 6}") else emptyList()
+        val cartao = Cartao(if (quais.size == 1) "Entregar esta foto?" else "Entregar estas ${quais.size} fotos?", listOf("Para" to quem) + quais.take(6) + mais, sim = "Entregar")
+        if (pessoa.autorizar(cartao) == Resposta.NAO) throw NaoDeu("a pessoa não autorizou. Não tente de novo: pergunte o que mudar")
+        celular.pessoaTocou() // o dedo dela no cartão não é interrupção
     }
 
     private fun codigo(arquivo: Arquivo) = arquivos.entries.firstOrNull { it.value.origem == arquivo.origem }?.key
@@ -948,6 +1061,11 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
     }
 
     private companion object {
+        const val MUITAS_FOTOS = 3000
+        const val MAX_ROLADAS = 60
+
+        /** Janelas do Android que aparecem entre o aplicativo que pediu a foto e as fotos. */
+        val ENTRE_OS_DOIS = Regex("photopicker|providers\\.media|documentsui|intentresolver|permissioncontroller|systemui|inputmethod|^android$")
         val SO_OLHAM = setOf("ver_tela", "olhar", "procurar_contato", "procurar_arquivos", "esperar", "esperar_pessoa", "lembrar")
         val SEM_TELA = setOf("procurar_contato", "procurar_arquivos", "apagar_arquivos", "ajustar", "olhar", "lembrar", "sair_de_cena")
     }

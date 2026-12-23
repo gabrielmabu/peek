@@ -37,6 +37,7 @@ class Mascote(contexto: Context) : View(contexto) {
 
     init {
         contentDescription = "Piko. Toque para falar, segure para mais opções"
+        defaultFocusHighlightEnabled = false // com um teclado, o Android desenharia um quadrado atrás dele
     }
 
     override fun onDraw(tela: Canvas) {

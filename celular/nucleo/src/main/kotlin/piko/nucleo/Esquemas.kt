@@ -134,6 +134,12 @@ val FERRAMENTAS: Map<String, Ferramenta> = linkedMapOf(
     ),
     f("abrir_arquivo", "Abre um arquivo achado em procurar_arquivos.", "arquivo" to texto("código, como a1")),
     f(
+        "escolher_fotos",
+        "Marca fotos na janela que um aplicativo abriu para escolher fotos, e confirma. Antes, toque no botão de adicionar foto dele.",
+        "quantas" to numero("quantas das últimas fotos que a pessoa tirou, ou 0 se você disser quais"),
+        "quais" to lista("códigos de procurar_arquivos, como a1, ou vazia para as últimas"),
+    ),
+    f(
         "compartilhar_arquivos",
         "Abre o envio de arquivos por outro aplicativo. Não envia.",
         "arquivos" to lista("códigos, como a1"),

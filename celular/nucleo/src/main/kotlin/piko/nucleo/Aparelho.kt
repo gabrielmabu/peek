@@ -1,5 +1,7 @@
 package piko.nucleo
 
+import java.time.LocalDateTime
+
 /** O que o núcleo precisa do celular. No aplicativo quem responde é a acessibilidade; nos testes, um celular de mentira. */
 interface Aparelho {
     val meuPacote: String
@@ -36,8 +38,8 @@ interface Aparelho {
     /** A agenda inteira, ou null quando a pessoa não deu acesso. */
     fun contatos(): List<Contato>?
 
-    /** null quando a pessoa não deu acesso aos arquivos. Os mais novos vêm primeiro. */
-    fun arquivos(nome: String, tipo: String): List<Arquivo>?
+    /** null quando a pessoa não deu acesso aos arquivos. Os mais novos vêm primeiro, até `ate` deles. */
+    fun arquivos(nome: String, tipo: String, ate: Int = 40): List<Arquivo>?
 
     /** Manda para a lixeira do celular e devolve quantos foram. */
     fun apagar(arquivos: List<Arquivo>): Int
@@ -74,7 +76,11 @@ const val TELA_INICIAL = "Tela inicial"
 
 class Contato(val nome: String, val telefone: String, val tipo: String = "")
 
-class Arquivo(val nome: String, val pasta: String, val quando: String, val tamanho: String, val tipo: String, val origem: Any)
+class Arquivo(
+    val nome: String, val pasta: String, val quando: String, val tamanho: String, val tipo: String, val origem: Any,
+    /** Quando a foto foi tirada, ou quando o arquivo mudou. */
+    val momento: LocalDateTime? = null,
+)
 
 class Imagem(val jpeg: String, val largura: Int, val altura: Int, val escala: Double)
 

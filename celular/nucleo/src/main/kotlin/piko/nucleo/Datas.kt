@@ -2,6 +2,7 @@ package piko.nucleo
 
 import java.time.DateTimeException
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.YearMonth
 
 private val MESES = listOf(
@@ -15,6 +16,8 @@ private val COM_BARRAS = Regex("\\b(\\d{1,2})[ /](\\d{1,2})[ /](\\d{4}|\\d{2})\\
 private val POR_EXTENSO = Regex("\\b(\\d{1,2})o? (?:de )?($MES)\\b(?: (?:de )?(\\d{4})\\b)?")
 private val EM_INGLES = Regex("\\b($MES) (\\d{1,2})\\b(?: (\\d{4})\\b)?")
 private val MES_E_ANO = Regex("^($MES) (?:de )?(\\d{4})$")
+
+private val HORA = Regex("\\b(\\d{1,2}):(\\d{2})(?::(\\d{2}))?(?:[\\s\\u00a0\\u202f]*([ap])\\.?[\\s\\u00a0]?m\\b\\.?)?", RegexOption.IGNORE_CASE)
 
 private fun mes(nome: String) = MESES.indexOfFirst { nome in it } + 1
 
@@ -32,6 +35,18 @@ fun dia(texto: String, ano: Int? = null): LocalDate? {
     POR_EXTENSO.find(limpo)?.destructured?.let { (d, m, a) -> return data(a.toIntOrNull() ?: ano ?: return null, mes(m), d.toInt()) }
     EM_INGLES.find(limpo)?.destructured?.let { (m, d, a) -> return data(a.toIntOrNull() ?: ano ?: return null, mes(m), d.toInt()) }
     return null
+}
+
+/** O dia e a hora escritos no nome de uma foto. Sem os segundos no texto, eles ficam em zero. */
+fun momento(texto: String): LocalDateTime? {
+    val achada = HORA.find(texto) ?: return null
+    val (h, m, s, turno) = achada.destructured
+    val hora = if (turno.isEmpty()) h.toInt() else h.toInt() % 12 + if (turno.lowercase() == "p") 12 else 0
+    return try {
+        dia(texto.removeRange(achada.range))?.atTime(hora, m.toInt(), s.toIntOrNull() ?: 0)
+    } catch (_: DateTimeException) {
+        null
+    }
 }
 
 /** O mês que um calendário aberto mostra: está no título, ou no nome dos próprios dias. */

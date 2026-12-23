@@ -17,16 +17,29 @@ import piko.nucleo.TELA_INICIAL
 class PikoServico : AccessibilityService() {
     var atendimento: Atendimento? = null
         private set
+    private var cheguei = false // já vi quem estava na frente quando me ligaram
 
     override fun onServiceConnected() {
         atendimento = Atendimento(this).also { it.abrir() }
         vivo = this
         pagina?.refazer()
-        Handler(Looper.getMainLooper()).postDelayed({ atendimento?.jaAberto(frente()) }, 500)
+        olharEmVolta(tentativas = 6)
         if (InicioActivity.ligando) {
             InicioActivity.ligando = false
             startActivity(Intent(this, InicioActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
+    }
+
+    /** Quem já está na frente quando me ligam também se anuncia ao Android, e parece ter acabado de abrir. Vejo antes quem é. */
+    private fun olharEmVolta(tentativas: Int) {
+        Handler(Looper.getMainLooper()).postDelayed(
+            {
+                val pacote = frente()
+                atendimento?.jaAberto(pacote)
+                if (pacote.isEmpty() && tentativas > 1) olharEmVolta(tentativas - 1) else cheguei = true
+            },
+            500,
+        )
     }
 
     override fun onAccessibilityEvent(evento: AccessibilityEvent) {
@@ -37,7 +50,7 @@ class PikoServico : AccessibilityService() {
         }
         atendimento?.celular?.mudou(evento)
         if (evento.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
-        atendimento?.abriram(pacote)
+        if (cheguei) atendimento?.abriram(pacote)
         if (pagina != null && noInicio()) pagina?.sair()
     }
 

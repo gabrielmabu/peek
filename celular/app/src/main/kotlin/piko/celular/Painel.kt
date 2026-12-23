@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Point
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -26,6 +27,7 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.WindowManager.LayoutParams
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -44,10 +46,7 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
     private val principal = Handler(Looper.getMainLooper())
     private val janelas = servico.getSystemService(WindowManager::class.java)
     private val telas = servico.getSystemService(DisplayManager::class.java)
-
-    /** Mede a tela por uma janela. Sem nenhuma tela do Piko aberta, o Android 11 não conta ao serviço que o celular girou. */
-    private val medidas = servico.createDisplayContext(telas.getDisplay(Display.DEFAULT_DISPLAY))
-        .createWindowContext(LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, null).getSystemService(WindowManager::class.java)
+    private val tela = telas.getDisplay(Display.DEFAULT_DISPLAY)
     private var medida = Rect()
     private val aoGirar = object : DisplayManager.DisplayListener {
         override fun onDisplayChanged(qual: Int) {
@@ -72,7 +71,6 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
     private var aberto = false
     private var emCima = false
     private var vez = 0
-    private var fechouEm = 0L
     private var voo: ValueAnimator? = null
 
     /** A pessoa tocou em algum lugar fora do Piko. */
@@ -119,16 +117,18 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
     private fun parametros(largura: Int, altura: Int) = LayoutParams(
         largura, altura, LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT,
     ).apply {
-        title = "Piko"
+        title = NOME
         fitInsetsTypes = 0
         layoutInDisplayCutoutMode = LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
     }
 
-    private fun inteira() = medidas.currentWindowMetrics.bounds
+    /** Sem nenhuma tela do Piko aberta, o Android 11 não conta ao serviço que o celular girou. A própria tela sabe. */
+    @Suppress("DEPRECATION") // o jeito novo pergunta ao serviço
+    private fun inteira() = Point().also(tela::getRealSize).let { Rect(0, 0, it.x, it.y) }
 
     /** A tela sem as barras do sistema nem o recorte da câmera. */
     private fun livre(): Rect {
-        val bordas = medidas.currentWindowMetrics.windowInsets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+        val bordas = janelas.currentWindowMetrics.windowInsets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
         return inteira().let { Rect(it.left + bordas.left, it.top + bordas.top, it.right - bordas.right, it.bottom - bordas.bottom) }
     }
 
@@ -226,7 +226,6 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
     fun fechar() {
         if (!aberto) return
         aberto = false
-        fechouEm = SystemClock.uptimeMillis()
         janelas.removeView(quadro)
         quadro.removeAllViews()
         voltarParaCasa()
@@ -350,8 +349,13 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
                 if (vista.isAttachedToWindow) janelas.updateViewLayout(vista, lugar)
             }
         }
-        // O tempo de a janela mudar de verdade. O cartão que acabou de fechar ainda pega o toque por um instante.
-        if (comecou) Thread.sleep(maxOf(60, fechouEm + 500 - SystemClock.uptimeMillis()))
+        if (comecou) sairDoCaminho()
+    }
+
+    /** Uma janela leva um tempo para mudar de verdade, e mais ainda num celular ocupado. Quando ela deixa o toque passar, some desta lista. */
+    private fun sairDoCaminho() {
+        val limite = SystemClock.uptimeMillis() + 2000
+        do Thread.sleep(50) while (SystemClock.uptimeMillis() < limite && servico.windows.any { it.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY && it.title == NOME })
     }
 
     /** Para a imagem da tela sair sem o Piko. */
@@ -439,6 +443,7 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
     }
 
     companion object {
+        private const val NOME = "Piko"
         val CARTAO = Color.parseColor("#2E2750")
         val CLARO = Color.parseColor("#C6C0E3")
         val AVISO = Color.parseColor("#FFD166")

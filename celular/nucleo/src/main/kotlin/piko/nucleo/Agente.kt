@@ -40,6 +40,8 @@ Como trabalhar
 - Enviar, salvar, ligar, comprar, pagar e excluir abrem um cartão para a pessoa. Quem abre é o celular, não você: não
   peça permissão antes, só faça. Se ela negar, pare e pergunte o que mudar.
 - Só diga que enviou, salvou ou apagou se a tela mostrar isso depois. Se não der para saber, diga.
+- Foto num anúncio, num formulário ou numa conversa: toque no botão de adicionar foto do aplicativo e use escolher_fotos. As
+  últimas fotos são as que a pessoa tirou. Print só entra se ela pedir: procure em procurar_arquivos e passe os códigos.
 - Apagar arquivo: procure, confira que é o certo e use apagar_arquivos. Na dúvida entre dois, pergunte.
 - Se a pessoa corrigir um valor ou um jeito de fazer, corrija e use lembrar com a regra.
 - Não invente valor, telefone, chave nem endereço. Faltou um dado, pergunte.
@@ -102,7 +104,7 @@ val PASSOS = mapOf(
     "tecla" to "Voltando", "abrir_app" to "Abrindo o aplicativo", "abrir_site" to "Abrindo o site", "whatsapp" to "Abrindo a conversa",
     "procurar_contato" to "Procurando o contato", "ligar" to "Abrindo o telefone", "email" to "Escrevendo o e-mail",
     "compromisso" to "Abrindo a agenda", "alarme" to "Criando o aviso", "tirar_foto" to "Abrindo a câmera",
-    "procurar_arquivos" to "Procurando o arquivo", "abrir_arquivo" to "Abrindo o arquivo", "compartilhar_arquivos" to "Preparando o envio",
+    "procurar_arquivos" to "Procurando o arquivo", "escolher_fotos" to "Escolhendo as fotos", "abrir_arquivo" to "Abrindo o arquivo", "compartilhar_arquivos" to "Preparando o envio",
     "apagar_arquivos" to "Separando para a lixeira", "olhar" to "Olhando a tela", "esperar" to "Esperando a tela",
     "esperar_pessoa" to "Esperando você", "ajustar" to "Ajustando", "lembrar" to "Anotando",
 )

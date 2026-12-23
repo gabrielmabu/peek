@@ -9,12 +9,14 @@ import android.net.Uri
 import android.os.Environment
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.provider.MediaStore
+import android.provider.MediaStore.Files.FileColumns
 import android.text.format.Formatter
 import piko.nucleo.Arquivo
 import piko.nucleo.Contato
 import piko.nucleo.normalizar
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
@@ -37,36 +39,39 @@ class Guardados(private val contexto: Context) {
         return achados.distinctBy { it.nome to it.telefone.filter(Char::isDigit) }
     }
 
-    fun arquivos(nome: String, tipo: String): List<Arquivo>? {
+    fun arquivos(nome: String, tipo: String, ate: Int): List<Arquivo>? {
         if (!Environment.isExternalStorageManager()) return null
         val colunas = arrayOf(
-            MediaStore.Files.FileColumns._ID, MediaStore.Files.FileColumns.DISPLAY_NAME, MediaStore.Files.FileColumns.RELATIVE_PATH,
-            MediaStore.Files.FileColumns.DATE_MODIFIED, MediaStore.Files.FileColumns.SIZE, MediaStore.Files.FileColumns.MIME_TYPE,
+            FileColumns._ID, FileColumns.DISPLAY_NAME, FileColumns.RELATIVE_PATH, FileColumns.DATE_TAKEN, FileColumns.DATE_MODIFIED, FileColumns.SIZE,
+            FileColumns.MIME_TYPE,
         )
-        val filtro = "${MediaStore.Files.FileColumns.MIME_TYPE} " + when (tipo) {
-            "foto" -> "LIKE 'image/%'"
-            "video" -> "LIKE 'video/%'"
-            "audio" -> "LIKE 'audio/%'"
-            "documento" -> "LIKE 'application/%' OR ${MediaStore.Files.FileColumns.MIME_TYPE} LIKE 'text/%'"
-            else -> "IS NOT NULL" // as pastas não têm tipo
+        val filtro = when (tipo) {
+            "foto" -> "${FileColumns.MEDIA_TYPE} = ${FileColumns.MEDIA_TYPE_IMAGE}"
+            "video" -> "${FileColumns.MEDIA_TYPE} = ${FileColumns.MEDIA_TYPE_VIDEO}"
+            "audio" -> "${FileColumns.MEDIA_TYPE} = ${FileColumns.MEDIA_TYPE_AUDIO}"
+            "documento" -> "${FileColumns.MIME_TYPE} LIKE 'application/%' OR ${FileColumns.MIME_TYPE} LIKE 'text/%'"
+            else -> "${FileColumns.MIME_TYPE} IS NOT NULL" // as pastas não têm tipo
         }
         val procurado = normalizar(nome).split(' ')
         val achados = mutableListOf<Arquivo>()
-        contexto.contentResolver.query(TODOS, colunas, filtro, null, "${MediaStore.Files.FileColumns.DATE_MODIFIED} DESC")?.use {
-            while (it.moveToNext() && achados.size < 40) {
+        // A mesma ordem da janela de fotos do Android: a hora em que a foto foi tirada e, sem ela, a do arquivo.
+        val ordem = "COALESCE(${FileColumns.DATE_TAKEN}, ${FileColumns.DATE_MODIFIED} * 1000) DESC, ${FileColumns._ID} DESC"
+        contexto.contentResolver.query(TODOS, colunas, filtro, null, ordem)?.use {
+            while (it.moveToNext() && achados.size < ate) {
                 val dele = it.getString(1) ?: continue
                 val limpo = normalizar(dele.replace(Regex("[._-]"), " "))
                 if (procurado.any { p -> p !in limpo }) continue
                 val pasta = it.getString(2)?.trimEnd('/').orEmpty().ifEmpty { "pasta principal" }
                 val onde = ContentUris.withAppendedId(TODOS, it.getLong(0))
-                achados += Arquivo(dele, pasta, quando(it.getLong(3)), Formatter.formatShortFileSize(contexto, it.getLong(4)), it.getString(5).orEmpty(), onde)
+                val milissegundos = if (it.isNull(3)) it.getLong(4) * 1000 else it.getLong(3)
+                val momento = Instant.ofEpochMilli(milissegundos).atZone(ZoneId.systemDefault()).toLocalDateTime()
+                achados += Arquivo(dele, pasta, quando(momento), Formatter.formatShortFileSize(contexto, it.getLong(5)), it.getString(6).orEmpty(), onde, momento)
             }
         }
         return achados
     }
 
-    private fun quando(segundos: Long): String {
-        val momento = Instant.ofEpochSecond(segundos).atZone(ZoneId.systemDefault())
+    private fun quando(momento: LocalDateTime): String {
         val hora = momento.format(DateTimeFormatter.ofPattern("HH:mm"))
         return when (momento.toLocalDate()) {
             LocalDate.now() -> "hoje às $hora"
