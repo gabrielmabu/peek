@@ -16,6 +16,7 @@ import json
 import re
 import threading
 import time
+from functools import partial
 
 from ..texto import normalizar
 from . import compativel
@@ -32,6 +33,7 @@ from .compativel import (
     Ocupado,
     Pronta,
     Recusado,
+    pedir_sem_prender,
 )
 from .economia import enxugar
 from .rapido import alvo_na_tela
@@ -180,7 +182,10 @@ class AgenteJunto(AgenteCompativel):
             corpo = {"model": NVIDIA[0], "messages": conversa, "tools": FERRAMENTAS, **self.extras}
             try:
                 prazo = PRAZO if len(self.historico) > self.comeco + 1 else PRAZO_DA_PRIMEIRA
-                resposta = compativel.pedir(f"{NVIDIA[1]}/chat/completions", self.chave_gratis, corpo, prazo)
+                somar, para = partial(self._somar, NVIDIA[0]), f"{NVIDIA[1]}/chat/completions"
+                resposta = pedir_sem_prender(self.cancelado, somar, para, self.chave_gratis, corpo, prazo)
+                if resposta is None:
+                    return None, ""
                 porque = _nao_serve(resposta["choices"][0]["message"], self.ferramentas.pedido)
             except RuntimeError as erro:
                 porque = self._descansar(erro)

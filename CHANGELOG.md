@@ -10,6 +10,8 @@
 - **Atende com o nome no fim:** "que horas são, Piko?".
 - **A tela conta a espera.** Depois de 8 segundos sem resposta da IA, aparece quem está demorando, há quanto tempo e como
   desistir.
+- **Desistir solta na hora,** com o Gemini e a NVIDIA: um toque no mascote, ou Esc duas vezes, e o próximo pedido já vale.
+  Antes, ele continuava preso até a resposta chegar, por até um minuto.
 - **Diz de quem acabou o crédito,** do Gemini ou da NVIDIA, e já na hora de trocar de modelo. Antes dizia "Tudo certo", e o
   primeiro pedido falhava. Se a NVIDIA estiver lenta, também avisa ali.
 - **NVIDIA e Gemini juntos não espera pela NVIDIA lenta.** O Gemini assume em 8 segundos, e ela só volta quando mostra que

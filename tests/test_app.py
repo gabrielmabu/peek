@@ -875,6 +875,36 @@ def test_a_demora_da_ia_aparece_na_tela(app, monkeypatch):
     assert "demorando" not in app.balao.texto.text()
 
 
+def test_tocar_para_desistir_solta_na_hora(app, copiar, monkeypatch):
+    """Ele dizia “Parando…”, e o pedido seguinte esperava até a IA responder ao anterior."""
+    import threading
+
+    from piko.assistente import app as modulo
+    from piko.assistente import compativel
+
+    chegou, soltar = threading.Event(), threading.Event()
+
+    def mandar(pedido, prazo):
+        chegou.set()
+        soltar.wait(5)
+        return b"{}"
+
+    monkeypatch.setattr(compativel, "_mandar", mandar)
+    monkeypatch.setattr(modulo, "ler_chave", lambda conta="": "k")
+    app.config.modelo, app.config.url = compativel.NVIDIA
+    mao = type("Mao", (), {"janelas": lambda self: [], "versao": lambda self: "1"})
+    app.mao, app.agente, app.ocupado = mao(), None, True
+    _pedir_de_verdade(app, "monta um resumo disso")
+    assert chegou.wait(5)
+    app.tocar()
+    assert _ate(lambda: not app.ocupado, 1) and app.balao.texto.text() == "Parei."
+    app.ocupado = True
+    _pedir_de_verdade(app, "que horas são")
+    assert _ate(lambda: not app.ocupado, 1) and "respondeu: São " in copiar()
+    assert "a pessoa mandou parar" in copiar()
+    soltar.set()
+
+
 def test_trocar_de_modelo_no_meio_de_um_pedido_vale_quando_ele_acaba(app, monkeypatch):
     """Dizia “Tudo certo com a chave” e continuava no modelo de antes."""
     from piko.assistente import app as modulo

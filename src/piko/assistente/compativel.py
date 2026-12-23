@@ -14,7 +14,7 @@ import urllib.error
 import urllib.request
 from collections import Counter
 from collections.abc import Callable
-from functools import cache
+from functools import cache, partial
 from typing import NamedTuple
 from urllib.parse import urlsplit
 
@@ -254,6 +254,31 @@ def pedir(
         raise RuntimeError("não consegui falar com o modelo. Confira a internet ou se ele está ligado") from None
 
 
+def pedir_sem_prender(cancelado: threading.Event, largada: Callable[[dict], None], *dados) -> dict | None:
+    """Como `pedir`, mas quem desiste não espera: devolve None na hora. A resposta que ainda chegar vai para `largada`,
+    porque foi cobrada."""
+    pronto, largou, veio = threading.Event(), threading.Event(), []
+
+    def fio() -> None:
+        try:
+            veio.append(pedir(*dados))
+            if largou.is_set():
+                largada(veio[0])
+        except BaseException as erro:
+            veio.append(erro)
+        finally:
+            pronto.set()
+
+    threading.Thread(target=fio, daemon=True, name="pedido").start()
+    while not pronto.wait(0.05):
+        if cancelado.is_set():
+            largou.set()
+            return None
+    if isinstance(veio[0], BaseException):
+        raise veio[0]
+    return veio[0]
+
+
 class Guardado:
     """As instruções e as ferramentas, guardadas no Google por alguns minutos.
 
@@ -431,7 +456,9 @@ class AgenteCompativel(Agente):
             inteiro = {**corpo, "messages": [corpo["messages"][0], *conversa]}
             curto = {"messages": conversa, "extra_body": {"google": {"cached_content": copia}}}
             try:
-                return pedir(
+                return pedir_sem_prender(
+                    self.cancelado,
+                    partial(self._somar, self.modelo),
                     self.url,
                     self.chave,
                     {**(curto if copia else inteiro), "model": self.modelo, **self.extras},
@@ -472,6 +499,17 @@ class AgenteCompativel(Agente):
         resposta = self._pedir(corpo)
         return (None, "") if resposta is None else self._ler_resposta(resposta)
 
+    def _somar(self, modelo: str, resposta: dict) -> dict:
+        """Põe na conta do dia o que a resposta custou, em tokens."""
+        uso = resposta.get("usage") or {}
+        entrada, saida = uso.get("prompt_tokens") or 0, uso.get("completion_tokens") or 0
+        if uso.get("total_tokens"):  # o que o Gemini pensou entra só no total, e é cobrado como saída
+            saida = max(saida, uso["total_tokens"] - entrada)
+        lido = (uso.get("prompt_tokens_details") or {}).get("cached_tokens") or 0  # repetido: custa um décimo
+        gasto = {"entrada": entrada - lido, "lido": lido, "saida": saida}
+        self.gasto(modelo, gasto)
+        return gasto
+
     def _ler_resposta(self, resposta: dict):
         """Guarda na conversa o que o modelo respondeu, soma o gasto e já vai falando."""
         try:
@@ -480,15 +518,10 @@ class AgenteCompativel(Agente):
             raise RuntimeError("o modelo respondeu num formato que não conheço") from None
         if self.cancelado.is_set():
             return None, ""
-        uso = resposta.get("usage") or {}
-        self.contexto = uso.get("total_tokens") or 0
-        entrada, saida = uso.get("prompt_tokens") or 0, uso.get("completion_tokens") or 0
-        if uso.get("total_tokens"):  # o que o Gemini pensou entra só no total, e é cobrado como saída
-            saida = max(saida, uso["total_tokens"] - entrada)
-        lido = (uso.get("prompt_tokens_details") or {}).get("cached_tokens") or 0  # repetido: custa um décimo
-        self.gasto(self.modelo, {"entrada": entrada - lido, "lido": lido, "saida": saida})
-        novos = {"voltas": 1, "tokens novos": entrada - lido, "tokens do cache": lido, "de resposta": saida}
-        self.uso.update(novos)
+        self.contexto = (resposta.get("usage") or {}).get("total_tokens") or 0
+        gasto = self._somar(self.modelo, resposta)
+        self.uso.update({"voltas": 1, "tokens novos": gasto["entrada"], "tokens do cache": gasto["lido"]})
+        self.uso.update({"de resposta": gasto["saida"]})
         for n, chamada in enumerate(mensagem.get("tool_calls") or []):
             if not chamada.get("id"):  # o Gemini às vezes manda vazio e depois não aceita a resposta sem ele
                 chamada["id"] = f"chamada_{len(self.historico)}_{n}"

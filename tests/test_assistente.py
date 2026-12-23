@@ -1,6 +1,7 @@
 import io
 import json
 import threading
+import time
 import urllib.error
 
 import pytest
@@ -728,3 +729,47 @@ def test_a_demora_diz_de_quem_e_o_que_fazer(monkeypatch):
     sozinha = compativel.AgenteCompativel(NVIDIA, "k", f, nada, nada, nada, compativel.NVIDIA[0])
     with pytest.raises(RuntimeError, match="a NVIDIA não respondeu em 60 segundos. .* troque em Modelo"):
         sozinha.conversar("monta um resumo")
+
+
+def _calada(monkeypatch):
+    """Um serviço que só responde quando o teste deixa. Devolve (chegou, soltar)."""
+    chegou, soltar = threading.Event(), threading.Event()
+    dita = {
+        "choices": [{"message": {"content": "Tarde demais."}}],
+        "usage": {"prompt_tokens": 90, "completion_tokens": 9},
+    }
+
+    def mandar(pedido, prazo):
+        chegou.set()
+        soltar.wait(5)
+        return json.dumps(dita).encode()
+
+    monkeypatch.setattr(compativel, "_mandar", mandar)
+    return chegou, soltar
+
+
+@pytest.mark.parametrize("modelo", ["sozinha", "juntos"])
+def test_desistir_vale_na_hora_mesmo_com_a_ia_calada(monkeypatch, modelo):
+    """“Para desistir, toque em mim”: ele dizia “Parando…” e ficava preso até a resposta chegar, por até um minuto."""
+    from piko.assistente.juntos import AgenteJunto
+
+    chegou, soltar = _calada(monkeypatch)
+    _, f, _ = preparar()
+    dito, gastos, resposta = [], [], []
+    falas, conta = (dito.append, dito.append, lambda *_: None), lambda *g: gastos.append(g)
+    if modelo == "juntos":
+        a = AgenteJunto(GOOGLE, "g", f, *falas, compativel.JUNTOS, "n", gasto=conta)
+    else:
+        a = compativel.AgenteCompativel(NVIDIA, "n", f, *falas, compativel.NVIDIA[0], gasto=conta)
+    fio = threading.Thread(target=lambda: resposta.append(a.conversar("monta um resumo disso")), daemon=True)
+    fio.start()
+    assert chegou.wait(5)
+    a.cancelar()
+    fio.join(1)
+    assert not fio.is_alive() and resposta == [""] and not gastos
+    soltar.set()
+    fim = time.monotonic() + 5
+    while not gastos and time.monotonic() < fim:
+        time.sleep(0.01)
+    assert gastos == [(compativel.NVIDIA[0], {"entrada": 90, "lido": 0, "saida": 9})]  # foi cobrada: entra na conta
+    assert not dito and "Tarde demais" not in str(a.historico)
