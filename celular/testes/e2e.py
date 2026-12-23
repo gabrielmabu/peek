@@ -184,11 +184,13 @@ class Pessoa:
         recado("--es", "pedido", texto)
 
     def _proximo(self, tipo, segundos=40, serve=lambda _: True):
-        achado = self.diario.esperar("PikoTeste", lambda t: t["tipo"] == tipo and serve(t), self.desde, segundos)
+        """O próximo desse tipo, ou de um destes, se vierem vários."""
+        tipos = (tipo,) if isinstance(tipo, str) else tipo
+        achado = self.diario.esperar("PikoTeste", lambda t: t["tipo"] in tipos and serve(t), self.desde, segundos)
         if achado:
             posicao = next(n for n, (_, t) in enumerate(self.diario.linhas) if n >= self.desde and t is achado)
             self.desde = posicao + 1
-            print(f"   {tipo.upper()}:", json.dumps(achado, ensure_ascii=False), flush=True)
+            print(f"   {achado['tipo'].upper()}:", json.dumps(achado, ensure_ascii=False), flush=True)
         return achado
 
     def cartao(self):
@@ -529,13 +531,17 @@ def foto(pessoa):
     conferir("a selfie também está na galeria", len(galeria() - depois) == 1)
 
 
-def arquivo(pessoa):
-    """Acha um documento e manda para a lixeira, só com o dedo da pessoa."""
+def guardar_boleto():
     papel = FOTOS / "boleto-maio.pdf"
     papel.write_bytes(b"%PDF-1.4 boleto de mentira")
     adb("push", str(papel), "/sdcard/Download/boleto-maio.pdf")
     # Quem baixa um arquivo avisa o Android. O computador não avisa, então o teste pede para ele procurar.
     celular("content", "call", "--uri", "content://media", "--method", "scan_volume", "--arg", "external_primary")
+
+
+def arquivo(pessoa):
+    """Acha um documento e manda para a lixeira, só com o dedo da pessoa."""
+    guardar_boleto()
 
     def passos():
         achados = yield usar("procurar_arquivos", nome="boleto maio", tipo="documento")
@@ -692,13 +698,13 @@ def preparar(pasta):
     celular("settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
 
 
-def ligar(diario):
+def ligar(diario, ia="claude"):
     desde = len(diario.linhas)
     celular("settings", "put", "secure", "enabled_accessibility_services", SERVICO)
     celular("settings", "put", "secure", "accessibility_enabled", "1")
     ligado = diario.esperar("PikoTeste", lambda t: t["tipo"] == "ligado", desde, 40)
     conferir("o serviço ligou", ligado)
-    recado("--es", "ia", "claude", "--es", "chave", "chave-de-mentira", "--ez", "fala", "false")
+    recado("--es", "ia", ia, "--es", "chave", "chave-de-mentira", "--ez", "fala", "false")
     recado("--es", "endereco", f"http://10.0.2.2:{PORTA}/")
     time.sleep(1)
 
@@ -750,4 +756,5 @@ def main():
     print("Tudo certo")
 
 
-main()
+if __name__ == "__main__":
+    main()

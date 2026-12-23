@@ -2,8 +2,8 @@
 
 O Piko no Android. Você fala, e ele abre o aplicativo, lê a tela, toca e escreve, como faria com o seu dedo.
 
-> **Versão experimental (0.1).** Testada em celulares simulados, com Android 11, 14 e 16, um banco e um mensageiro de
-> mentira. Ainda não passou por um banco de verdade: comece com um Pix de R$ 1 para uma pessoa sua.
+> **Versão experimental (0.1).** Testada em celulares simulados, com Android 11, 14 e 16. O banco, o mensageiro e a IA
+> desses testes são de mentira. Comece pelo simples, e faça o primeiro Pix de R$ 1, para uma pessoa sua.
 
 | Você diz | Ele faz | Quem termina |
 | --- | --- | --- |
@@ -109,7 +109,12 @@ Precisa do JDK 21 e, para montar o aplicativo, do Android SDK, com `ANDROID_HOME
 testes/emulador.sh 36 && python3 testes/e2e.py .
 ```
 
-O GitHub faz o mesmo a cada mudança, nos três Androids, e guarda as fotos das telas.
+O GitHub faz o mesmo a cada mudança, nos três Androids, e guarda as fotos das telas. Para ver como uma IA de verdade se
+sai nesses aplicativos de mentira, com a sua chave:
+
+```
+IA_CHAVE=... python3 testes/ia_real.py . nvidia
+```
 
 O que vale para o Piko do computador vale aqui: **as permissões não afrouxam**. Quem decide se algo abre o cartão é
 `Regras.kt`, e mudança ali precisa de teste mostrando o caso recusado.
