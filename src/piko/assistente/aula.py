@@ -14,7 +14,7 @@ from PySide6.QtCore import QTimer
 from ..licoes import Licao, Passo, etapas
 from ..texto import normalizar
 from .atencao import resposta
-from .ensino import pode_mudar
+from .ensino import pode_mudar, trocar_o_que_muda
 from .rapido import passo_dito
 
 PRONTO = {"pronto", "acabei", "terminei", "ja acabei", "ja terminei", "e isso", "e so isso", "so isso", "pronto acabei"}
@@ -141,7 +141,7 @@ class Aula:
 
     def _trocar_o_que_muda(self, i: int) -> None:
         if self.revisao and pode_mudar(p := self.revisao[1][i]):
-            self.revisao[1][i] = replace(p, muda=not p.muda)
+            self.revisao[1][i] = trocar_o_que_muda(p)
             self.painel.atualizar(self.revisao[1], None)
 
     def _nomear(self, etapa: int) -> None:

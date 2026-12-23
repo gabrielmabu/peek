@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 from ..executor import NaoDeu
 from ..mao import ErroMao
 from ..perfil import PERIGOSOS
-from ..teclado import NO_WINDOWS, Vez, bloqueada, digitar, dona, mouse_em, ponto_livre, tecla
+from ..teclado import NO_WINDOWS, Vez, bloqueada, digitar, dona, esperar_atender, mouse_em, ponto_livre, tecla
 from ..tela import Caixa, Campo, Tela
 from ..texto import contem, normalizar
 from ..visao import EM_VOLTA, Foto, carregou, fotografar, ja_mudava, mudou
@@ -641,6 +641,7 @@ class Mesa:
         with self.quadro.caminho_livre():
             self._conferir_ponto(j, x, y)
             self.mao.clicar_no_ponto(x, y, botao, vezes)
+            esperar_atender(j["id"])  # ocupado com o clique, ele ainda não viu o botão do mouse subir
 
     def _conferir_ponto(self, j: dict, x: float, y: float) -> None:
         self._nada_por_cima(j["id"])

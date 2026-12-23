@@ -137,7 +137,7 @@ def chamar_pelo_atalho():
     fatos["caixa_abriu"] = a.escrever.isVisible()
     fatos["frente_ao_escrever"] = janela_da_frente()
     if fatos["frente_ao_escrever"] == os.getpid():
-        teclado.digitar("lança cinquenta galões pro Mercado São João", os.getpid())
+        teclado.digitar("lança cinquenta galões de água pro Mercado São João", os.getpid())
         teclado.tecla("enter", os.getpid())
     else:
         app.exit(3)

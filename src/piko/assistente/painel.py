@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 
 from ..licoes import Passo, etapas
 from .avatar import COR, DETALHE, ESCURO, _flutuar, nao_roubar_foco, perto_do_mascote
-from .ensino import pode_mudar
+from .ensino import muda, pode_mudar
 
 LARGURA = 360
 ALTURA = 0.56  # da tela, no máximo. O resto rola
@@ -292,7 +292,7 @@ class Painel(QWidget):
 
     def _troca(self, i: int, p: Passo) -> QPushButton:
         texto, dica = (
-            ("Fixar", "Usar sempre o valor da aula") if p.muda else ("Perguntar", "O valor é outro a cada vez")
+            ("Fixar", "Usar sempre o valor da aula") if muda(p) else ("Perguntar", "O valor é outro a cada vez")
         )
         botao = QPushButton(texto, objectName="troca", toolTip=dica)
         botao.setFocusPolicy(Qt.FocusPolicy.NoFocus)

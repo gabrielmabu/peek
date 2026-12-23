@@ -133,12 +133,14 @@ def nao_roubar_foco(janela: QWidget) -> None:
 
 def atravessar(janela: QWidget, sim: bool) -> None:
     """Liga ou desliga a passagem do mouse pela janela, para o Piko não clicar nele mesmo."""
-    if not janela.isVisible():
-        return
+    if not janela.isVisible() and (sim or sys.platform != "win32" or not janela.internalWinId()):
+        return  # a que se escondeu no meio tem de voltar a segurar o mouse, para quando aparecer
     if sys.platform == "win32":
         u, alca = ctypes.windll.user32, int(janela.winId())
         estilo = u.GetWindowLongPtrW(alca, -20)
         u.SetWindowLongPtrW(alca, -20, estilo | 0x20 if sim else estilo & ~0x20)  # WS_EX_TRANSPARENT
+        # O Windows pode guardar o estilo antigo até este aviso.
+        u.SetWindowPos(ctypes.c_void_p(alca), None, 0, 0, 0, 0, 0x37)  # só SWP_FRAMECHANGED: não move nem ativa
     else:
         janela.setWindowFlag(Qt.WindowType.WindowTransparentForInput, sim)
         janela.show()

@@ -87,6 +87,8 @@ class Passo:
     arquivo: str = ""  # em abrir: o documento, com “*” no lugar do que é outro a cada vez
     espera: bool = False  # em abrir: o passo anterior já abre, ou continua aberto de antes. É só esperar aparecer
     entrar: bool = False  # faz parte do login: só acontece se o programa pedir
+    # Só na aula: veio de um clique numa tabela, e quem ensina ainda pode dizer se é sempre essa linha.
+    da_tabela: bool = field(default=False, compare=False)
 
     def descrever(self) -> str:
         if self.acao == "abrir":

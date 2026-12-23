@@ -1,7 +1,13 @@
 # Novidades
 
-## Próxima versão
+## 0.4.2
 
+- **Escolhe nas listas que o site desenha.** Muito sistema na web não usa a lista do navegador, e o texto escrito nela
+  não vale: só a opção escolhida. O Piko abre a lista, escolhe e confere no campo. Entende o nome aproximado: "vendas
+  com imposto" acha "Vendas com impostos". Se a opção não existir, ele diz quais há, e o que estava escolhido fica.
+- **Na aula, abrir a lista e escolher é um passo só,** com o nome do campo e a opção. Outro dia, dá para pedir outra.
+- **Na aula, a linha clicada numa tabela pode ser sempre a mesma.** Ao ensinar "exportar a base de vendas", o relatório
+  "59 - Relatório de vendas" entra como fixo. Já o cliente ou o pedido, ele pergunta. Dá para trocar na conferência.
 - **Não diz mais que você está mexendo quando ninguém mexeu.** Um mouse ou teclado sem fio pode mandar sinal parado, e o
   Piko tomava isso por digitação e travava. Agora só conta clique, tecla ou o cursor andando. Se você clicar ou digitar,
   ele olha a tela de novo uma vez. No resto do pedido, a vez é dele: espera uma pausa curta e segue.
@@ -9,6 +15,10 @@
   vira uma etapa na lista, com o que ele fez e o que não deu. Ela continua de um pedido para o outro, e aparece também no
   celular. Toque no nome para trocar. "Mostra as etapas" traz a lista de volta, e "encerra a atividade" termina.
 - **Clica na caixinha, e não na frase em cima dela,** quando o campo ou a lista do site tem o nome escrito ao lado.
+- **Um clique seu no meio de uma tarefa ensinada** não para mais a tarefa: ele espera você terminar e faz o passo.
+- **O clique em Salvar não se perde mais com o mascote em cima do botão.** Em programa lento, ele voltava a tapar o botão
+  cedo demais.
+- **Pergunta menos sobre produto e cliente:** nome que estava escrito numa tela, ou na aula, não é mais palpite da IA.
 
 ## 0.4.1
 

@@ -669,3 +669,28 @@ def test_copiar_diagnostico_com_e_sem_o_historico(app, monkeypatch):
     assert not app.config.historico and app.relato.texto() == ""
     ajustes = next(a.menu() for a in app._menu().actions() if a.text() == "Ajustes")
     assert "Copiar diagnóstico com o histórico" not in [a.text() for a in ajustes.actions()]
+
+
+def test_o_mascote_so_volta_a_segurar_o_mouse_depois_que_o_programa_viu_o_clique(app, monkeypatch):
+    """Um programa lento perdia o clique em Salvar quando o mascote estava em cima do botão."""
+    import time
+
+    from PySide6.QtWidgets import QApplication
+
+    feitos = []
+    monkeypatch.setattr("piko.assistente.app.atravessar", lambda janela, sim: feitos.append(sim))
+    app._vidro(True)
+    app._vidro(False)
+    assert feitos == [True] * 3 and app.volta.isActive()
+    app._vidro(True)  # outro clique em seguida: continua deixando passar
+    assert not app.volta.isActive()
+    app._vidro(False)
+    feitos.clear()
+    app._perguntar("Clicar em “Salvar”?", [], "")  # o clique dela no cartão tem de ficar no cartão
+    assert feitos == [False] * 3 and not app.volta.isActive()
+    app.volta.setInterval(1)
+    app._vidro(False)
+    fim = time.monotonic() + 3
+    while len(feitos) < 6 and time.monotonic() < fim:
+        QApplication.processEvents()
+    assert feitos[3:] == [False] * 3

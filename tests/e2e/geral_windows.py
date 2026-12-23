@@ -133,7 +133,7 @@ if loja:
     foto("loja")
     usar("organizar_janela", janela=loja, acao="fechar")
 
-# Outro processo faz o papel da pessoa. Passar o mouse só espera; clicar ou digitar interrompe.
+# Outro processo faz o papel da pessoa. Passar o mouse só espera; clicar ou digitar interrompe, uma vez por pedido.
 COMECO = "import ctypes,time; u=ctypes.windll.user32\n"
 
 
@@ -149,12 +149,24 @@ r = usar("digitar", janela=j, texto="mouse não atrapalha", enter=False)
 conferir("passar o mouse não interrompe", r.get("feito") is True)
 pessoa("u.SetCursorPos(400, 400); time.sleep(0.1); u.mouse_event(2, 0, 0, 0, 0); u.mouse_event(4, 0, 0, 0, 0)")
 r = usar("digitar", janela=j, texto="não devia aparecer", enter=False)
-conferir("clicar interrompe", "a pessoa está usando" in r.get("erro", ""))
+conferir("clicar interrompe", "a pessoa clicou ou digitou" in r.get("erro", ""))
+f.vez.novo_pedido()
 pessoa("u.keybd_event(0x5A, 0, 0, 0); u.keybd_event(0x5A, 0, 2, 0)")
 r = usar("digitar", janela=j, texto="não devia aparecer", enter=False)
-conferir("digitar interrompe", "a pessoa está usando" in r.get("erro", ""))
+conferir("digitar interrompe", "a pessoa clicou ou digitou" in r.get("erro", ""))
 tela = json.dumps(usar("ler_tela", janela=j, procurar=""), ensure_ascii=False)
 conferir("nada foi escrito por cima", "não devia" not in tela and "mouse não atrapalha" in tela)
+
+# O mouse sem fio parado na mesa também manda sinais, e o Windows os conta como entrada. Não é ninguém mexendo.
+f.vez.novo_pedido()
+sinal = subprocess.Popen([sys.executable, "-c", COMECO + "\nwhile 1: u.mouse_event(1, 0, 0, 0, 0); time.sleep(0.2)"])
+time.sleep(1)
+comeco = time.monotonic()
+for n in (1, 2, 3):
+    r = usar("digitar", janela=j, texto=f" sinal {n}", enter=False)
+    conferir(f"mouse parado não atrapalha: {n}", r.get("feito") is True)
+conferir("nem deixa mais lento", time.monotonic() - comeco < 12)
+sinal.kill()
 subprocess.run(["taskkill", "/F", "/IM", "Notepad.exe"], check=False, capture_output=True)
 print("PROBLEMAS:", problemas or "nenhum")
 os._exit(bool(problemas))

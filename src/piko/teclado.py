@@ -269,6 +269,11 @@ if NO_WINDOWS:
         esta = int(janela.removeprefix("w-"))
         return bool(_u.IsWindow(esta)) and not _u.IsWindowEnabled(esta)
 
+    def esperar_atender(janela: str, no_maximo: int = 1500) -> None:
+        """Até o programa voltar a responder ao Windows, em milissegundos."""
+        lixo = ctypes.c_size_t()
+        _u.SendMessageTimeoutW(int(janela.removeprefix("w-")), 0, 0, None, 2, no_maximo, ctypes.byref(lixo))
+
     def dona(janela: str) -> str:
         """A janela que abriu esta por cima de si. O “Salvar como” do Chrome é de outro processo, e só isto os liga."""
         abriu = _u.GetWindow(int(janela.removeprefix("w-")), 4)  # GW_OWNER
@@ -432,6 +437,13 @@ if NO_WINDOWS:
                 self.fila.shutdown(wait=False)
                 self.fila = ThreadPoolExecutor(1)
                 return _Achado()
+
+    _perguntador = _Leitor()
+
+    def opcao_no_ponto(x: float, y: float) -> str:
+        """O nome da opção de lista que está ali agora. Vazio se não for uma, ou se o Windows não souber."""
+        achado = _perguntador.nome(round(x), round(y))
+        return achado.nome if achado.papel == "listitem" else ""
 
     _EM_AULA = threading.Event()
 
@@ -649,9 +661,9 @@ if NO_WINDOWS:
         return any([_u.GetAsyncKeyState(b) & 0x8001 for b in (1, 2, 4)])  # lista: precisa zerar os três
 
     def _teclou() -> bool:
-        """Alguma tecla que não é letra foi apertada desde a última vez? Quem digita logo passa pelo espaço. Perguntar
-        por todas, sem parar, é o que faz um programa que rouba senhas, e o antivírus sabe disso."""
-        return any([_u.GetAsyncKeyState(t) & 0x8001 for t in (0x08, 0x20, *COMANDOS, *ANDAM)])
+        """Alguma tecla foi apertada desde a última vez? Qual foi não interessa, nem sai daqui. Só se pergunta depois de
+        o Windows avisar que houve uma entrada: sem parar, é o que faz um programa que rouba senhas."""
+        return any([_u.GetAsyncKeyState(t) & 0x8001 for t in range(0x08, 0xFF)])
 
     def som(acao: str) -> None:
         """As teclas de volume e de música do teclado. O Windows entrega a quem está tocando, mesmo em segundo plano."""
@@ -698,6 +710,12 @@ else:
 
     def ponto_livre(x: float, y: float, janela: str) -> bool:
         return True
+
+    def opcao_no_ponto(x: float, y: float) -> str:
+        return ""
+
+    def esperar_atender(janela: str, no_maximo: int = 1500) -> None:
+        pass
 
     def bloqueada(janela: str) -> bool:
         return False
@@ -803,11 +821,13 @@ class Vez:
     def esperar_calma(self, calma: float, no_maximo: float, parou=lambda: False) -> None:
         """Até ela passar `calma` segundos sem clicar, teclar nem andar com o mouse. Sinal solto não conta."""
         desde = time.monotonic()
-        limite, onde = desde + no_maximo, self.cursor()
+        limite, onde, vista = desde + no_maximo, self.cursor(), self.entrada()[0]
         self.clicou(), self.teclou()
         while time.monotonic() < limite and time.monotonic() - desde < calma and not parou():
             time.sleep(0.1)
-            aqui, clicou, teclou = self.cursor(), self.clicou(), self.teclou()
+            if (entrou := self.entrada()[0]) == vista:
+                continue
+            vista, aqui, clicou, teclou = entrou, self.cursor(), self.clicou(), self.teclou()
             if clicou or teclou or self._longe(aqui, onde):
                 desde, onde = time.monotonic(), aqui
         self.terminei()  # o que ela fez até aqui não é interrupção

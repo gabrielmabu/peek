@@ -141,6 +141,7 @@ O_QUE_FALTA = (
     "repito. Não use ferramenta agora. Quando eu responder, guarde com lembrar o que for regra."
 )
 PAUSA_NO_TOUR = 2500  # milissegundos. Quem conta do próprio trabalho para no meio da frase para pensar
+ATRAVESSA = 700  # milissegundos em que o mouse ainda passa pelo mascote depois de um clique do Piko
 CONTINUACAO = 4  # segundos em que o Gemini ainda ouve depois de um pedido, para quem fez uma pausa no meio
 ENQUANTO_ISSO = ("Deixa comigo.", "Um instante.", "Já estou vendo.", "Tá, vou fazer.")
 MESES = "janeiro fevereiro março abril maio junho julho agosto setembro outubro novembro dezembro".split()
@@ -258,6 +259,8 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
         self.porteiro.timeout.connect(self._porta)
         self.juntar = QTimer(self, singleShot=True)
         self.juntar.timeout.connect(self._fechar_resposta_do_tour)
+        self.volta = QTimer(self, singleShot=True, interval=ATRAVESSA)  # o mascote segura o mouse de novo
+        self.volta.timeout.connect(self._segurar_o_mouse)
         self.demora = QTimer(self, singleShot=True)
         self.demora.timeout.connect(self._avisar_demora)
         threading.Thread(target=self._trabalhar, daemon=True, name="agente").start()
@@ -1302,8 +1305,19 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
             self.balao.mostrar(texto="Parando…")
 
     def _vidro(self, sim: bool) -> None:
+        """O programa ainda não viu o botão do mouse subir quando o clique já foi. Se nessa hora o mascote volta a tapar
+        o Salvar, é como se a pessoa tivesse soltado fora dele, e nada é salvo. Por isso ele espera um pouco."""
+        if not sim:
+            self.volta.start()
+            return
+        self.volta.stop()
         for janela in (self.avatar, self.balao, self.painel):
-            atravessar(janela, sim)
+            atravessar(janela, True)
+
+    def _segurar_o_mouse(self) -> None:
+        self.volta.stop()
+        for janela in (self.avatar, self.balao, self.painel):
+            atravessar(janela, False)
 
     # --- conversa por escrito, no balão ---
 
@@ -1525,6 +1539,7 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
         return self._sim
 
     def _perguntar(self, titulo: str, detalhes: list, sempre: str) -> None:
+        self._segurar_o_mouse()  # o clique dela no cartão não pode passar para o programa de trás
         self._ao_decidir = None  # este cartão é de quem está trabalhando: a oferta fica para depois
         palavras = set(normalizar(titulo).split())
         if palavras & (set(PERIGOSOS) - {"enviar"} | {"terminal", "comprar", "site", "executar"}):
@@ -1541,6 +1556,7 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
 
     def oferecer(self, titulo: str, detalhes: list, botoes: tuple[str, str], fazer: Callable[[str], None]) -> None:
         """Um cartão que não segura ninguém: `fazer` recebe sim, nao ou sempre quando a pessoa clicar."""
+        self._segurar_o_mouse()
         self._ao_decidir, self._voz_vale = fazer, "nada"
         self.avatar.mudar("ouvindo")
         self.balao.perguntar(titulo, detalhes, "", "", botoes)

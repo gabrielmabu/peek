@@ -76,6 +76,7 @@ jobs:
           Testar 'grade-antiga' @('tests/e2e/lento.py', 'tests/e2e/grade_antiga_windows.py')
           Testar 'chrome' @('tests/e2e/navegador.py', 'C:\Program Files\Google\Chrome\Application\chrome.exe')
           Testar 'edge' @('tests/e2e/navegador.py', 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe')
+          Testar 'listas' @('tests/e2e/listas_windows.py')
           Testar 'exportar' @('tests/e2e/exportar_windows.py')
           Testar 'exportar-chrome' @('tests/e2e/exportar_windows.py', 'C:\Program Files\Google\Chrome\Application\chrome.exe')
           Testar 'exportar-edge' @('tests/e2e/exportar_windows.py', 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe')

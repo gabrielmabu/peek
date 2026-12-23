@@ -294,12 +294,12 @@ class Ensino:
         if len(linhas) > 13:  # o cartão precisa caber na tela
             linhas = [*linhas[:12], ("", f"… e mais {len(linhas) - 12} passos")]
         linhas += [("Atenção", aviso) for aviso in avisos]
-        fixos = [p for p in passos if pode_mudar(p) and not p.muda]
+        fixos = [p for p in passos if pode_mudar(p) and not muda(p)]
         decisao = self.autorizar(f"Aprendi a {nome}. Guardo assim?", linhas, "perguntar" if fixos else "")
         if not decisao:
             return None
         if decisao == "sempre":  # o que parecia fixo muda também
-            passos = [replace(p, muda=True) if p in fixos else p for p in passos]
+            passos = [trocar_o_que_muda(p) if p in fixos else p for p in passos]
         return nome, passos
 
     @staticmethod
@@ -328,6 +328,9 @@ class Ensino:
 
         if passo.entrar:  # no login, quem digita é a pessoa: nem o usuário dela fica guardado
             return replace(passo, valor="", muda=False)
+        if passo.alvo == NA_TABELA and passo.valor:
+            passo = replace(passo, da_tabela=True)
+            return trocar_o_que_muda(passo) if _linha_da_tarefa(passo.valor, pedido) else passo
         if passo.acao != "escrever" or passo.valor in ("sim", "não"):
             return passo
         nome, valor, dito = normalizar(passo.alvo), normalizar(passo.valor), normalizar(pedido)
@@ -935,7 +938,8 @@ def _o_que_falta(passo: Passo, cursor: str | None) -> str:
             "excel_ler antes: as linhas e os valores podem ser outros"
         )
     if passo.alvo == NA_TABELA:
-        exemplo = f". Ao ensinar, a pessoa clicou em “{passo.valor}”" if passo.valor else ""
+        fez = "deu dois cliques" if passo.duplo else "clicou"
+        exemplo = f". Ao ensinar, a pessoa {fez} em “{passo.valor}”" if passo.valor else ""
         return f"escolha na tabela o que a pessoa pediu{exemplo}"
     prontas = {
         ITENS: "escreva os itens na tabela: clique na primeira célula vazia e use digitar_tabela",
@@ -971,7 +975,30 @@ def _pode_gravar(passos: tuple[Passo, ...], i: int) -> bool:
 
 def pode_mudar(p: Passo) -> bool:
     """Dá para a pessoa escolher entre “sempre isto” e “muda a cada vez”?"""
-    return p.acao == "escrever" and not p.entrar and p.valor not in ("sim", "não")
+    return p.da_tabela or p.acao == "escrever" and not p.entrar and p.valor not in ("sim", "não")
+
+
+def muda(p: Passo) -> bool:
+    return p.muda or p.acao == "completar"
+
+
+def trocar_o_que_muda(p: Passo) -> Passo:
+    """“Sempre isto” vira “muda a cada vez”, e o contrário. Numa tabela, sempre a mesma linha é um clique nela."""
+    if not p.da_tabela:
+        return replace(p, muda=not p.muda)
+    if p.acao == "completar":
+        return replace(p, acao="clicar", alvo=p.valor, valor="", lugar=None)
+    return replace(p, acao="completar", alvo=NA_TABELA, valor=p.alvo)
+
+
+def _linha_da_tarefa(linha: str, pedido: str) -> bool:
+    """“59 - RELATÓRIO DE VENDAS” faz parte de “exportar a base de vendas”, e é sempre ela. Já o cliente, o pedido e o
+    que a pessoa citou por inteiro são outros a cada vez."""
+    from .ferramentas import QUEM_OU_O_QUE
+
+    linha, dito = normalizar(linha), normalizar(pedido)
+    comuns = {p for p in linha.split() if len(p) > 3 and p.isalpha()} & set(dito.split())
+    return linha not in dito and any(not (QUEM_OU_O_QUE.search(p) or DE_CADA_CASO.search(p)) for p in comuns)
 
 
 def _da_para_clicar(tela: Tela, nome: str) -> bool:
