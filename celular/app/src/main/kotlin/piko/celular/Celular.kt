@@ -32,6 +32,7 @@ import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
+import android.view.accessibility.AccessibilityNodeInfo.RangeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.EditorInfo
 import piko.nucleo.Aparelho
@@ -117,7 +118,7 @@ class Celular(private val servico: PikoServico, private val painel: Painel) : Ap
         leitura.quantos++
         val r = Rect().also(n::getBoundsInScreen)
         val visivel = n.isVisibleToUser
-        if (visivel && n.className == "android.widget.ProgressBar" && n.rangeInfo == null) leitura.carregando = true
+        if (visivel && n.className == "android.widget.ProgressBar" && semFim(n.rangeInfo)) leitura.carregando = true
         val desce = (visivel || r.isEmpty) && fundo < 80 && leitura.quantos < 5000 && SystemClock.uptimeMillis() < leitura.prazo
         val filhos = if (desce) (0 until n.childCount).mapNotNull(n::getChild).map { copiar(it, leitura, fundo + 1) } else emptyList()
         val texto = if (n.isShowingHintText) "" else n.text?.toString().orEmpty()
@@ -144,6 +145,10 @@ class Celular(private val servico: PikoServico, private val painel: Painel) : Ap
             origem = n,
         )
     }
+
+    /** A roda que gira sem dizer quanto falta. Do Android 16 em diante, ela diz que é desse tipo. */
+    private fun semFim(quanto: RangeInfo?) =
+        quanto == null || (Build.VERSION.SDK_INT >= 36 && quanto.type == RangeInfo.RANGE_TYPE_INDETERMINATE)
 
     private fun nomeDo(pacote: String): String = nomes.getOrPut(pacote) {
         if (pacote == SISTEMA) return@getOrPut "Sistema do celular"
@@ -218,7 +223,7 @@ class Celular(private val servico: PikoServico, private val painel: Painel) : Ap
     override fun tocar(no: No, segurar: Boolean): Boolean {
         val n = atual(no) ?: return false
         val acao = if (segurar) AccessibilityAction.ACTION_LONG_CLICK else AccessibilityAction.ACTION_CLICK
-        if (acao in n.actionList && n.performAction(acao.id)) return true
+        if (acao in n.actionList && painel.tocando { n.performAction(acao.id) }) return true
         val r = Rect().also(n::getBoundsInScreen)
         return !r.isEmpty && passarODedo(r.exactCenterX(), r.exactCenterY(), duracao = if (segurar) 900 else 60)
     }
@@ -242,7 +247,7 @@ class Celular(private val servico: PikoServico, private val painel: Painel) : Ap
             return false
         }
         if (mudou()) return true
-        if (!n.isFocused) n.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        if (!n.isFocused) painel.tocando { n.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
         if (Build.VERSION.SDK_INT >= 33) {
             val teclado = servico.inputMethod?.currentInputConnection
             if (teclado != null) {
@@ -312,7 +317,7 @@ class Celular(private val servico: PikoServico, private val painel: Painel) : Ap
     }
 
     /** Um dedo de mentira. O mascote e o painel deixam passar, para o Piko não tocar nele mesmo. */
-    private fun passarODedo(x: Float, y: Float, ateX: Float = x, ateY: Float = y, duracao: Long): Boolean {
+    private fun passarODedo(x: Float, y: Float, ateX: Float = x, ateY: Float = y, duracao: Long): Boolean = painel.tocando {
         val caminho = Path().apply {
             moveTo(maxOf(x, 0f), maxOf(y, 0f))
             if (x != ateX || y != ateY) lineTo(maxOf(ateX, 0f), maxOf(ateY, 0f))
@@ -338,7 +343,7 @@ class Celular(private val servico: PikoServico, private val painel: Painel) : Ap
         } finally {
             painel.dedoDoPiko(false)
         }
-        return certo
+        certo
     }
 
     override fun tecla(tecla: Tecla) = servico.performGlobalAction(

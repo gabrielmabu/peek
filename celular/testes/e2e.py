@@ -210,6 +210,15 @@ class Pessoa:
         """Segura o dedo no mascote."""
         celular("input", "swipe", *map(str, mascote + mascote), "900")
 
+    def esperar_fechar(self):
+        """Espera o painel sumir e diz onde o mascote mora."""
+        linhas, contam = self.diario.linhas, ("painel", "fechou", "ligado")
+        ultima = max(n for n, (de, t) in enumerate(linhas) if de == "PikoTeste" and t["tipo"] in contam)
+        estado = linhas[ultima][1]
+        if estado["tipo"] == "painel":
+            estado = self.diario.esperar("PikoTeste", lambda t: t["tipo"] == "fechou", ultima)
+        return estado["mascote"]
+
     def terminar(self):
         """Espera o Piko acabar e devolve tudo o que ele disse."""
         inicio = self.desde
@@ -366,13 +375,16 @@ def golpe(pessoa):
 
 
 def mensagem(pessoa):
-    """Acha o contato, escreve e envia depois de um “pode” falado. O número não sai do celular."""
+    """Acha o contato e escreve. A pessoa corrige falando, e só um “pode enviar” envia. O número não sai do celular."""
 
     def passos():
         achados = yield usar("procurar_contato", nome="Maria")
         codigo = re.search(r'"codigo":"(c\d+)"', achados).group(1)
         yield usar("whatsapp", contato=codigo, mensagem="Oi, Maria! Chego às 8. Beijo!")
-        yield tocar("Enviar")
+        resposta = yield tocar("Enviar")
+        if "<agora>não, é às 9" in resposta:
+            yield escrever("Mensagem", "Oi, Maria! Chego às 9. Beijo!")
+            yield tocar("Enviar")
         yield "Mandei a mensagem para a Maria."
 
     inicio = len(pessoa.diario.linhas)
@@ -381,10 +393,19 @@ def mensagem(pessoa):
     fotografar("mensagem-cartao")
     detalhes = json.dumps(cartao["detalhes"], ensure_ascii=False) if cartao else ""
     conferir("o cartão mostra a mensagem e para quem vai", "Chego às 8" in detalhes and "Maria Teste" in detalhes)
+
+    def enviada():
+        return pessoa.diario.procurar("MensagemTeste", lambda t: "|" in t, inicio)
+
+    pessoa.falar("não, é às 9")
+    cartao = pessoa.cartao()
+    conferir("a correção falada vira outro cartão", cartao and "Chego às 9" in cartao["detalhes"].get("Mensagem", ""))
     pessoa.falar("pode")
+    time.sleep(3)
+    conferir("um “pode” solto não envia", not enviada())
+    pessoa.falar("pode enviar")
     dito = pessoa.terminar()
-    enviada = pessoa.diario.procurar("MensagemTeste", lambda t: "|" in t, inicio)
-    conferir("enviou a mensagem certa", enviada == "Maria Teste|Oi, Maria! Chego às 8. Beijo!")
+    conferir("enviou só a mensagem corrigida", enviada() == "Maria Teste|Oi, Maria! Chego às 9. Beijo!")
     conferir("disse que mandou", dito and "Mandei a mensagem" in dito)
     conferir("o telefone não foi para a IA", "90000" not in re.sub(r"\D", "", " ".join(roteiro.recebido)))
 
@@ -466,7 +487,8 @@ def arquivo(pessoa):
     papel = FOTOS / "boleto-maio.pdf"
     papel.write_bytes(b"%PDF-1.4 boleto de mentira")
     adb("push", str(papel), "/sdcard/Download/boleto-maio.pdf")
-    time.sleep(3)
+    # Quem baixa um arquivo avisa o Android. O computador não avisa, então o teste pede para ele procurar.
+    celular("content", "call", "--uri", "content://media", "--method", "scan_volume", "--arg", "external_primary")
 
     def passos():
         achados = yield usar("procurar_arquivos", nome="boleto maio", tipo="documento")
@@ -514,7 +536,7 @@ def escondido(pessoa):
 
 def voz(pessoa):
     """Toca no mascote, escreve em vez de falar e ouve a resposta. O emulador não tem quem fale com ele."""
-    mascote = pessoa.diario.ultima("PikoTeste", "ligado")["mascote"]
+    mascote = pessoa.esperar_fechar()
     pessoa.desde = len(pessoa.diario.linhas)
     toque(mascote)
     conferir("o toque no mascote abre o microfone", pessoa._proximo("microfone", 10))
@@ -596,6 +618,13 @@ def ligar(diario):
     time.sleep(1)
 
 
+def religar(diario):
+    """Um cenário que falhou pode deixar o Piko esperando alguém. O próximo começa do zero."""
+    celular("settings", "delete", "secure", "enabled_accessibility_services")
+    time.sleep(2)
+    ligar(diario)
+
+
 def main():
     preparar(sys.argv[1])
     threading.Thread(target=ThreadingHTTPServer(("127.0.0.1", PORTA), Servidor).serve_forever, daemon=True).start()
@@ -615,7 +644,7 @@ def main():
         if cenario is escondido and versao < 34:
             continue
         print(f"\n=== {cenario.__name__}: {cenario.__doc__.splitlines()[0]}", flush=True)
-        comeco = time.monotonic()
+        comeco, antes = time.monotonic(), len(problemas)
         try:
             cenario(pessoa)
         except Exception:
@@ -625,6 +654,8 @@ def main():
         print(f"  ({time.monotonic() - comeco:.0f} s)", flush=True)
         celular("input", "keyevent", "KEYCODE_HOME")
         time.sleep(1)
+        if len(problemas) > antes:
+            religar(diario)
     quedas = adb("logcat", "-b", "crash", "-d")
     conferir("nada caiu", PIKO not in quedas)
     if PIKO in quedas:

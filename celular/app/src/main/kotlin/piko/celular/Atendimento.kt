@@ -14,8 +14,10 @@ import piko.nucleo.Conversa
 import piko.nucleo.Pessoa
 import piko.nucleo.Presenca
 import piko.nucleo.Resposta
+import piko.nucleo.corrige
 import piko.nucleo.falado
 import piko.nucleo.respostaFalada
+import piko.nucleo.senhaFalada
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.TimeUnit
 
@@ -33,6 +35,7 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
 
     private class Espera(val cartao: Cartao?) {
         val resposta = ArrayBlockingQueue<Resposta>(1)
+        var explicou = false
     }
 
     private var espera: Espera? = null // a pergunta que espera a pessoa
@@ -179,9 +182,24 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
     }
 
     private fun responderPorTexto(qual: Espera, texto: String) {
-        val sim = qual.cartao?.let { respostaFalada(texto, it) } ?: return
-        responder(qual, if (sim) Resposta.SIM else Resposta.NAO)
+        val cartao = qual.cartao ?: return
+        val resposta = respostaFalada(texto, cartao)
+        when {
+            resposta != null -> responder(qual, if (resposta) Resposta.SIM else Resposta.NAO)
+            corrige(texto) -> {
+                conversa.ouvir(texto)
+                responder(qual, Resposta.NAO)
+            }
+            // Falou outra coisa. Explica uma vez só: a conversa pode nem ser com ele.
+            texto.isNotBlank() && !qual.explicou && podeResponderFalando(cartao) -> {
+                qual.explicou = true
+                voz.falar("Diga “${cartao.senhaFalada}”, ou “não” e o que mudar.")
+                voz.quandoCalar { if (espera === qual) ouvir() }
+            }
+        }
     }
+
+    private fun podeResponderFalando(cartao: Cartao) = !cartao.soToque && config.fala && voz.podeOuvir()
 
     /** Na versão de teste, um pedido vindo do computador no lugar da voz. */
     fun pedir(texto: String) {
@@ -246,6 +264,8 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
     }
 
     private fun calarEFechar() {
+        naMao = false
+        depois = null
         parar()
         descansar()
     }
@@ -285,9 +305,10 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
         voz.pararDeOuvir()
         voz.calar()
         painel.mascote.estado = Mascote.Estado.OUVINDO
-        painel.perguntar(cartao) { responder(nova, it) }
+        val falando = podeResponderFalando(cartao)
+        painel.perguntar(cartao, if (falando) "Toque, ou diga “${cartao.senhaFalada}”" else "") { responder(nova, it) }
         if (config.fala) voz.falar(cartao.falado() + if (cartao.soToque) " Se estiver certo, toque no botão." else "")
-        voz.quandoCalar { if (espera === nova && !cartao.soToque && config.fala && voz.podeOuvir()) ouvir() }
+        voz.quandoCalar { if (espera === nova && falando) ouvir() }
     }
 
     private fun responder(qual: Espera, resposta: Resposta) {

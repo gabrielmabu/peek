@@ -27,7 +27,9 @@ class Guardados(private val contexto: Context) {
         // Os que a pessoa mais usa vêm primeiro.
         contexto.contentResolver.query(Phone.CONTENT_URI, colunas, null, null, "${Phone.STARRED} DESC, ${Phone.DISPLAY_NAME}")?.use {
             while (it.moveToNext()) {
-                val tipo = Phone.getTypeLabel(contexto.resources, it.getInt(3), it.getString(4)).toString().lowercase()
+                val etiqueta = it.getString(4)
+                val semTipo = it.getInt(3) == Phone.TYPE_CUSTOM && etiqueta.isNullOrBlank()
+                val tipo = if (semTipo) "telefone" else Phone.getTypeLabel(contexto.resources, it.getInt(3), etiqueta).toString().lowercase()
                 achados += Contato(it.getString(0) ?: continue, it.getString(2) ?: it.getString(1) ?: continue, tipo)
             }
         }

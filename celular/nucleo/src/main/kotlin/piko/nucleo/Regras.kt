@@ -36,6 +36,9 @@ class Juizo(
 
 /** Um pagamento na tela: quanto e para quem. `fixo` é o valor escrito, e não o que ainda está num campo. */
 class Operacao(val valores: Set<Long>, val fixo: Boolean, val alvos: List<Pair<String, String>>) {
+    /** Tela de conferência: valor e destino já escritos. */
+    val confere get() = fixo && alvos.isNotEmpty()
+
     /** A pessoa já autorizou exatamente isto? Qualquer nome ou valor novo pede outro cartão. */
     fun cabeEm(autorizada: Operacao) = valores.isNotEmpty() && valores == autorizada.valores &&
         alvos.all { novo -> autorizada.alvos.any { it.second == novo.second } }
@@ -237,18 +240,24 @@ object Regras {
         return Operacao(achados, fixo, alvos.take(6))
     }
 
+    /** Em “Transferir, com chave ou contato”, quem diz o que a linha é é o título. */
+    private fun titulo(item: Item) = normalizar(item.partes.firstOrNull() ?: item.nome)
+
+    private fun doMenu(item: Item) = item.tipo == Tipo.BOTAO && MENU.matches(titulo(item))
+
     /** Pagar e Transferir são também atalhos na entrada do banco. Ali eles vêm em grupo, todos do mesmo tamanho. */
-    private fun atalho(tela: Tela, item: Item): Boolean {
+    private fun atalho(tela: Tela, item: Item, operacao: Operacao): Boolean {
         fun parecidos(a: Int, b: Int) = kotlin.math.abs(a - b) <= maxOf(a, b) / 5
         val caixa = item.no.caixa
-        return MENU.matches(normalizar(item.nome)) && tela.itens.count {
-            it !== item && it.tipo == Tipo.BOTAO && MENU.matches(normalizar(it.nome)) &&
-                parecidos(it.no.caixa.largura, caixa.largura) && parecidos(it.no.caixa.altura, caixa.altura)
+        // A linha com explicação embaixo do título é mais alta do que as vizinhas. O botão que conclui não tem explicação.
+        val explicada = item.partes.size > 1 && !operacao.confere
+        return doMenu(item) && valores(item.nome).isEmpty() && tela.itens.count {
+            it !== item && doMenu(it) && parecidos(it.no.caixa.largura, caixa.largura) &&
+                (parecidos(it.no.caixa.altura, caixa.altura) || explicada && it.no.caixa.esquerda == caixa.esquerda)
         } >= 2
     }
 
-    private fun itensDeMenu(tela: Tela) =
-        tela.itens.filter { it.tipo == Tipo.BOTAO }.map { normalizar(it.nome) }.filter(MENU::matches).toSet().size
+    private fun itensDeMenu(tela: Tela) = tela.itens.filter(::doMenu).map(::titulo).toSet().size
 
     /**
      * Quanto esta ação pesa. `item` é o que a tela diz que será tocado, ou null se não dá para saber.
@@ -282,7 +291,7 @@ object Regras {
         if (gesto == Gesto.TOCAR && (SAI.matches(limpo) || item?.tipo == Tipo.CAMPO)) return Juizo(Peso.LIVRE)
         val semCampo = tela.itens.none { it.tipo == Tipo.CAMPO }
         val conclui = when {
-            classe == Classe.PAGA && item != null && atalho(tela, item) -> return Juizo(Peso.LIVRE)
+            classe == Classe.PAGA && item != null && atalho(tela, item, operacao) -> return Juizo(Peso.LIVRE)
             classe != Classe.NADA -> true
             gesto == Gesto.ARRASTAR && DESLIZE.containsMatchIn(tela.normal) -> true
             gesto == Gesto.ARRASTAR -> return Juizo(Peso.LIVRE)
@@ -292,8 +301,7 @@ object Regras {
             // Atalho, contato ou linha do extrato. “Continuar com R$ 50,00” não é nada disso.
             MENU.matches(limpo) || !SEGUE.containsMatchIn(limpo) && (item.partes.isNotEmpty() || valores(nome).isNotEmpty()) ->
                 return Juizo(Peso.LIVRE)
-            // Uma tela de conferência, com valor e destino escritos: qualquer botão ali pode ser o último.
-            operacao.fixo && operacao.alvos.isNotEmpty() -> false
+            operacao.confere -> false // qualquer botão ali pode ser o último
             itensDeMenu(tela) >= 3 -> return Juizo(Peso.LIVRE)
             operacao.fixo && semCampo -> false
             else -> return Juizo(Peso.LIVRE)
@@ -318,13 +326,16 @@ object Regras {
         }
         detalhes += "Aplicativo" to tela.app
         val botao = item?.nome.orEmpty()
-        detalhes += "Botão" to botao.ifEmpty { dito.ifEmpty { "sem nome" } }
+        val rotulo = botao.ifEmpty { dito.ifEmpty { "sem nome" } }
+        detalhes += "Botão" to rotulo
+        // Sem valor nem destino, dizer “este Pix” seria prometer uma conferência que ninguém fez.
+        val leu = operacao.valores.isNotEmpty() || operacao.alvos.isNotEmpty()
         return Cartao(
-            titulo = if (pix) "Fazer este Pix?" else "Fazer este pagamento?",
+            titulo = if (!leu) "Tocar em “${cortar(rotulo, 40)}”?" else if (pix) "Fazer este Pix?" else "Fazer este pagamento?",
             detalhes = detalhes,
             avisos = avisos(operacao, pedido, botao.isEmpty()),
             soToque = true,
-            sim = if (pix) "Fazer o Pix" else "Pagar",
+            sim = if (!leu) "Tocar" else if (pix) "Fazer o Pix" else "Pagar",
             prova = "${operacao.valores} ${operacao.alvos}",
         )
     }

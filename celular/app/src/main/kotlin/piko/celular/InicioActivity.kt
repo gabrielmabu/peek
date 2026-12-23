@@ -36,6 +36,8 @@ class InicioActivity : Activity() {
             isFillViewport = true
             clipToPadding = false
             addView(lista)
+            // Até o Android 14, quem desvia das barras é o sistema, e o ouvinte abaixo nem é chamado.
+            setPadding(dp(20), dp(20), dp(20), dp(28))
             setOnApplyWindowInsetsListener { v, bordas ->
                 val b = bordas.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime() or WindowInsets.Type.displayCutout())
                 v.setPadding(dp(20) + b.left, dp(20) + b.top, dp(20) + b.right, dp(28) + b.bottom)

@@ -55,6 +55,18 @@ class ConversaTeste {
         for (frase in listOf("sim", "pode", "pode enviar", "manda", "confirmo", "faz o pix")) assertNull(respostaFalada(frase, pix), frase)
         for (cartao in listOf(enviar, salvar, pix)) assertEquals(false, respostaFalada("não", cartao))
         assertTrue(mandouParar("Para, Piko!") && mandouParar("cancela") && !mandouParar("para a Maria"))
+        // O que ele manda dizer tem de servir.
+        for (cartao in listOf(enviar, salvar)) assertEquals(true, respostaFalada(cartao.senhaFalada, cartao))
+    }
+
+    @Test
+    fun `nao com explicacao e correcao, e nunca autoriza`() {
+        val enviar = Cartao("Enviar?", emptyList())
+        for (frase in listOf("Não, é às 9", "Piko, não, manda pro João", "não, pode enviar")) {
+            assertTrue(corrige(frase), frase)
+            assertNull(respostaFalada(frase, enviar), frase)
+        }
+        for (frase in listOf("não", "não pode", "pode enviar", "é às 9", "")) assertTrue(!corrige(frase), frase)
     }
 
     @Test

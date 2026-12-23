@@ -175,6 +175,7 @@ class BancoActivity : Pecas() {
         tela(FUNDO) {
             texto("Digite sua senha de 4 números", 22f, ROXO)
             val pontos = texto("○ ○ ○ ○", 30f)
+            addView(View(context), LinearLayout.LayoutParams(-1, 0, 1f)) // o teclado fica embaixo, como nos bancos
             for (linha in listOf("123", "456", "789", "0")) {
                 val fila = LinearLayout(context)
                 for (n in linha) {

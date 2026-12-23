@@ -75,6 +75,8 @@ class RegrasTeste {
         val cartao = julgar(foto, "Confirmar", "manda um pix de 50 reais pra Maria").cartao!!
         assertTrue(cartao.avisos.any { "Não consegui ler o valor" in it })
         assertTrue(cartao.avisos.any { "para quem vai" in it })
+        assertEquals("Tocar em “Confirmar”?", cartao.titulo) // sem dizer que é “este Pix”
+        assertTrue(cartao.soToque)
     }
 
     @Test
@@ -124,6 +126,21 @@ class RegrasTeste {
         val tela = ler(folha)
         val ultimo = tela.itens.last { it.nome == "Pagar" }
         assertEquals(Peso.TOQUE, Regras.julgar(tela, ultimo, Gesto.TOCAR, "").peso)
+    }
+
+    @Test
+    fun `atalho com explicacao embaixo continua sendo atalho`() {
+        fun opcao(topo: Int, base: Int, vararg textos: String) = linha(*textos, caixa = Caixa(40, topo, 1040, base))
+        val transferir = opcao(400, 650, "Transferir", "Com chave, conta ou contato")
+        val menu = arrayOf(transferir, opcao(680, 850, "Pagar com QR Code"), opcao(880, 1050, "Minhas chaves"))
+        assertEquals(Peso.LIVRE, julgar(banco(texto("Área Pix"), *menu), "Transferir").peso)
+
+        // As mesmas linhas embaixo de um valor e de um nome, a linha que já diz o valor, e a que está sozinha.
+        val conferindo = banco(texto("Valor"), texto("R$ 50,00"), texto("Para"), texto("Maria Silva"), *menu)
+        assertEquals(Peso.TOQUE, julgar(conferindo, "Transferir").peso)
+        val comValor = banco(texto("Área Pix"), opcao(400, 650, "Transferir", "R$ 50,00 agora"), *menu.drop(1).toTypedArray())
+        assertEquals(Peso.TOQUE, julgar(comValor, "Transferir").peso)
+        assertEquals(Peso.TOQUE, julgar(banco(texto("Área Pix"), transferir), "Transferir").peso)
     }
 
     @Test

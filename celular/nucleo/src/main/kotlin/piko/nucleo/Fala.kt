@@ -12,13 +12,20 @@ private val NOME = Regex("^(?:piko|pico|piku)\\b ?| ?\\b(?:piko|pico|piku)$")
 
 private fun semNome(texto: String) = normalizar(texto).replace(NOME, "")
 
+private fun Cartao.envia() = "enviar" in normalizar(titulo)
+
+/** O que dizer para autorizar este cartão. */
+val Cartao.senhaFalada get() = if (envia()) "pode enviar" else "sim"
+
 /** Sim ou não curto e exato. Qualquer outra coisa não autoriza nada, e cartão de dinheiro só aceita o dedo. */
 fun respostaFalada(texto: String, cartao: Cartao): Boolean? {
     val limpo = semNome(texto)
     if (limpo in NAO) return false
-    val aceita = if ("enviar" in normalizar(cartao.titulo)) SIM_ENVIAR else SIM
-    return if (!cartao.soToque && limpo in aceita) true else null
+    return if (!cartao.soToque && limpo in (if (cartao.envia()) SIM_ENVIAR else SIM)) true else null
 }
+
+/** “Não, é às 9”: recusa o cartão, e o resto é recado para a IA. */
+fun corrige(texto: String) = semNome(texto).let { it.startsWith("nao ") && it !in NAO }
 
 fun mandouParar(texto: String) = semNome(texto) in PARAR
 

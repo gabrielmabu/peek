@@ -19,7 +19,10 @@ Precisa de Android 11 ou mais novo. Não existe versão para iPhone: a Apple nã
 
 O Piko pede a permissão de acessibilidade, a mesma que golpistas usam para controlar o celular dos outros. Por isso o
 Android dificulta a instalação fora da loja, e no Brasil o Play Protect costuma bloquear quem tenta instalar direto pelo
-arquivo. O caminho que funciona é por um computador, com um cabo:
+arquivo. O caminho mais garantido é por um computador, com um cabo.
+
+Se o celular for **Samsung**, antes desligue o **Bloqueador automático**, em **Configurações > Segurança e privacidade**.
+Ele não deixa instalar nem pelo cabo. No fim, ligue de novo.
 
 1. No celular: **Configurações > Sobre o telefone**, toque sete vezes em **Número da versão**. Volte, abra **Opções do
    desenvolvedor** e ligue **Depuração USB**.

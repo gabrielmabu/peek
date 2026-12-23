@@ -34,6 +34,7 @@ import piko.nucleo.Resposta
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.hypot
 
 /** O que o Piko mostra por cima dos aplicativos: o mascote e o painel de fala, onde fica o cartão de autorização. */
@@ -48,17 +49,18 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
         flags = flags or LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
     }
     private val lugarDoQuadro = parametros(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-        y = servico.dp(12)
-        fitInsetsTypes = WindowInsets.Type.systemBars() or WindowInsets.Type.ime()
         flags = flags or LayoutParams.FLAG_KEEP_SCREEN_ON
         windowAnimations = android.R.style.Animation_Toast
     }
     private var aberto = false
+    private var emCima = false
     private var vez = 0
     private var voo: ValueAnimator? = null
 
     /** A pessoa tocou em algum lugar fora do Piko. */
     val tocaramFora = AtomicBoolean(false)
+    private val toquesMeus = AtomicInteger(0)
+    private var toqueMeuAte = 0L
 
     @Volatile
     private var dedoDoPikoAte = 0L
@@ -86,16 +88,39 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
     }
 
     fun girou() {
-        if (aberto) janelas.updateViewLayout(quadro, lugarDoQuadro.apply { width = largura() }) else voltarParaCasa(voando = false)
+        if (aberto) janelas.updateViewLayout(quadro, posicionar()) else voltarParaCasa(voando = false)
     }
 
+    /** Cada Android afasta as janelas das barras do seu jeito. Aqui elas contam a partir da tela inteira, e a folga é nossa. */
     private fun parametros(largura: Int, altura: Int) = LayoutParams(
         largura, altura, LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT,
-    ).apply { title = "Piko" }
+    ).apply {
+        title = "Piko"
+        fitInsetsTypes = 0
+        layoutInDisplayCutoutMode = LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+    }
 
-    private fun tela() = servico.resources.displayMetrics
+    private fun inteira() = janelas.currentWindowMetrics.bounds
 
-    private fun largura() = minOf(tela().widthPixels - servico.dp(24), servico.dp(480))
+    /** A tela sem as barras do sistema nem o recorte da câmera. */
+    private fun livre(): Rect {
+        val bordas = janelas.currentWindowMetrics.windowInsets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+        return inteira().let { Rect(it.left + bordas.left, it.top + bordas.top, it.right - bordas.right, it.bottom - bordas.bottom) }
+    }
+
+    private fun posicionar() = lugarDoQuadro.apply {
+        val livre = livre()
+        width = minOf(livre.width() - servico.dp(24), servico.dp(480))
+        gravity = (if (emCima) Gravity.TOP else Gravity.BOTTOM) or Gravity.CENTER_HORIZONTAL
+        y = servico.dp(12) + if (emCima) livre.top - inteira().top else inteira().bottom - livre.bottom
+    }
+
+    /** Onde o painel fica, pela mesma conta: perguntar a ele, enquanto muda de lugar, devolve o de antes. */
+    private fun ondeEstaOQuadro(): Rect {
+        val esquerda = inteira().centerX() - quadro.width / 2
+        val topo = if (emCima) livre().top + servico.dp(12) else livre().bottom - servico.dp(12) - quadro.height
+        return Rect(esquerda, topo, esquerda + quadro.width, topo + quadro.height)
+    }
 
     // --- o que aparece no painel ---
 
@@ -127,15 +152,18 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE
             maxLines = 4
             setHorizontallyScrolling(false)
-            imeOptions = EditorInfo.IME_ACTION_SEND
+            imeOptions = EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_EXTRACT_UI // deitado, o teclado cobriria a tela toda
         }
         addView(campo, LinearLayout.LayoutParams(-1, -2))
         linha(botao("Cancelar", forte = false, desistir), botao("Enviar", forte = true) { enviar(campo.text.toString()) })
         campo.requestFocus()
     }
 
-    /** O cartão de autorização. Cada botão só responde depois de a pessoa ter tido tempo de ver o que apareceu. */
-    fun perguntar(cartao: Cartao, responder: (Resposta) -> Unit) {
+    /**
+     * O cartão de autorização. Cada botão só responde depois de a pessoa ter tido tempo de ver o que apareceu.
+     * `dica` diz como responder falando, quando dá.
+     */
+    fun perguntar(cartao: Cartao, dica: String, responder: (Resposta) -> Unit) {
         val abriu = SystemClock.uptimeMillis()
         fun decidir(resposta: Resposta) = {
             if (resposta == Resposta.NAO || SystemClock.uptimeMillis() - abriu > 700) responder(resposta)
@@ -148,6 +176,7 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
             )
             linha(botao("Não", forte = false, decidir(Resposta.NAO)), botao(cartao.sim, forte = true, decidir(Resposta.SIM)))
             if (cartao.sempre) addView(botao("Sempre pode", forte = false, decidir(Resposta.SEMPRE)), margem(8))
+            if (dica.isNotEmpty()) addView(texto(dica, 14f, cor = CLARO).apply { gravity = Gravity.CENTER }, margem(10))
         }
         if (BuildConfig.DEBUG) Espiao.cartao(cartao)
     }
@@ -155,8 +184,8 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
     private fun mostrar(emCima: Boolean = false, comTeclado: Boolean = false, montar: LinearLayout.() -> Unit) {
         quadro.removeAllViews()
         quadro.montar()
-        lugarDoQuadro.width = largura()
-        lugarDoQuadro.gravity = (if (emCima) Gravity.TOP else Gravity.BOTTOM) or Gravity.CENTER_HORIZONTAL
+        this.emCima = emCima
+        posicionar()
         lugarDoQuadro.flags = if (comTeclado) lugarDoQuadro.flags and LayoutParams.FLAG_NOT_FOCUSABLE.inv() else lugarDoQuadro.flags or LayoutParams.FLAG_NOT_FOCUSABLE
         lugarDoQuadro.softInputMode = if (comTeclado) LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE else LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED
         if (aberto) janelas.updateViewLayout(quadro, lugarDoQuadro) else janelas.addView(quadro, lugarDoQuadro)
@@ -173,23 +202,22 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
         janelas.removeView(quadro)
         quadro.removeAllViews()
         voltarParaCasa()
+        if (BuildConfig.DEBUG) principal.postDelayed({ if (!aberto) Espiao.fechou(mascote) }, 800)
     }
 
     // --- o mascote e o lugar dele ---
 
     private fun voltarParaCasa(voando: Boolean = true) {
-        val x = if (casa.getBoolean("casa_esquerda", false)) 0 else tela().widthPixels - lado
-        voar(x, (tela().heightPixels * casa.getFloat("casa_altura", 0.55f)).toInt().coerceIn(0, tela().heightPixels - lado), voando)
+        val livre = livre()
+        val y = livre.top + (livre.height() * casa.getFloat("casa_altura", 0.55f)).toInt()
+        voar(if (casa.getBoolean("casa_esquerda", false)) livre.left else livre.right - lado, y.coerceIn(livre.top, livre.bottom - lado), voando)
     }
 
     /** Fica na beira do painel, para não tapar o que está escrito nele. */
     private fun pousarNoQuadro() {
-        val onde = IntArray(2).also(quadro::getLocationOnScreen)
-        val emCima = lugarDoQuadro.gravity and Gravity.VERTICAL_GRAVITY_MASK == Gravity.TOP
-        val y = if (emCima) onde[1] + quadro.height - servico.dp(10) else onde[1] - lado + servico.dp(12)
-        // O mascote é posicionado a partir da barra de cima; o painel conta a partir da beira da tela.
-        val barra = janelas.currentWindowMetrics.windowInsets.getInsets(WindowInsets.Type.statusBars()).top
-        voar(onde[0] + quadro.width - lado - servico.dp(12), maxOf(y - barra, 0), voando = true)
+        val onde = ondeEstaOQuadro()
+        val y = if (emCima) onde.bottom - servico.dp(10) else onde.top - lado + servico.dp(12)
+        voar(onde.right - lado - servico.dp(12), maxOf(y, livre().top), voando = true)
     }
 
     private fun voar(x: Int, y: Int, voando: Boolean) {
@@ -224,7 +252,10 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
 
         override fun onTouch(v: View, e: MotionEvent): Boolean {
             when (e.action) {
-                MotionEvent.ACTION_OUTSIDE -> if (SystemClock.uptimeMillis() > dedoDoPikoAte && !noQuadro(e)) tocaramFora.set(true)
+                MotionEvent.ACTION_OUTSIDE -> {
+                    val meu = toquesMeus.get() > 0 || SystemClock.uptimeMillis() < toqueMeuAte
+                    if (!meu && !noQuadro(e)) tocaramFora.set(true)
+                }
                 MotionEvent.ACTION_DOWN -> {
                     deX = e.rawX
                     deY = e.rawY
@@ -253,19 +284,34 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
         }
 
         /** O Android só conta o lugar do toque quando ele foi numa janela do próprio Piko. */
-        private fun noQuadro(e: MotionEvent): Boolean {
-            val (x, y) = IntArray(2).also(quadro::getLocationOnScreen)
-            return aberto && Rect(x, y, x + quadro.width, y + quadro.height).contains(e.rawX.toInt(), e.rawY.toInt())
-        }
+        private fun noQuadro(e: MotionEvent) = aberto && ondeEstaOQuadro().contains(e.rawX.toInt(), e.rawY.toInt())
 
         private fun morarAqui() {
-            casa.edit().putBoolean("casa_esquerda", lugarDoMascote.x + lado / 2 < tela().widthPixels / 2)
-                .putFloat("casa_altura", lugarDoMascote.y.toFloat() / tela().heightPixels).apply()
+            val livre = livre()
+            casa.edit().putBoolean("casa_esquerda", lugarDoMascote.x + lado / 2 < livre.centerX())
+                .putFloat("casa_altura", (lugarDoMascote.y - livre.top).toFloat() / livre.height()).apply()
             if (!aberto) voltarParaCasa()
         }
     }
 
     // --- quando o dedo é do Piko, e não da pessoa ---
+
+    /**
+     * O Android avisa o mascote de todo toque fora dele, e isso inclui os que o próprio Piko dá, até pela
+     * acessibilidade. Os que chegam durante `faz`, e logo depois, não são da pessoa.
+     */
+    fun <T> tocando(faz: () -> T): T {
+        toquesMeus.incrementAndGet()
+        try {
+            return faz()
+        } finally {
+            // Na fila da linha principal, atrás do aviso: por mais ocupada que ela esteja, ele passa antes.
+            principal.post {
+                toqueMeuAte = SystemClock.uptimeMillis() + 400
+                toquesMeus.decrementAndGet()
+            }
+        }
+    }
 
     /** Enquanto o Piko toca na tela, o mascote e o painel deixam o toque passar. Chamado de outra linha de execução. */
     fun dedoDoPiko(comecou: Boolean) {
@@ -311,7 +357,7 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
         fun rolagem(vararg vistas: View) {
             val dentro = LinearLayout(context).apply { orientation = VERTICAL }
             vistas.forEach { dentro.addView(it) }
-            val maximo = tela().heightPixels / 2
+            val maximo = livre().height() / 2
             val rola = object : ScrollView(context) {
                 override fun onMeasure(largura: Int, altura: Int) = super.onMeasure(largura, MeasureSpec.makeMeasureSpec(maximo, MeasureSpec.AT_MOST))
             }
