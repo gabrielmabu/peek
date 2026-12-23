@@ -171,7 +171,7 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
             "abrir_app" -> put("feito", abrirApp(d.texto("nome")))
             "abrir_site" -> put("feito", abrirSite(d.texto("endereco")))
             "procurar_contato" -> procurarContato(d.texto("nome"))
-            "whatsapp" -> put("feito", abrir(Destino.Conversa(numero(d.texto("contato")), d.texto("mensagem")), "a conversa, sem enviar"))
+            "whatsapp" -> put("feito", conversa(numero(d.texto("contato")), d.texto("mensagem")))
             "ligar" -> put("feito", abrir(Destino.Telefone(numero(d.texto("contato"))), "o telefone, sem chamar"))
             "email" -> put("feito", email(d.texto("para"), d.texto("assunto"), d.texto("corpo")))
             "compromisso" -> put("feito", compromisso(d.texto("titulo"), d.texto("inicio"), d.texto("fim"), d.texto("local")))
@@ -449,6 +449,17 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
             if (ler().forma != antes) break
         }
         return "abri $oque"
+    }
+
+    /** O WhatsApp pode demorar a achar o contato, ou ficar numa conversa antiga. Só diz que escreveu se a mensagem estiver no campo. */
+    private fun conversa(numero: String, mensagem: String): String {
+        val abri = abrir(Destino.Conversa(numero, mensagem), "a conversa, sem enviar")
+        if (mensagem.isEmpty()) return abri
+        for (i in 1..12) {
+            if (ler().itens.any { it.tipo == Tipo.CAMPO && numaLinha(it.valor) == numaLinha(mensagem) }) return abri
+            celular.dormir(400)
+        }
+        return "abri o WhatsApp, mas a mensagem não apareceu escrita. Confira se a conversa é a certa"
     }
 
     private fun abrirSite(endereco: String): String {

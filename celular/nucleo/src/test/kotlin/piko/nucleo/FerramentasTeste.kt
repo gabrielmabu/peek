@@ -225,6 +225,18 @@ class FerramentasTeste {
     }
 
     @Test
+    fun `so diz que a mensagem esta escrita quando ela aparece no campo`() {
+        val f = ferramentas("manda mensagem pro João")
+        val pedido = """{"contato":"11912345678","mensagem":"Chego às 8.\nBeijo!"}"""
+        celular.efeitos["conversa"] = { celular.tela = conversa("Maria", "Oi, Maria!") }
+        assertTrue("não apareceu escrita" in f.chamar("whatsapp", pedido).feito)
+        celular.efeitos["conversa"] = { celular.tela = conversa("João", "Chego às 8.\nBeijo!") }
+        assertEquals("abri a conversa, sem enviar", f.chamar("whatsapp", pedido).feito)
+        celular.efeitos["conversa"] = { celular.tela = conversa("João", "") }
+        assertEquals("abri a conversa, sem enviar", f.chamar("whatsapp", """{"contato":"11912345678","mensagem":""}""").feito)
+    }
+
+    @Test
     fun `mensagem trocada no meio da autorizacao nao sai`() {
         val f = ferramentas("manda mensagem pra Maria")
         comMaria()

@@ -411,38 +411,37 @@ def mensagem(pessoa):
 
 
 def deitado(pessoa):
-    """O cartão cabe na tela com o celular deitado e se ajeita quando ele gira."""
-    lados = sorted(map(int, re.findall(r"(\d+)x(\d+)", celular("wm", "size"))[-1]))
+    """O celular gira com o cartão aberto. Ele se ajeita, mas a conversa na tela já é outra, e o sim não vale mais."""
+    menor, maior = sorted(map(int, re.findall(r"(\d+)x(\d+)", celular("wm", "size"))[-1]))
 
-    def girar(vez):
+    def girar(vez, largura, altura):
+        """Gira e diz se o cartão continua inteiro na tela."""
         celular("settings", "put", "system", "user_rotation", str(vez))
-
-    def cabe(cartao, largura, altura):
-        lugares = cartao and [*cartao["botoes"].values(), cartao["mascote"]]
-        return lugares and all(0 < x < largura and 0 < y < altura for x, y in lugares)
+        painel = pessoa.painel("Não")
+        cartao.update(painel or {})
+        lugares = [*cartao["botoes"].values(), cartao["mascote"]]
+        fotografar(f"girou-{vez}")
+        return painel and all(0 < x < largura and 0 < y < altura for x, y in lugares)
 
     def passos():
         yield usar("whatsapp", contato="11900000002", mensagem="Chego já")
         yield tocar("Enviar")
-        yield "Certo, não mandei."
+        yield "A tela mudou, então não mandei."
 
     inicio = len(pessoa.diario.linhas)
     celular("settings", "put", "system", "accelerometer_rotation", "0")
-    girar(1)
+    pessoa.pedir("Diz pro 11900000002 no WhatsApp que eu chego já", passos())
+    cartao = pessoa.cartao()
+    conferir("a conversa é a do João", cartao["detalhes"].get("Para") == "João Teste")
     try:
-        pessoa.pedir("Diz pro 11900000002 no WhatsApp que eu chego já", passos())
-        cartao = pessoa.cartao()
-        fotografar("deitado")
-        conferir("deitado, o cartão cabe na tela", cabe(cartao, lados[1], lados[0]))
-        girar(0)
-        cartao = pessoa.painel("Não")
-        fotografar("em-pe-de-novo")
-        conferir("em pé de novo, também", cabe(cartao, *lados))
-        pessoa.recusar(cartao)
-        conferir("o Não funcionou", pessoa.terminar())
+        conferir("deitado, o cartão cabe na tela", girar(1, maior, menor))
+        conferir("em pé de novo, também", girar(0, menor, maior))
+        pessoa.aprovar(cartao)
+        pessoa.terminar()
+        conferir("viu que a tela é outra", "a tela mudou" in roteiro.recebido[-1])
         conferir("nada foi enviado", not pessoa.diario.procurar("MensagemTeste", lambda t: "|" in t, inicio))
     finally:
-        girar(0)
+        celular("settings", "put", "system", "user_rotation", "0")
 
 
 def imagem(pessoa):
@@ -585,8 +584,9 @@ def voz(pessoa):
     toque(mascote)
     conferir("o toque no mascote abre o microfone", pessoa._proximo("microfone", 10))
     fotografar("ouvindo")
-    conferir("sem ninguém falando, o microfone fecha sozinho", pessoa._proximo("ouviu", 20))
-    fotografar("ouviu-nada")
+    # Sem som nenhum, o reconhecedor do Android 14 emperra depois de abrir. Quem fecha é o Piko, em até 30 segundos.
+    conferir("sem ninguém falando, o microfone fecha sozinho", pessoa._proximo("ouviu", 45))
+    mascote = pessoa.esperar_fechar()
     recado("--ez", "fala", "true")
     pessoa.abrir_menu(mascote)
     menu = pessoa.painel("Escrever um pedido", 10)
@@ -621,11 +621,43 @@ def sair_de_cena(pessoa):
     conferir("deixou o banco aberto", BANCO in na_frente)
 
 
+def janelas():
+    """Onde estão o mascote e o painel, sem perguntar ao Piko."""
+    blocos = celular("dumpsys", "window", "windows").split("  Window #")
+    nossos = [b for b in blocos if " Piko}" in b.split("\n")[0] and "ACCESSIBILITY_OVERLAY" in b]
+    return [tuple(map(int, re.search(r"rame=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\] last", b).groups())) for b in nossos]
+
+
+def entregue(_):
+    """O aplicativo que a pessoa instala, e não o de teste: liga, mostra o mascote e abre o microfone."""
+    adb("uninstall", PIKO)
+    final = next(Path(sys.argv[1]).rglob("app-release.apk"))
+    print(final.name, adb("install", str(final), segundos=180), flush=True)
+    sobre = celular("dumpsys", "package", PIKO)
+    de_teste = "DEBUGGABLE" in sobre or "TesteReceiver" in sobre
+    conferir("a parte de teste ficou de fora", "versionName" in sobre and not de_teste)
+    celular("pm", "grant", PIKO, "android.permission.RECORD_AUDIO")
+    celular("am", "start", "-W", "-n", f"{PIKO}/piko.celular.InicioActivity")
+    time.sleep(2)
+    fotografar("entregue-inicio")
+    celular("settings", "put", "secure", "enabled_accessibility_services", SERVICO)
+    celular("settings", "put", "secure", "accessibility_enabled", "1")
+    time.sleep(6)
+    mascote = janelas()
+    print("   JANELAS:", mascote, flush=True)
+    conferir("o mascote apareceu", len(mascote) == 1)
+    esquerda, cima, direita, baixo = mascote[0]
+    toque(((esquerda + direita) // 2, (cima + baixo) // 2))
+    time.sleep(3)
+    fotografar("entregue-ouvindo")
+    conferir("o toque no mascote abre o painel", len(janelas()) == 2)
+
+
 # As duas partes não dependem uma da outra: no GitHub, cada uma roda num celular, ao mesmo tempo.
 PARTES = {
     "banco": [pix, pix_deslizando, pix_negado, golpe, correcao, escondido],
-    # sair_de_cena por último: depois dele, o Piko está desligado
-    "resto": [mensagem, deitado, imagem, pessoa_no_meio, foto, arquivo, contagem, voz, sair_de_cena],
+    # os dois últimos no fim: um desliga o Piko, e o outro troca o aplicativo de teste pelo que a pessoa instala
+    "resto": [mensagem, deitado, imagem, pessoa_no_meio, foto, arquivo, contagem, voz, sair_de_cena, entregue],
 }
 
 

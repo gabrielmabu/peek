@@ -2,7 +2,8 @@
 
 O Piko no Android. Você fala, e ele abre o aplicativo, lê a tela, toca e escreve, como faria com o seu dedo.
 
-> **Versão experimental (0.1).** Comece com um Pix de R$ 1 para uma pessoa sua.
+> **Versão experimental (0.1).** Testada em celulares simulados, com Android 11, 14 e 16, um banco e um mensageiro de
+> mentira. Ainda não passou por um banco de verdade: comece com um Pix de R$ 1 para uma pessoa sua.
 
 | Você diz | Ele faz | Quem termina |
 | --- | --- | --- |
@@ -24,16 +25,22 @@ arquivo. O caminho mais garantido é por um computador, com um cabo.
 Se o celular for **Samsung**, antes desligue o **Bloqueador automático**, em **Configurações > Segurança e privacidade**.
 Ele não deixa instalar nem pelo cabo. No fim, ligue de novo.
 
-1. No celular: **Configurações > Sobre o telefone**, toque sete vezes em **Número da versão**. Volte, abra **Opções do
+1. Entre no GitHub, abra a última rodada que passou em
+   [Actions](https://github.com/gabrielmabu/piko/actions/workflows/celular.yml), baixe **Piko-celular** no fim da página
+   e extraia o arquivo `Piko-celular.apk`.
+2. No celular: **Configurações > Sobre o telefone**, toque sete vezes em **Número da versão**. Volte, abra **Opções do
    desenvolvedor** e ligue **Depuração USB**.
-2. No Windows, abra o **Terminal** e instale a ferramenta do Google: `winget install Google.PlatformTools`. Feche o
+3. No Windows, abra o **Terminal** e instale a ferramenta do Google: `winget install Google.PlatformTools`. Feche o
    Terminal e abra de novo.
-3. Ligue o cabo, aceite a pergunta que aparece no celular e rode, na pasta do arquivo: `adb install Piko-celular.apk`
-4. Desligue a **Depuração USB** e as **Opções do desenvolvedor**. Alguns bancos não abrem com elas ligadas.
+4. Ligue o cabo, aceite a pergunta que aparece no celular e rode, na pasta do arquivo: `adb install Piko-celular.apk`
+5. Desligue a **Depuração USB** e as **Opções do desenvolvedor**. Alguns bancos não abrem com elas ligadas.
 
 Depois, abra o Piko e siga a tela: escolher a IA e colar a chave, liberar o microfone e ligar **Ver e tocar na tela**. Se
 aparecer "configuração restrita", a própria tela explica como liberar. A **Proteção Avançada** do Android 17 não deixa
 ligar, e o Piko não tem como contornar isso.
+
+Por enquanto, cada arquivo sai com uma assinatura diferente. Para trocar de versão, desinstale a anterior; a chave da IA
+sai junto, e você a cola de novo.
 
 Se o mascote sumir sozinho, o celular pode ter desligado o Piko para poupar bateria. Na bateria do aplicativo, escolha
 **Sem restrições**.
@@ -88,8 +95,11 @@ Precisa do JDK 21 e, para montar o aplicativo, do Android SDK, com `ANDROID_HOME
 ```
 ./gradlew :nucleo:test
 ./gradlew :app:assembleRelease
-./gradlew :app:assembleDebug :mentira:assembleDebug && testes/emulador.sh 36 && python3 testes/e2e.py .
+./gradlew :app:assembleDebug :mentira:assembleDebug
+testes/emulador.sh 36 && python3 testes/e2e.py .
 ```
+
+O GitHub faz o mesmo a cada mudança, nos três Androids, e guarda as fotos das telas.
 
 O que vale para o Piko do computador vale aqui: **as permissões não afrouxam**. Quem decide se algo abre o cartão é
 `Regras.kt`, e mudança ali precisa de teste mostrando o caso recusado.

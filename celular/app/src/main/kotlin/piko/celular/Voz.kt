@@ -116,20 +116,22 @@ class Voz(private val contexto: Context) {
             fim(texto, problema)
         }
         // O reconhecedor às vezes emperra e não chama mais ninguém. Sem um limite, o microfone ficaria aberto.
-        var falou = false
-        val desiste = Runnable { terminar("", if (falou) problema(SpeechRecognizer.ERROR_CLIENT) else "") }
+        var silencio = false // o microfone abriu, e ninguém falou ainda
+        val desiste = Runnable { terminar("", if (silencio) "" else "O reconhecimento de fala não respondeu. Toque em mim e tente de novo.") }
         fun esperar(ms: Long) {
             principal.removeCallbacks(desiste)
             principal.postDelayed(desiste, ms)
         }
         fun aindaFala() {
-            falou = true
+            silencio = false
             esperar(30_000)
         }
         esperar(12_000)
         novo.setRecognitionListener(
             object : RecognitionListener {
-                override fun onReadyForSpeech(dados: Bundle?) = Unit
+                override fun onReadyForSpeech(dados: Bundle?) {
+                    silencio = true
+                }
 
                 override fun onBeginningOfSpeech() = aindaFala()
 
@@ -157,7 +159,7 @@ class Voz(private val contexto: Context) {
             Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR").putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, contexto.packageName)
-                .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L),
+                .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500), // como Long, o Google ignora
         )
     }
 

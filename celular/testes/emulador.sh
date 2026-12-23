@@ -29,12 +29,22 @@ ligar() {
   exit 1
 }
 
+# root ou unroot. Logo depois de ligar, o celular às vezes derruba a conversa no meio do pedido.
+virar() {
+  for _ in $(seq 1 10); do
+    if timeout 20 adb "$1"; then break; fi
+    sleep 3
+  done
+  sleep 3
+  timeout 60 adb wait-for-device
+}
+
 ligar
 echo "Ligou em $SECONDS s"
-adb root; sleep 3; timeout 60 adb wait-for-device
+virar root
 adb shell 'setprop persist.sys.locale pt-BR; setprop persist.sys.timezone America/Sao_Paulo; setprop sys.boot_completed 0; stop; start'
 ligar
-adb unroot; sleep 3; timeout 60 adb wait-for-device
+virar unroot
 ligar
 adb shell 'input keyevent 82; svc power stayon true'
 sleep 10

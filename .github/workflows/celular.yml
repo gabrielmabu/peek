@@ -34,10 +34,11 @@ jobs:
           export JAVA_HOME=$JAVA_HOME_21_X64
           yes 2>/dev/null | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
           ./gradlew --no-daemon :nucleo:test :app:lintDebug :app:assembleDebug :app:assembleRelease :mentira:assembleDebug
+          cp app/build/outputs/apk/release/app-release.apk Piko-celular.apk
       - uses: actions/upload-artifact@v4
-        with: { name: Piko-celular, path: celular/app/build/outputs/apk/release/*.apk }
+        with: { name: Piko-celular, path: celular/Piko-celular.apk }
       - uses: actions/upload-artifact@v4
-        with: { name: apks-de-teste, path: celular/**/outputs/apk/**/*debug.apk }
+        with: { name: apks-de-teste, path: celular/**/outputs/apk/**/*.apk }
 
   aparelho:
     name: Android ${{ matrix.android }} ${{ matrix.parte }}
