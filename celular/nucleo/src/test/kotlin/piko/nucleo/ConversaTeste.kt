@@ -131,10 +131,10 @@ class ConversaTeste {
         override fun recomecar() = Unit
     }
 
-    private fun conversar(texto: String, cerebro: Cerebro?): Pair<CelularDeMentira, PresencaDeMentira> {
+    private fun conversar(texto: String, cerebro: Cerebro?, memoria: Memoria = MemoriaDeMentira()): Pair<CelularDeMentira, PresencaDeMentira> {
         val celular = CelularDeMentira(foto("Tela inicial", "com.android.launcher3", botao("Telefone")))
         val presenca = PresencaDeMentira()
-        Conversa(celular, PessoaDeMentira(), MemoriaDeMentira(), presenca) { cerebro }.ouvir(texto)
+        Conversa(celular, PessoaDeMentira(), memoria, presenca) { cerebro }.ouvir(texto)
         assertTrue(presenca.fim.await(5, TimeUnit.SECONDS))
         return celular to presenca
     }
@@ -145,6 +145,14 @@ class ConversaTeste {
         assertEquals(listOf("ajustar ligar_lanterna"), celular.feitos)
         assertEquals(listOf("Liguei a lanterna."), presenca.falas)
         assertTrue("Falta a chave" in conversar("manda um pix pra Maria", null).second.falas.single())
+    }
+
+    @Test
+    fun `mandou so abrir o banco, ele sai antes de o banco abrir, sem gastar IA`() {
+        val (celular, presenca) = conversar("abre o Banco Teste", null, MemoriaDeMentira().apply { desligo = emptyMap() })
+        assertEquals(listOf("sair de cena Banco Teste: "), celular.feitos)
+        assertEquals(emptyList(), presenca.falas)
+        assertEquals(listOf("abrir Banco Teste"), conversar("abre o Banco Teste", null).first.feitos)
     }
 
     @Test

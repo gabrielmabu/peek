@@ -33,6 +33,17 @@ private val MENSAGEM = Regex("\"(?:message|detail)\"\\s*:\\s*\"((?:[^\"\\\\]|\\\
 private val PEDIU_ESPERA = Regex("retry in ([\\d.]+)s|\"retryDelay\"\\s*:\\s*\"([\\d.]+)s")
 private val AQUI = setOf("localhost", "127.0.0.1", "10.0.2.2") // o próprio aparelho, ou o computador do emulador
 
+/** Lê uma página pequena, ou devolve null se não deu. */
+fun baixar(url: String): String? = try {
+    val linha = URI(url).toURL().openConnection() as HttpURLConnection
+    linha.connectTimeout = 10_000
+    linha.readTimeout = 10_000
+    linha.setRequestProperty("user-agent", "piko")
+    if (linha.responseCode == 200) linha.inputStream.use { it.readBytes() }.decodeToString() else null
+} catch (_: IOException) {
+    null
+}
+
 /** Manda e recebe JSON. Outra linha de execução pode cortar a espera no meio. */
 class Rede(private val dormir: (Long) -> Unit = Thread::sleep) {
     @Volatile

@@ -14,9 +14,11 @@ class TesteReceiver : BroadcastReceiver() {
         recado.getStringExtra("ia")?.let { config.ia = it }
         recado.getStringExtra("chave")?.let { config.guardarChave(config.ia, it) }
         recado.getStringExtra("endereco")?.let { config.guardado.edit().putString("endereco", it).commit() }
+        recado.getStringExtra("ficoLigadoEm")?.let { config.desligo = mapOf(it to false) }
         if (recado.hasExtra("fala")) config.fala = recado.getBooleanExtra("fala", true)
         val atendimento = PikoServico.vivo?.atendimento
         if (recado.hasExtra("endereco")) atendimento?.trocarCerebro()
+        if (recado.hasExtra("ficoLigadoEm")) atendimento?.lerIcones()
         recado.getStringExtra("pedido")?.let { atendimento?.pedir(it) }
     }
 }

@@ -98,6 +98,9 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
     /** Se a IA de agora recebe imagem. */
     var enxerga = true
 
+    /** Quem acompanha cada ação, para o registro. */
+    var aoFazer: (nome: String, dados: JsonObject, saida: Saida, ms: Long) -> Unit = { _, _, _, _ -> }
+
     private val leitor = Leitor()
     private val licencas = mutableSetOf<String>()
     private val contatos = linkedMapOf<String, Contato>()
@@ -109,6 +112,7 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
     private var paradas = 0 // ações seguidas em que a tela não mudou
     private var mostrada = "" // a última tela que a IA recebeu
     private var linhas = emptyList<String>() // e o que ela dizia
+    private var ultima: Tela? = null
     private var imagem: Pair<Imagem, String>? = null // e a tela que ela mostrava
 
     fun novoPedido(texto: String) {
@@ -140,7 +144,20 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
         linhas = emptyList()
     }
 
-    fun bancos(): List<String> = celular.aplicativos().filter { Regras.banco(it.nome, it.pacote) }.map { it.nome }
+    fun bancos(): List<String> = celular.aplicativos().filter { Regras.banco(it.nome, it.pacote) }
+        .map { if (Regras.saio(it, memoria.desligo)) "${it.nome} (só abre com você desligado: use sair_de_cena)" else it.nome }
+
+    /** A pessoa só quer este banco aberto, e não precisa de mim lá dentro: saio, como quando ela abre pelo ícone. */
+    fun darLugar(nome: String): Boolean {
+        val app = try {
+            escolherApp(nome)
+        } catch (_: NaoDeu) {
+            return false
+        }
+        if (!Regras.saio(app, memoria.desligo)) return false
+        celular.sairDeCena(app, "")
+        return true
+    }
 
     /** A tela de agora, para ir junto do pedido. Uma conversa nova precisa dela `inteira`, mesmo que não tenha mudado. */
     fun situacao(inteira: Boolean = false): JsonObject {
@@ -151,7 +168,21 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
         return descrever(ler())
     }
 
+    /** O que a IA viu por último, para o registro. O que há num banco ou num pedido de senha fica de fora. */
+    fun vista(): List<String> {
+        val tela = ultima ?: return emptyList()
+        val segredo = tela.foto.bloqueado || Regras.cofre(tela.app, tela.pacote) || Regras.financeiro(tela) || Regras.pedeSenha(tela)
+        return if (segredo) listOf("${tela.app}, que eu não anoto") else listOf(tela.app) + linhas
+    }
+
     fun usar(nome: String, dados: JsonObject, ultima: Boolean = true): Saida {
+        val inicio = System.nanoTime()
+        val saida = tentar(nome, dados, ultima)
+        aoFazer(nome, dados, saida, (System.nanoTime() - inicio) / 1_000_000)
+        return saida
+    }
+
+    private fun tentar(nome: String, dados: JsonObject, ultima: Boolean): Saida {
         val ferramenta = FERRAMENTAS[nome] ?: return Saida("essa ferramenta não existe", true)
         ferramenta.problema(dados)?.let { return Saida(it, true) }
         var foto: Imagem? = null
@@ -224,11 +255,12 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
     private fun ler(): Tela {
         val tela = leitor.ler(celular.olhar())
         pagando?.let { if (Regras.comprova(tela, it)) comprovado = true }
-        if (tela.pacote !in memoria.recusam && Regras.recusa(tela)) memoria.recusam += tela.pacote
+        if (memoria.desligo[tela.pacote] != true && Regras.recusa(tela)) memoria.desligo += tela.pacote to true
         return tela
     }
 
     private fun descrever(tela: Tela): JsonObject = buildJsonObject {
+        ultima = tela
         if (tela.foto.bloqueado) {
             put("aviso", "o celular está bloqueado. Peça para a pessoa desbloquear")
             return@buildJsonObject
@@ -607,7 +639,7 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
 
     private fun abrirApp(nome: String): String {
         val app = escolherApp(nome)
-        if (app.pacote in memoria.recusam) throw NaoDeu(naoAceita(app.nome))
+        if (Regras.saio(app, memoria.desligo)) throw NaoDeu(naoAceita(app.nome))
         val antes = celular.olhar().pacote
         if (!celular.abrir(app)) throw NaoDeu("o celular não abriu o ${app.nome}")
         agiu = true
@@ -620,14 +652,20 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
         return "abri o ${app.nome}"
     }
 
-    private fun naoAceita(banco: String) = "o $banco não abre com um assistente ligado. Diga isso em uma frase e use sair_de_cena, com a chave e o valor"
+    private fun naoAceita(banco: String) =
+        "o $banco só abre com você desligado. Se é um Pix, use sair_de_cena com a chave e o valor: ele abre com o Pix pronto. Se não é, use só com o nome dele"
 
-    /** O banco às vezes mostra a entrada e só depois o aviso de que não quer um assistente. */
+    /** O banco às vezes mostra a entrada e só depois o aviso de que não quer um assistente. Outros nem avisam: abrem e fecham. */
     private fun chegou(app: App): String {
         if (Regras.banco(app.nome, app.pacote)) {
+            var fechou = 0
             for (i in 1..3) {
                 celular.esperarQuieta()
-                if (app.pacote in memoria.recusam || Regras.recusa(ler())) throw NaoDeu(naoAceita(app.nome))
+                val tela = ler()
+                if (tela.app == TELA_INICIAL) fechou++
+                if (fechou == 2 && celular.pessoaTocou()) throw NaoDeu("a pessoa tocou na tela agora. Veja como ficou antes de continuar")
+                if (fechou == 2) memoria.desligo += app.pacote to true
+                if (Regras.saio(app, memoria.desligo)) throw NaoDeu(naoAceita(app.nome))
             }
         }
         return "abri o ${app.nome}"
@@ -855,22 +893,25 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
         val contato = Regex("\\{?(c\\d+)\\}?").matchEntire(copiar)?.let { contatos[it.groupValues[1]] }
         val chave = if (contato != null) "+${telefone(contato.telefone)}" else comTelefone(copiar)
         val texto = if (quanto == 0L) comTelefone(copiar) else pixCopiaECola(chavePix(chave), quanto, contato?.nome.orEmpty())
+        val direto = quanto > 0 && celular.recebePix(app)
         val detalhes = mutableListOf("Aplicativo" to app.nome)
         if (quanto == 0L) {
             if (texto.isNotEmpty()) detalhes += "Vou copiar" to texto
         } else {
             detalhes += "Valor" to emReais(quanto)
             detalhes += "Para" to listOfNotNull(contato?.nome, chave).joinToString(", ")
-            detalhes += "No banco" to "entre em Pix, toque em “Pix copia e cola” e cole. Confira o nome antes de confirmar"
+            val colar = "entre em Pix, toque em “Pix copia e cola” e cole"
+            detalhes += "No banco" to if (direto) "o Pix já abre preenchido. Se não abrir, $colar" else colar
+            detalhes += "Antes de confirmar" to "confira o nome e o valor"
         }
-        detalhes += "Depois" to "abra o Piko para me ligar de novo"
+        detalhes += "Depois" to celular.comoVolto()
         val titulo = if (texto.isEmpty()) "Me desligo e abro o ${app.nome}?" else "Eu me desligo e você termina?"
         if (pessoa.autorizar(Cartao(titulo, detalhes, sim = "Pode")) == Resposta.NAO) {
             throw NaoDeu("a pessoa preferiu não")
         }
-        celular.sairDeCena(app, texto)
+        celular.sairDeCena(app, texto, pix = quanto > 0)
         agiu = true
-        return "copiei e me desliguei"
+        return if (direto) "me desliguei e abri o ${app.nome} com o Pix pronto, que também ficou copiado" else "copiei, me desliguei e abri o ${app.nome}"
     }
 
     // --- dados não mudam de lugar escondidos ---

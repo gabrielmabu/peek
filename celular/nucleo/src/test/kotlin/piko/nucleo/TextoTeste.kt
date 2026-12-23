@@ -7,6 +7,15 @@ import kotlin.test.assertTrue
 
 class TextoTeste {
     @Test
+    fun `gasto da IA aparece em reais, pelo dolar do Banco Central`() {
+        assertEquals(5.6635, lerDolar("[{\"data\":\"22/12/2026\",\"valor\":\"5.6635\"}]"))
+        for (estranha in listOf("", "[]", "<html>fora do ar</html>", "[{\"valor\":\"0.0\"}]", "[{\"valor\":\"900.10\"}]")) assertEquals(null, lerDolar(estranha), estranha)
+        assertEquals("cerca de R$ 0,07", gastoEmReais(0.0117, 5.6635))
+        assertEquals("cerca de R$ 1.133,00", gastoEmReais(200.0, 5.665))
+        assertEquals("menos de 1 centavo", gastoEmReais(0.0005, 5.6635))
+    }
+
+    @Test
     fun `compara como uma pessoa compara`() {
         assertEquals("valor unitario r$", normalizar("  Valor Unitário (R$): "))
         assertTrue(contem("joão", "Fala com o JOAO agora"))

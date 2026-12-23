@@ -3,10 +3,6 @@ package piko.celular
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.app.KeyguardManager
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.Notification
-import android.app.PendingIntent
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -59,7 +55,7 @@ class Celular(private val servico: PikoServico, private val painel: Painel) : Ap
     override val meuPacote: String = servico.packageName
     private val pacotes: PackageManager = servico.packageManager
     private val guardados = Guardados(servico)
-    private val nomes = mutableMapOf<String, String>()
+    val nomes = Nomes(servico)
     private var instalados: Pair<Long, List<App>> = 0L to emptyList()
 
     @Volatile
@@ -71,7 +67,7 @@ class Celular(private val servico: PikoServico, private val painel: Painel) : Ap
     fun mudou(evento: AccessibilityEvent) {
         val de = evento.packageName?.toString()
         // O relógio e os ícones da barra de cima mudam o tempo todo, e isso não é a tela carregando.
-        val barra = de == SISTEMA && evento.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+        val barra = de == Nomes.SISTEMA && evento.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
         if (de != meuPacote && !barra) ultimaMudanca = SystemClock.uptimeMillis()
     }
 
@@ -82,7 +78,7 @@ class Celular(private val servico: PikoServico, private val painel: Painel) : Ap
     override fun olhar(): Foto {
         val altura = servico.resources.displayMetrics.heightPixels
         if (bloqueado()) {
-            return Foto(SISTEMA, "Tela de bloqueio", emptyList(), altura, bloqueado = true)
+            return Foto(Nomes.SISTEMA, "Tela de bloqueio", emptyList(), altura, bloqueado = true)
         }
         for (tentativa in 1..6) {
             lerJanelas(altura)?.let { return it }
@@ -106,7 +102,7 @@ class Celular(private val servico: PikoServico, private val painel: Painel) : Ap
         val leitura = Leitura()
         val raizes = (listOf(raiz) + acima).map { copiar(it, leitura, 0) }
         carregando = leitura.carregando
-        return Foto(pacote, nomeDo(pacote), raizes, altura, todas.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD })
+        return Foto(pacote, nomes.de(pacote), raizes, altura, todas.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD })
     }
 
     private class Leitura {
@@ -152,9 +148,11 @@ class Celular(private val servico: PikoServico, private val painel: Painel) : Ap
     /** O Chrome diz o papel de cada pedaço da página. Nos aplicativos, quem diz é a classe. */
     private fun abre(n: AccessibilityNodeInfo): Abre {
         val papel = n.extras.getCharSequence("AccessibilityNodeInfo.chromeRole")?.toString()
-        return when {
-            papel == "date" -> Abre.CALENDARIO
-            papel == "comboBoxSelect" || papel == "comboBoxMenuButton" || papel == null && n.className == "android.widget.Spinner" -> Abre.OPCOES
+        return when (papel) {
+            "date" -> Abre.CALENDARIO
+            "comboBoxSelect", "comboBoxMenuButton" -> Abre.OPCOES
+            // Um Chrome antigo chama a lista de botão, mas dá a ela a mesma classe dos aplicativos.
+            null, "popUpButton" -> if (n.className == "android.widget.Spinner") Abre.OPCOES else Abre.NADA
             else -> Abre.NADA
         }
     }
@@ -162,17 +160,6 @@ class Celular(private val servico: PikoServico, private val painel: Painel) : Ap
     /** A roda que gira sem dizer quanto falta. Do Android 16 em diante, ela diz que é desse tipo. */
     private fun semFim(quanto: RangeInfo?) =
         quanto == null || (Build.VERSION.SDK_INT >= 36 && quanto.type == RangeInfo.RANGE_TYPE_INDETERMINATE)
-
-    private fun nomeDo(pacote: String): String = nomes.getOrPut(pacote) {
-        if (pacote == SISTEMA) return@getOrPut "Sistema do celular"
-        val casa = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-        if (pacotes.queryIntentActivities(casa, 0).any { it.activityInfo.packageName == pacote }) return@getOrPut "Tela inicial"
-        try {
-            pacotes.getApplicationLabel(pacotes.getApplicationInfo(pacote, 0)).toString()
-        } catch (_: PackageManager.NameNotFoundException) {
-            pacote.substringAfterLast('.')
-        }
-    }
 
     override fun esperarQuieta() {
         val comeco = SystemClock.uptimeMillis()
@@ -407,12 +394,7 @@ class Celular(private val servico: PikoServico, private val painel: Painel) : Ap
 
     override fun aplicativos(): List<App> {
         val agora = SystemClock.uptimeMillis()
-        if (instalados.second.isEmpty() || agora - instalados.first > 60_000) {
-            val abrem = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-            instalados = agora to pacotes.queryIntentActivities(abrem, 0)
-                .map { App(it.loadLabel(pacotes).toString(), it.activityInfo.packageName) }
-                .filter { it.pacote != meuPacote }.distinctBy { it.pacote to it.nome }
-        }
+        if (instalados.second.isEmpty() || agora - instalados.first > 60_000) instalados = agora to nomes.todos()
         return instalados.second
     }
 
@@ -511,25 +493,20 @@ class Celular(private val servico: PikoServico, private val painel: Painel) : Ap
 
     // --- sair de cena ---
 
-    override fun sairDeCena(app: App, copiar: String) {
+    override fun recebePix(app: App) = SairActivity.portaDoPix(servico, app.pacote, "") != null
+
+    override fun comoVolto() = Volta.como(servico)
+
+    override fun sairDeCena(app: App, copiar: String, pix: Boolean) {
         if (copiar.isNotEmpty()) {
             servico.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Piko", copiar))
         }
-        avisarComoVoltar()
-        servico.startActivity(SairActivity.para(servico, app.pacote))
-    }
-
-    private fun avisarComoVoltar() {
-        val avisos = servico.getSystemService(NotificationManager::class.java)
-        avisos.createNotificationChannel(NotificationChannel("voltar", "Ligar o Piko de novo", NotificationManager.IMPORTANCE_LOW))
-        val abre = PendingIntent.getActivity(servico, 0, Intent(servico, InicioActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        val aviso = Notification.Builder(servico, "voltar").setSmallIcon(R.drawable.mascote_liso).setContentTitle("Estou desligado")
-            .setContentText("Quando terminar, toque aqui para me ligar de novo.").setContentIntent(abre).setAutoCancel(true).build()
-        avisos.notify(1, aviso) // sem a permissão, o Android só ignora
+        VoltaServico.esperar(servico, app.pacote)
+        servico.startActivity(SairActivity.para(servico, app, if (pix) copiar else ""))
+        servico.disableSelf() // já: o banco pode estar abrindo agora mesmo
     }
 
     private companion object {
-        const val SISTEMA = "com.android.systemui"
         const val SEM_WHATSAPP = "o WhatsApp não está instalado neste celular"
         val LISTAS = Regex("(?:ListView|RecyclerView|GridView)$")
         val ROLAGENS = listOf(

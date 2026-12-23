@@ -97,6 +97,18 @@ private val PACOTE_DE_BANCO = Regex(
         "br\\.com\\.intermedium|com\\.c6bank|com\\.mercadopago|com\\.picpay|br\\.com\\.uol\\.ps|com\\.paypal|" +
         "com\\.google\\.android\\.apps\\.walletnfcrel|com\\.samsung\\.android\\.spay)|\\.(?:bank|banco)\\b|bank$",
 )
+private val CARTEIRA = Regex("walletnfcrel|samsung\\.android\\.spay") // funcionam com o Piko ligado
+
+// Desligar o Piko à toa incomoda, então aqui a lista é mais estreita. “Inter” é um banco; “Inter Rádio” não é.
+private val SO_BANCO = inteiras(
+    "banco", "bank", "nubank", "itau", "bradesco", "santander", "caixa tem", "cartoes caixa", "sicoob", "sicredi", "picpay", "mercado ?pago", "pagbank",
+    "pagseguro", "btg", "c6", "agibank", "banrisul", "recargapay", "paypal", "infinitepay", "99 ?pay", "superdigital", "credicard",
+    "ailos", "unicred", "cresol",
+)
+private val BANCO_SOZINHO = Regex(
+    "(?:app )?(?:iti|caixa|inter|neon|next|will|safra|brb|wise|cora|stone|bv|pan|bmg|original|nomad|xp|rico|clear|ame|bs2|bb)" +
+        "(?: (?:e )?(?:co|brasil|empresas?|negocios|digital|pj|investimentos|corretora|conta))*",
+)
 private val COFRE = inteiras(
     "1password", "bitwarden", "keepass\\w*", "lastpass", "dashlane", "nordpass", "proton pass", "roboform", "enpass",
     "authenticator", "autenticador", "authy", "aegis", "2fas", "samsung pass", "gerenciador de senhas", "password manager",
@@ -156,6 +168,8 @@ private val RECUSA = Regex(
     "\\b(?:app|apps|aplicativos?|programas?)\\b.{0,40}\\b(?:malicios|suspeit|perigos|acessibilidade)\\w*|\\bacesso remoto\\b|" +
         "\\b(?:servico|recurso|permiss|opc|desativ|deslig)\\w*\\b.{0,40}\\bacessibilidade\\b|\\bacessibilidade\\b.{0,40}\\b(?:ativ|ligad|habilitad|desativ|deslig)\\w*",
 )
+/** Dica de segurança não é recusa: “nunca instale um aplicativo suspeito”. */
+private val CONSELHO = inteiras("nunca", "cuidado", "evite", "golpes?", "golpistas?", "dicas?", "saiba", "aprenda", "nao (?:instale|baixe|clique|abra|aceite|compartilhe)")
 
 private enum class Classe { NADA, GRAVA, INSTALA, APAGA, PAGA }
 
@@ -185,8 +199,14 @@ object Regras {
     fun banco(app: String, pacote: String) =
         PACOTE_DE_BANCO.containsMatchIn(pacote) || BANCO.containsMatchIn(normalizar(app))
 
+    /** A maioria dos bancos não abre com um assistente ligado. É direito deles, e quem sai é o Piko. */
+    fun saio(app: App, desligo: Map<String, Boolean>) = desligo[app.pacote] ?: normalizar(app.nome).let {
+        !CARTEIRA.containsMatchIn(app.pacote) && (PACOTE_DE_BANCO.containsMatchIn(app.pacote) || SO_BANCO.containsMatchIn(it) || BANCO_SOZINHO.matches(it))
+    }
+
     /** Este banco não quer abrir com o Piko ligado? */
-    fun recusa(tela: Tela) = banco(tela.app, tela.pacote) && RECUSA.containsMatchIn(tela.normal)
+    fun recusa(tela: Tela) = banco(tela.app, tela.pacote) &&
+        tela.textos.map(::normalizar).any { RECUSA.containsMatchIn(it) && !CONSELHO.containsMatchIn(it) }
 
     fun navegador(pacote: String) = NAVEGADOR.containsMatchIn(pacote)
 
@@ -421,10 +441,13 @@ object Regras {
 
     private fun compra(tela: Tela, nome: String): Juizo {
         val operacao = operacao(tela)
-        val valor = if (operacao.valores.isEmpty()) "não consegui ler" else operacao.valores.joinToString(", ", transform = ::emReais)
+        val semValor = operacao.valores.isEmpty()
+        val valor = if (semValor) "não vi nenhum" else operacao.valores.joinToString(", ", transform = ::emReais)
+        // Sem valor nenhum, pode ser só um formulário: o que foi preenchido é o que a pessoa precisa conferir.
+        val emVolta = naTela(tela).let { if (semValor) it else it.take(2) }
         val cartao = Cartao(
             titulo = "Tocar em “${cortar(nome.ifEmpty { "confirmar" }, 40)}”?",
-            detalhes = listOf("Aplicativo" to tela.app, "Valores na tela" to valor) + operacao.alvos.take(2) + naTela(tela).take(2),
+            detalhes = listOf("Aplicativo" to tela.app, "Valores na tela" to valor) + operacao.alvos.take(2) + emVolta,
             soToque = true,
             sim = cortar(nome.ifEmpty { "Pode" }, 24),
             prova = "${operacao.valores} ${operacao.alvos}",

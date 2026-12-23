@@ -461,19 +461,46 @@ class FerramentasTeste {
         assertEquals("R$ 50,00", cartao.detalhes.toMap()["Valor"])
         assertTrue("+5511987654321" in cartao.detalhes.toMap().getValue("Para"), cartao.detalhes.toString())
         val copiado = celular.feitos.last().substringAfter(": ")
-        assertTrue("0114+5511987654321" in copiado && "540550.00" in copiado, copiado)
+        assertTrue("0114+5511987654321" in copiado && "540550.00" in copiado && copiado.endsWith(" (pix)"), copiado)
+        assertTrue("cole" in cartao.detalhes.toMap().getValue("No banco") && "abra o Piko" in cartao.detalhes.toMap().getValue("Depois"))
         assertTrue("não é um valor" in f.chamar("sair_de_cena", """{"app":"Banco Teste","copiar":"{c1}","valor":"muito"}""").erroDito)
         assertTrue("CPF ou telefone" in f.chamar("sair_de_cena", """{"app":"Banco Teste","copiar":"11987654374","valor":"5"}""").erroDito)
     }
 
     @Test
-    fun `banco que recusa vai direto para o plano b, e da proxima vez nem abre`() {
+    fun `se o banco recebe o pix de fora, o cartao diz que ele ja abre preenchido`() {
+        val f = ferramentas("manda um pix de 50 reais pra maria@exemplo.com")
+        celular.recebePix = true
+        val saida = f.chamar("sair_de_cena", """{"app":"Banco Teste","copiar":"maria@exemplo.com","valor":"50,00"}""")
+        val detalhes = pessoa.cartoes.single().detalhes.toMap()
+        assertTrue("já abre preenchido" in detalhes.getValue("No banco"), detalhes.toString())
+        assertTrue("com o Pix pronto" in saida.feito, saida.texto)
+        // Sem valor não há Pix para entregar: é só um texto copiado.
+        f.chamar("sair_de_cena", """{"app":"Banco Teste","copiar":"maria@exemplo.com","valor":""}""")
+        assertFalse(pessoa.cartoes.last().detalhes.toMap().containsKey("No banco"))
+        assertEquals("sair de cena Banco Teste: maria@exemplo.com", celular.feitos.last())
+    }
+
+    @Test
+    fun `banco que abre e fecha sozinho tambem recusou`() {
+        val f = ferramentas("abre o banco e vê meu extrato")
+        val inicio = celular.tela
+        var lidas = 0
+        celular.efeitos["br.teste.banco"] = { celular.tela = banco.entrada; lidas = celular.olhadas }
+        celular.aoQuietar = { if (celular.olhadas > lidas + 1) celular.tela = inicio }
+        assertTrue("só abre com você desligado" in f.chamar("abrir_app", """{"nome":"Banco Teste"}""").erroDito)
+        assertEquals(mapOf("br.teste.banco" to true), memoria.desligo)
+        assertTrue(f.bancos().single().startsWith("Banco Teste (só abre com você desligado"), f.bancos().toString())
+    }
+
+    @Test
+    fun `banco que aceitava e recusou vai direto para o plano b, e da proxima vez nem abre`() {
         val f = ferramentas("manda um pix de 50 reais pra Maria")
         celular.efeitos["br.teste.banco"] = {
             celular.tela = foto("Banco Teste", "br.teste.banco", texto("Identificamos um aplicativo malicioso ou acesso remoto neste aparelho"), botao("Entendi"))
         }
         assertTrue("sair_de_cena" in f.chamar("abrir_app", """{"nome":"Banco Teste"}""").erroDito)
-        assertEquals(setOf("br.teste.banco"), memoria.recusam)
+        assertEquals(mapOf("br.teste.banco" to true), memoria.desligo)
         val antes = celular.feitos.size
         assertTrue("sair_de_cena" in f.chamar("abrir_app", """{"nome":"Banco Teste"}""").erroDito)
         assertEquals(antes, celular.feitos.size)

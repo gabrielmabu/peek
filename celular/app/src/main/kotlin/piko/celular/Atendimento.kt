@@ -9,17 +9,23 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.View
+import android.widget.Toast
+import piko.nucleo.App
 import piko.nucleo.Cartao
 import piko.nucleo.Conversa
 import piko.nucleo.Pessoa
 import piko.nucleo.Presenca
+import piko.nucleo.Regras
+import piko.nucleo.Relator
 import piko.nucleo.Resposta
+import piko.nucleo.TELA_INICIAL
 import piko.nucleo.corrige
 import piko.nucleo.falado
 import piko.nucleo.respostaFalada
 import piko.nucleo.senhaFalada
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 /**
  * Junta o mascote, o painel, a voz e a conversa. A conversa trabalha em outra linha de execução e chama os métodos de
@@ -31,7 +37,12 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
     private val painel = Painel(servico, ::tocaram, ::seguraram)
     private val voz = Voz(servico)
     val celular = Celular(servico, painel)
-    private val conversa = Conversa(celular, this, config, this, config::cerebro)
+    private val relator = Relator(config, dolar = config::dolar, guardar = Registro(servico)::guardar)
+    private val conversa = Conversa(celular, this, config, this, relator) { config.cerebro(relator) }
+    private var saindo = false // um banco está abrindo, e eu já estou de saída
+
+    @Volatile
+    private var icones = emptyMap<String, App>() // os aplicativos que me fazem sair, pelo nome do ícone
 
     private class Espera(val cartao: Cartao?) {
         val resposta = ArrayBlockingQueue<Resposta>(1)
@@ -59,7 +70,10 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
 
     fun abrir() {
         ligado = true
+        config.ligar = true
+        VoltaServico.voltei(servico)
         painel.abrir()
+        lerIcones()
         val avisos = IntentFilter(Intent.ACTION_SCREEN_OFF).apply {
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_USER_PRESENT)
@@ -83,6 +97,38 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
     }
 
     fun girou() = painel.girou()
+
+    /** Um aplicativo veio para a frente: pelo ícone, por uma notificação ou por um link. */
+    fun abriram(pacote: String) = darLugar(App(celular.nomes.de(pacote), pacote))
+
+    /**
+     * A pessoa tocou em alguma coisa. Se foi no ícone de um banco, ele vai abrir: saindo já, ele nem chega a me ver. O ícone pode
+     * se chamar “Banco, 2 notificações”.
+     */
+    fun tocaram(onde: String, textos: List<CharSequence>) {
+        if (icones.isEmpty() || celular.nomes.de(onde) != TELA_INICIAL) return
+        textos.firstNotNullOfOrNull { icones[it.toString()] ?: icones[it.toString().substringBefore(',')] }?.let(::darLugar)
+    }
+
+    /** Se é um banco, eu me desligo antes, e ele abre sem mim. */
+    private fun darLugar(app: App) {
+        if (saindo || !Regras.saio(app, config.desligo)) return
+        saindo = true
+        celular.sairDeCena(app, "")
+    }
+
+    /** Me ligaram com um banco já aberto. Saio sem abrir de novo, para a pessoa não perder o que estava fazendo. */
+    fun jaAberto(pacote: String) {
+        if (saindo || !Regras.saio(App(celular.nomes.de(pacote), pacote), config.desligo)) return
+        saindo = true
+        Toast.makeText(servico, "Com o banco aberto eu fico desligado. ${Volta.como(servico)}.", Toast.LENGTH_LONG).show()
+        VoltaServico.esperar(servico, pacote)
+        servico.disableSelf()
+    }
+
+    fun lerIcones() {
+        thread(name = "icones") { icones = celular.nomes.todos().filter { Regras.saio(it, config.desligo) }.associateBy { it.nome } }
+    }
 
     fun trocarCerebro() = conversa.trocarCerebro()
 
@@ -122,7 +168,10 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
                     recebeu("")
                     abrirAjustes()
                 },
-                "Desligar o Piko" to { servico.disableSelf() },
+                "Desligar o Piko" to {
+                    config.ligar = false
+                    servico.disableSelf()
+                },
                 "Fechar" to { recebeu("") },
             ),
         )
@@ -228,6 +277,7 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
     }
 
     override fun comecou() {
+        config.atualizarDolar()
         naTela {
             principal.removeCallbacks(fecha)
             voz.calar()

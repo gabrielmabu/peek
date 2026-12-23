@@ -47,8 +47,17 @@ interface Aparelho {
     /** A imagem da tela em JPEG e base64, com a largura e a altura que ela tem. null se o Android não deixou. */
     fun imagem(): Imagem?
 
-    /** Copia o texto, desliga a acessibilidade do Piko e só então abre o aplicativo. */
-    fun sairDeCena(app: App, copiar: String)
+    /** O aplicativo tem uma porta para receber um Pix pronto de outro? */
+    fun recebePix(app: App): Boolean
+
+    /**
+     * Desliga a acessibilidade do Piko e só então abre o aplicativo. O texto vai copiado. Se for um `pix`, entra pela porta que
+     * o banco tiver para isso.
+     */
+    fun sairDeCena(app: App, copiar: String, pix: Boolean = false)
+
+    /** Depois de sair de cena, o que faz o Piko voltar. É dito à pessoa. */
+    fun comoVolto(): String
 
     /** A pessoa tocou na tela desde a última pergunta? */
     fun pessoaTocou(): Boolean
@@ -59,6 +68,9 @@ enum class Direcao { BAIXO, CIMA, ESQUERDA, DIREITA }
 enum class Tecla { VOLTAR, INICIO, RECENTES, NOTIFICACOES, ATALHOS }
 
 class App(val nome: String, val pacote: String)
+
+/** Como o aparelho chama o aplicativo que mostra os ícones, seja qual for o fabricante. */
+const val TELA_INICIAL = "Tela inicial"
 
 class Contato(val nome: String, val telefone: String, val tipo: String = "")
 
@@ -104,6 +116,6 @@ interface Memoria {
     var notas: List<String>
     var liberados: Set<String>
 
-    /** Os bancos que já fecharam a porta porque o Piko estava ligado. */
-    var recusam: Set<String>
+    /** O Piko se desliga quando este aplicativo abre? Vale a escolha da pessoa, ou a recusa que ele viu. O resto segue a regra. */
+    var desligo: Map<String, Boolean>
 }

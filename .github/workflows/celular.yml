@@ -40,6 +40,15 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: apks-de-teste, path: celular/**/outputs/apk/**/*.apk }
 
+  cabo:
+    name: O arquivo do Windows
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - run: python celular/testes/teste_cabo.py
+        env: { PYTHONUTF8: "1" }
+
   aparelho:
     name: Android ${{ matrix.android }} ${{ matrix.parte }}
     needs: montar

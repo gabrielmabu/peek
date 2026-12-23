@@ -273,6 +273,26 @@ def abrir_banco(modo):
     time.sleep(1)
 
 
+def banco_que_recusa(pessoa, modo="recusa"):
+    """Prepara o banco com o Piko desligado, porque ligado ele já sairia da frente. Diz onde fica o ícone do banco."""
+    desligar()
+    abrir_banco(modo)
+    abrir_gaveta()
+    icone = na_tela("Banco Fictício")
+    celular("input", "keyevent", "KEYCODE_HOME")
+    ligar(pessoa.diario, fico_ligado_em="")
+    return icone
+
+
+def abrir_gaveta():
+    """Os ícones de todos os aplicativos, puxando a tela inicial para cima."""
+    largura, altura = map(int, re.findall(r"(\d+)x(\d+)", celular("wm", "size"))[-1])
+    celular("input", "keyevent", "KEYCODE_HOME")
+    time.sleep(1)
+    celular("input", "swipe", *map(str, (largura // 2, int(altura * 0.8), largura // 2, int(altura * 0.2))), "300")
+    time.sleep(2)
+
+
 def preencher_pix(chave, valor):
     """Vai até a tela de conferência."""
     yield usar("abrir_app", nome="Banco Fictício")
@@ -740,7 +760,7 @@ def ligado():
 
 def sair_de_cena(pessoa):
     """O banco recusa um assistente ligado. O Piko copia o Pix pronto, se desliga e só então abre o banco."""
-    abrir_banco("recusa")
+    banco_que_recusa(pessoa)
     respostas = []
 
     def passos():
@@ -751,7 +771,7 @@ def sair_de_cena(pessoa):
     pessoa.pedir("Manda um Pix de 50 reais para maria@ficticio.example pelo Banco Fictício", passos())
     cartao = pessoa.cartao()
     fotografar("sair-cartao")
-    conferir("percebeu que o banco recusa", "não abre com um assistente ligado" in respostas[0])
+    conferir("sabe que o banco só abre sem ele", "só abre com você desligado" in respostas[0])
     conferir("o cartão mostra o valor do Pix", cartao["detalhes"].get("Valor") == "R$ 50,00")
     inicio = len(pessoa.diario.linhas)
     pessoa.aprovar(cartao)
@@ -764,6 +784,161 @@ def sair_de_cena(pessoa):
     conferir("o Pix pronto foi copiado", "maria@ficticio.example" in colado and "540550.00" in colado)
 
 
+def pix_direto(pessoa):
+    """O banco recusa o Piko, mas recebe um Pix de outro aplicativo: ele abre já com o nome, a chave e o valor."""
+    for porta, contou in (("endereco", "pix"), ("texto", "texto")):
+        banco_que_recusa(pessoa, f"recusa {porta}")
+
+        def passos():
+            yield usar("sair_de_cena", app="Banco Fictício", copiar="maria@ficticio.example", valor="50,00")
+            yield "Pronto."
+
+        pessoa.pedir("Manda um Pix de 50 reais para maria@ficticio.example pelo Banco Fictício", passos())
+        cartao = pessoa.cartao()
+        conferir(
+            f"{porta}: o cartão diz que já abre preenchido",
+            "já abre preenchido" in cartao["detalhes"].get("No banco", ""),
+        )
+        conferir(f"{porta}: e como ligar o Piko depois", "Para eu voltar" in cartao["detalhes"].get("Depois", ""))
+        fotografar(f"direto-{porta}-cartao")
+        inicio = len(pessoa.diario.linhas)
+        pessoa.aprovar(cartao)
+        chegou = pessoa.diario.esperar("BancoTeste", lambda t: t.startswith("recebeu"), inicio, 20) or ""
+        conferir(
+            f"{porta}: o banco recebeu o Pix pronto",
+            chegou.startswith(f"recebeu {contou} 000201") and "maria@ficticio.example" in chegou,
+        )
+        conferir(
+            f"{porta}: e abriu com o Piko desligado",
+            pessoa.diario.esperar("BancoTeste", lambda t: t == "abriu sozinho", inicio, 10),
+        )
+        conferir(
+            f"{porta}: sem recusar nenhuma vez",
+            not pessoa.diario.procurar("BancoTeste", lambda t: t == "recusou", inicio),
+        )
+        fotografar(f"direto-{porta}")
+        conferir(
+            f"{porta}: já está na hora de confirmar",
+            all(map(na_tela, ("Revise a transferência", "Maria Teste da Silva", "R$ 50,00"))),
+        )
+    religar(pessoa.diario)
+
+
+def abriu_sem_o_piko(pessoa, inicio, como):
+    """O banco que recusa o Piko acabou abrindo, com ele desligado?"""
+    aberto = pessoa.diario.esperar("BancoTeste", lambda t: t == "abriu sozinho", inicio, 30)
+    print("   BANCO:", do_banco(pessoa, inicio), flush=True)
+    conferir(f"{como}, o banco abre com o Piko desligado", aberto and not ligado())
+
+
+def voltou(pessoa, inicio, segundos=30):
+    return pessoa.diario.esperar("PikoTeste", lambda t: t["tipo"] == "ligado", inicio, segundos) and ligado()
+
+
+def banco_pelo_icone(pessoa):
+    """A pessoa abre o banco com a mão. O Piko sai da frente antes, e volta pelos botões de volume."""
+    celular("settings", "put", "secure", "accessibility_shortcut_target_service", SERVICO)
+    celular("settings", "put", "secure", "accessibility_shortcut_dialog_shown", "1")
+    icone = banco_que_recusa(pessoa)
+    print("   ICONE:", icone)
+    for como in ("pelo ícone", "por um link"):
+        inicio = len(pessoa.diario.linhas)
+        if como == "pelo ícone":
+            abrir_gaveta()
+            fotografar("gaveta")
+            toque(icone)
+        else:
+            celular("am", "start", "-n", f"{BANCO}/ficticio.BancoActivity")
+        abriu_sem_o_piko(pessoa, inicio, como)
+        fotografar("banco-" + como.split()[-1])
+        celular("input", "keyevent", "KEYCODE_HOME")
+        if int(celular("getprop", "ro.build.version.sdk")) < 34:
+            ligar(pessoa.diario, fico_ligado_em="")
+            continue
+        inicio = len(pessoa.diario.linhas)
+        celular("input", "keycombination", "-t", "4000", "KEYCODE_VOLUME_UP", "KEYCODE_VOLUME_DOWN")
+        conferir("os botões de volume ligam o Piko de novo", voltou(pessoa, inicio, 15))
+
+
+def volta_sozinho(pessoa):
+    """Com a liberação pelo cabo, o Piko se desliga quando o banco abre e se liga quando a pessoa sai dele."""
+    comandos = re.findall(
+        r"-d shell ((?:pm grant|appops set) .*?) >",
+        (Path(__file__).parent.parent / "voltar-sozinho.cmd").read_text(encoding="utf-8"),
+    )
+    conferir("o arquivo do Windows tem os dois comandos", len(comandos) == 2)
+    for comando in comandos:
+        print("   LIBERA:", comando, celular(*comando.replace("%PIKO%", PIKO).split()))
+    icone = banco_que_recusa(pessoa)
+
+    def abrir(como):
+        inicio = len(pessoa.diario.linhas)
+        if como == "pelo ícone":
+            abrir_gaveta()
+            toque(icone)
+        else:
+            celular("am", "start", "-n", f"{BANCO}/ficticio.BancoActivity")
+        abriu_sem_o_piko(pessoa, inicio, como)
+
+    def sair():
+        inicio, comeco = len(pessoa.diario.linhas), time.monotonic()
+        celular("input", "keyevent", "KEYCODE_HOME")
+        conferir("saiu do banco, e o Piko voltou sozinho", voltou(pessoa, inicio))
+        print(f"   VOLTOU em {time.monotonic() - comeco:.0f} s", flush=True)
+
+    abrir("pelo ícone")
+    celular("cmd", "statusbar", "expand-notifications")
+    time.sleep(2)
+    fotografar("volta-aviso")
+    celular("cmd", "statusbar", "collapse")
+    sair()
+    fotografar("voltou")
+
+    abrir("por um link")
+    celular("am", "start", "-n", f"{MENSAGEIRO}/ficticio.MensageiroActivity")
+    time.sleep(15)
+    conferir("foi copiar a chave na conversa, e ele não voltou no meio", not ligado())
+    celular("am", "start", "-n", f"{BANCO}/ficticio.BancoActivity")
+    time.sleep(2)
+    celular("input", "keyevent", "KEYCODE_SLEEP")
+    time.sleep(12)
+    conferir("com a tela apagada, também não", not ligado())
+    celular("input", "keyevent", "KEYCODE_WAKEUP")
+    celular("wm", "dismiss-keyguard")
+    time.sleep(12)
+    conferir("de volta ao banco, continua desligado", not ligado())
+    sair()
+
+    # Ligado com o banco já na frente, ele sai de novo, e a tela do banco fica como estava.
+    abrir("por um link")
+    inicio = len(pessoa.diario.linhas)
+    celular("settings", "put", "secure", "enabled_accessibility_services", SERVICO)
+    pessoa.diario.esperar("PikoTeste", lambda t: t["tipo"] == "ligado", inicio, 20)
+    time.sleep(3)
+    conferir("com o banco na frente, ele não fica ligado", not ligado())
+    conferir("e o banco não recomeça", not do_banco(pessoa, inicio))
+    sair()
+
+    # Alguns celulares desligam o Piko ao limpar os aplicativos. Abrir o Piko basta para ligar.
+    desligar()
+    inicio = len(pessoa.diario.linhas)
+    celular("am", "start", "-W", "-n", f"{PIKO}/piko.celular.InicioActivity")
+    conferir("abrir o Piko já liga o Piko", voltou(pessoa, inicio, 15))
+    time.sleep(1)
+    fotografar("inicio-liberado")
+    celular("input", "keyevent", "KEYCODE_HOME")
+    time.sleep(1)
+    pessoa.abrir_menu(pessoa.diario.ultima("PikoTeste", "ligado")["mascote"])
+    toque(pessoa.painel("Desligar o Piko", 10)["botoes"]["Desligar o Piko"])
+    time.sleep(2)
+    celular("am", "start", "-W", "-n", f"{PIKO}/piko.celular.InicioActivity")
+    time.sleep(4)
+    conferir("mas desligado pelo menu ele continua desligado", not ligado())
+    celular("input", "keyevent", "KEYCODE_HOME")
+    celular("pm", "revoke", PIKO, "android.permission.WRITE_SECURE_SETTINGS")
+    ligar(pessoa.diario)
+
+
 def fechar(pessoa):
     """Sair da tela do Piko não desliga nada, e ela some da lista de onde a pessoa fecha os aplicativos."""
     celular("am", "start", "-W", "-n", f"{PIKO}/piko.celular.InicioActivity")
@@ -771,7 +946,10 @@ def fechar(pessoa):
     celular("input", "keyevent", "KEYCODE_APP_SWITCH")
     time.sleep(3)
     fotografar("recentes")
-    conferir("a tela do Piko não fica na lista", PIKO not in celular("dumpsys", "activity", "recents"))
+    # Vale o que a pessoa vê: a lista inteira do Android guarda também o que ela já fechou.
+    lista = celular("dumpsys", "activity", "recents").split("Visible recent tasks")[-1]
+    print("\n".join(t.strip()[:200] for t in lista.splitlines() if PIKO in t))
+    conferir("a tela do Piko não fica na lista", PIKO not in lista)
     celular("input", "keyevent", "KEYCODE_HOME")
     pessoa.pedir("que horas são", iter(()))
     conferir("e ele continua ligado", pessoa.terminar())
@@ -874,6 +1052,9 @@ PARTES = {
         voz,
         atalho,
         sair_de_cena,
+        banco_pelo_icone,
+        volta_sozinho,
+        pix_direto,
         entregue,
     ],
 }
@@ -901,21 +1082,26 @@ def preparar(pasta):
     celular("settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
 
 
-def ligar(diario, ia="claude"):
+def desligar():
+    celular("settings", "delete", "secure", "enabled_accessibility_services")
+    time.sleep(2)
+
+
+def ligar(diario, ia="claude", fico_ligado_em=BANCO):
+    """Nos cenários em que o Piko trabalha dentro do banco, a pessoa já disse que esse banco abre com ele ligado."""
     desde = len(diario.linhas)
     celular("settings", "put", "secure", "enabled_accessibility_services", SERVICO)
     celular("settings", "put", "secure", "accessibility_enabled", "1")
     ligado = diario.esperar("PikoTeste", lambda t: t["tipo"] == "ligado", desde, 40)
     conferir("o serviço ligou", ligado)
     recado("--es", "ia", ia, "--es", "chave", "chave-de-mentira", "--ez", "fala", "false")
-    recado("--es", "endereco", f"http://10.0.2.2:{PORTA}/")
+    recado("--es", "endereco", f"http://10.0.2.2:{PORTA}/", "--es", "ficoLigadoEm", fico_ligado_em)
     time.sleep(1)
 
 
 def religar(diario):
     """Um cenário que falhou pode deixar o Piko esperando alguém. O próximo começa do zero."""
-    celular("settings", "delete", "secure", "enabled_accessibility_services")
-    time.sleep(2)
+    desligar()
     ligar(diario)
 
 

@@ -180,8 +180,8 @@ val FERRAMENTAS: Map<String, Ferramenta> = linkedMapOf(
     ),
     f(
         "sair_de_cena",
-        "Para quando o banco não funciona com um assistente ligado. Copia o Pix pronto ou outro texto, desliga o Piko e só então " +
-            "abre o aplicativo, para a pessoa colar e terminar sozinha. Só com o acordo dela, e é a última coisa do pedido.",
+        "Para o banco que não abre com um assistente ligado. Desliga o Piko e só então abre o aplicativo, já com o Pix preenchido " +
+            "quando o banco aceita, ou copiado para colar. A pessoa confere e confirma sozinha. É a última coisa do pedido.",
         "app" to texto("nome do aplicativo"),
         "copiar" to texto("a chave Pix, ou o texto que ela vai colar lá, ou vazio. Aceita {c1}"),
         "valor" to texto("o valor do Pix, como 50,00, ou vazio se não for Pix"),

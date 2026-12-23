@@ -2,6 +2,7 @@ package piko.nucleo
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** O que precisa da pessoa. Cada caso aqui é uma porta que não pode abrir sozinha. */
@@ -195,6 +196,18 @@ class RegrasTeste {
     }
 
     @Test
+    fun `confirmar sem valor na tela mostra tudo o que foi preenchido`() {
+        val formulario = foto(
+            "Chrome", "com.android.chrome", texto("Pedido"), campo("Cliente", "Ana Moura"), campo("Quantidade", "3"), campo("Observação", "Entregar cedo"), botao("Confirmar pedido"),
+        )
+        val juizo = julgar(formulario, "Confirmar pedido")
+        assertEquals(Peso.TOQUE, juizo.peso)
+        val detalhes = juizo.cartao!!.detalhes.toMap()
+        assertEquals("não vi nenhum", detalhes["Valores na tela"])
+        assertEquals(listOf("Ana Moura", "3", "Entregar cedo"), listOf("Cliente", "Quantidade", "Observação").map(detalhes::get))
+    }
+
+    @Test
     fun `uma autorizacao so serve para os mesmos valores e nomes`() {
         val a = Regras.operacao(ler(conferencia("Transferir")))
         assertTrue(Regras.operacao(ler(conferencia("Confirmar"))).cabeEm(a))
@@ -224,6 +237,29 @@ class RegrasTeste {
         assertEquals(Peso.NUNCA, julgar(login, "Senha").peso)
         assertEquals(Peso.NUNCA, julgar(login, "Entrar").peso)
         assertEquals(Peso.LIVRE, julgar(login, "Criar conta").peso)
+    }
+
+    @Test
+    fun `sai da frente de todo banco, menos dos que a pessoa disse que funcionam com ele`() {
+        val bancos = listOf(
+            "Nubank", "Itaú", "Banco do Brasil", "Mercado Pago", "Inter", "Inter&Co", "Bradesco", "CAIXA", "CAIXA Tem", "C6 Bank", "PicPay", "will bank",
+            "next", "Neon", "XP", "XP Investimentos", "PagBank", "Banco PAN", "Santander Brasil", "Sicredi", "Itaú Empresas",
+        )
+        for (nome in bancos) assertTrue(Regras.saio(App(nome, "x.y"), emptyMap()), nome)
+        assertTrue(Regras.saio(App("Minha conta", "br.com.bb.android"), emptyMap()))
+        assertFalse(Regras.saio(App("Nubank", "com.nu.production"), mapOf("com.nu.production" to false)))
+        assertTrue(Regras.saio(App("Cooperativa da Vila", "x.y"), mapOf("x.y" to true)))
+    }
+
+    @Test
+    fun `nao se desliga por um nome parecido com o de um banco`() {
+        val outros = listOf(
+            "WhatsApp", "Câmera", "Internet", "Calculadora", "Carteira de Trabalho Digital", "Carteira Digital de Trânsito", "Neon Keyboard", "Caixa de Ferramentas",
+            "Clear Scanner", "Next Music", "Will it Rain", "Rico Tunes",
+        )
+        for (nome in outros) assertFalse(Regras.saio(App(nome, "x.y"), emptyMap()), nome)
+        assertFalse(Regras.saio(App("Carteira", "com.google.android.apps.walletnfcrel"), emptyMap()))
+        assertFalse(Regras.saio(App("Samsung Wallet", "com.samsung.android.spay"), emptyMap()))
     }
 
     @Test

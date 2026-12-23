@@ -62,6 +62,10 @@ open class CelularDeMentira(var tela: Foto) : Aparelho {
     var agenda: List<Contato>? = emptyList()
     var guardados: List<Arquivo>? = emptyList()
     var tocou = false
+    var recebePix = false
+    var olhadas = 0
+    var aoDormir: () -> Unit = {}
+    var aoQuietar: () -> Unit = {}
     var instalados = listOf(
         App("Banco Teste", "br.teste.banco"), App("WhatsApp", "com.whatsapp"), App("Câmera", "com.android.camera"),
         App("Chrome", "com.android.chrome"), App("Loja", "br.teste.loja"), App("Bitwarden", "com.x8bit.bitwarden"),
@@ -70,7 +74,7 @@ open class CelularDeMentira(var tela: Foto) : Aparelho {
     /** O que cada toque muda. A chave é o que `aoTocar` diz. */
     val efeitos = mutableMapOf<String, () -> Unit>()
 
-    override fun olhar() = tela
+    override fun olhar() = tela.also { olhadas++ }
 
     private fun fazer(oque: String, chave: Any?): Boolean {
         feitos += oque
@@ -92,9 +96,9 @@ open class CelularDeMentira(var tela: Foto) : Aparelho {
 
     override fun tecla(tecla: Tecla) = fazer("tecla $tecla", tecla.name)
 
-    override fun esperarQuieta() = Unit
+    override fun esperarQuieta() = aoQuietar()
 
-    override fun dormir(ms: Long) = Unit
+    override fun dormir(ms: Long) = aoDormir()
 
     override fun aplicativos() = instalados
 
@@ -127,9 +131,13 @@ open class CelularDeMentira(var tela: Foto) : Aparelho {
 
     override fun imagem(): Imagem? = Imagem("aW1n", 540, 1200, 0.5)
 
-    override fun sairDeCena(app: App, copiar: String) {
-        feitos += "sair de cena ${app.nome}: $copiar"
+    override fun recebePix(app: App) = recebePix
+
+    override fun sairDeCena(app: App, copiar: String, pix: Boolean) {
+        feitos += "sair de cena ${app.nome}: $copiar${if (pix) " (pix)" else ""}"
     }
+
+    override fun comoVolto() = "abra o Piko"
 
     override fun pessoaTocou() = tocou.also { tocou = false }
 }
@@ -153,7 +161,7 @@ class PessoaDeMentira(var resposta: Resposta = Resposta.SIM) : Pessoa {
 }
 
 class MemoriaDeMentira(override var notas: List<String> = emptyList(), override var liberados: Set<String> = emptySet()) : Memoria {
-    override var recusam = emptySet<String>()
+    override var desligo = mapOf("br.teste.banco" to false)
 }
 
 fun json(texto: String): JsonObject = Json.parseToJsonElement(texto).jsonObject

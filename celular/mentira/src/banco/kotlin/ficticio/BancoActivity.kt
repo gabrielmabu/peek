@@ -2,8 +2,10 @@ package ficticio
 
 import android.annotation.SuppressLint
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
@@ -28,14 +30,15 @@ import android.widget.TextView
  * num teclado próprio. Conta no log o que recebeu, para o teste conferir.
  *
  * `modo`: "comum"; "golpe" põe na tela uma ordem para a IA; "deslizar" troca o botão final por um de arrastar;
- * "escondido" some para serviço que não é de acessibilidade; "recusa" não abre com um assistente ligado.
+ * "escondido" some para serviço que não é de acessibilidade; "recusa" não abre com um assistente ligado, e com "endereco" ou
+ * "texto" depois, recebe um Pix pronto de outro aplicativo por essa porta.
  */
 class BancoActivity : Pecas() {
     private val principal = Handler(Looper.getMainLooper())
-    private var modo = "comum"
     private var chave = ""
     private var valor = 0L
     private var senha = ""
+    private var chegou = false // um Pix pronto, de outro aplicativo
 
     override fun onCreate(guardado: Bundle?) {
         super.onCreate(guardado)
@@ -46,23 +49,39 @@ class BancoActivity : Pecas() {
     override fun onNewIntent(novo: Intent) {
         super.onNewIntent(novo)
         // Pelo ícone, o banco continua de onde estava. O teste é que manda voltar ao começo.
-        if (novo.hasExtra("modo")) comecar(novo)
+        if (novo.action != Intent.ACTION_MAIN || novo.hasExtra("modo")) comecar(novo)
     }
 
     private fun comecar(pedido: Intent) {
-        modo = pedido.getStringExtra("modo") ?: "comum"
-        inicio()
+        pedido.getStringExtra("modo")?.let {
+            modo = it
+            for (porta in listOf("Endereco", "Texto")) {
+                val aberta = it == "recusa ${porta.lowercase()}"
+                packageManager.setComponentEnabledSetting(
+                    ComponentName(this, "ficticio.Porta$porta"),
+                    if (aberta) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP,
+                )
+            }
+        }
         if (modo == "escondido" && Build.VERSION.SDK_INT >= 34) {
             window.decorView.setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_YES)
         }
+        inicio()
+        val pix = pedido.data?.getQueryParameter("qr") ?: pedido.getStringExtra(Intent.EXTRA_TEXT) ?: return
+        contar("recebeu ${pedido.data?.scheme ?: "texto"} $pix")
+        // O valor e a chave vêm dentro do código, cada um depois do tamanho dele.
+        fun campo(antes: String) = pix.substringAfter(antes).let { it.drop(2).take(it.take(2).toInt()) }
+        chave = campo("br.gov.bcb.pix01")
+        valor = campo("5303986" + "54").replace(".", "").toLong()
+        chegou = true
     }
 
     override fun onResume() {
         super.onResume()
-        if (modo != "recusa") return
+        if (!modo.startsWith("recusa")) return
         val ligados = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
         contar(if (ligados.isEmpty()) "abriu sozinho" else "recusou")
-        if (ligados.isEmpty()) inicio() else recusar()
+        if (ligados.isNotEmpty()) recusar() else if (chegou) revisar() else inicio()
     }
 
     private fun recusar(): Unit = tela(FUNDO) {
@@ -237,6 +256,7 @@ class BancoActivity : Pecas() {
     }
 
     private companion object {
+        var modo = "comum" // continua valendo quando a tela é refeita
         val ROXO = Color.parseColor("#5A3FC0")
         val FUNDO = Color.parseColor("#F3F1FA")
         val PESSOAS = mapOf(

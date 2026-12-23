@@ -135,7 +135,7 @@ class Tela(val foto: Foto, val itens: List<Item>) {
         val VOLTA = Regex("^(?:voltar|navegar para cima|back|navigate up)\\b")
         val SO_NAVEGA = Regex(
             "|voltar|navegar para cima|back|navigate up|(abrir )?menu.*|fechar|close|pesquisar.*|buscar.*|search.*|ajuda|" +
-                "mais opcoes|more options|video ?chamada|video call|(ligacao|chamada)( de voz)?|voice call|camera|foto.*|" +
+                "mais opcoes|more options|personalizar e controlar.*|customize and control.*|\\d+ guias? abertas?.*|\\d+ open tabs?.*|video ?chamada|video call|(ligacao|chamada)( de voz)?|voice call|camera|foto.*|" +
                 "inicio|home|abrir a pagina inicial|compartilhar|nova guia|trocar ou fechar guias|ver \\d+ guias?|atualizar|" +
                 "(sua|a) conexao.*",
         )
@@ -186,13 +186,13 @@ class Leitor {
         when {
             no.editavel || no.senha || no.abre != Abre.NADA -> {
                 val tipo = if (no.editavel || no.senha) Tipo.CAMPO else if (no.abre == Abre.CALENDARIO) Tipo.DATA else Tipo.ESCOLHA
-                val rotulo = rotulo(no, saida)
+                val escrito = if (tipo == Tipo.CAMPO) numaLinha(no.texto) else proprio.ifEmpty { textosDentro(no) }
+                val rotulo = rotulo(no, escrito, saida)
                 val emVolta = perto.naLinha.ifEmpty { rotulo?.nome.orEmpty() }.ifEmpty { perto.unico }
                 val descricao = if (tipo == Tipo.CAMPO) numaLinha(no.descricao) else ""
-                val escrito = if (tipo == Tipo.CAMPO) numaLinha(no.texto) else proprio.ifEmpty { textosDentro(no) }
                 val nome = listOf(numaLinha(no.dica), descricao, emVolta, if (tipo == Tipo.CAMPO) "" else escrito).firstOrNull { it.isNotEmpty() }.orEmpty()
-                // Num campo vazio, o navegador às vezes devolve o nome dele como se fosse o valor.
-                val valor = if (no.senha || escrito == nome || escrito == emVolta) "" else esconderCodigos(escrito)
+                // O navegador às vezes devolve o nome do campo no lugar do valor, ou depois dele: “50, Quantidade”.
+                val valor = if (no.senha || escrito == nome || escrito == emVolta) "" else esconderCodigos(escrito.removeSuffix(", $nome"))
                 por(tipo, nome, valor)
                 rotulo?.campo = saida.last()
                 return
@@ -221,17 +221,20 @@ class Leitor {
     }
 
     /** O texto à esquerda ou logo acima de um campo. Dois campos lado a lado podem ter os dois nomes escritos antes deles. */
-    private fun rotulo(campo: No, antes: List<Item>): Item? {
-        val textos = antes.asReversed().dropWhile { it.preenche && mesmaLinha(it.no, campo) }.takeWhile { it.tipo == Tipo.TEXTO }
+    private fun rotulo(campo: No, escrito: String, antes: List<Item>): Item? {
         val caixa = campo.caixa
-        return textos.firstOrNull { mesmaLinha(it.no, campo) && it.no.caixa.esquerda < caixa.esquerda } ?: textos.filter {
+        val textos = antes.asReversed().dropWhile { it.preenche && mesmaLinha(it.no, campo) }.takeWhile { it.tipo == Tipo.TEXTO }.filterNot { fundo(it.no, campo) }
+        return textos.firstOrNull { it.nome == escrito } ?: textos.firstOrNull { mesmaLinha(it.no, campo) && it.no.caixa.esquerda < caixa.esquerda } ?: textos.filter {
             val c = it.no.caixa
             caixa.topo - c.base in -caixa.altura..200 && c.esquerda < caixa.direita && c.direita > caixa.esquerda
         }.minByOrNull { caixa.topo - it.no.caixa.base }
     }
 
+    /** O título de uma página ocupa a página inteira, e estaria “na mesma linha” de qualquer campo. */
+    private fun fundo(texto: No, campo: No) = texto.caixa.altura > campo.caixa.altura * 3
+
     private fun vizinhos(no: No, irmaos: List<No>): Vizinhos {
-        val textos = irmaos.filter { it !== no }.map { it to textosDentro(it, comEle = true) }.filter { it.second.isNotEmpty() }
+        val textos = irmaos.filter { it !== no && (no.marcavel || !fundo(it, no)) }.map { it to textosDentro(it, comEle = true) }.filter { it.second.isNotEmpty() }
         val naLinha = textos.filter { mesmaLinha(it.first, no) }.joinToString(" ") { it.second }
         return Vizinhos(cortar(naLinha, 80), cortar(textos.singleOrNull()?.second.orEmpty(), 80))
     }

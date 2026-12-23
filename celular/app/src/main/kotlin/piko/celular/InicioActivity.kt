@@ -1,69 +1,52 @@
 package piko.celular
 
 import android.Manifest
-import android.app.Activity
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
-import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
-import android.os.PowerManager
 import android.provider.Settings
 import android.text.InputType
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
-import android.view.WindowInsets
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
+import android.widget.Switch
+import piko.nucleo.App
+import piko.nucleo.Regras
+import piko.nucleo.gastoEmReais
+import piko.nucleo.normalizar
+import kotlin.concurrent.thread
 
 /** A tela do Piko: o que falta para ele funcionar, os ajustes e o que ele guardou. */
-class InicioActivity : Activity() {
+class InicioActivity : Pagina() {
     private lateinit var config: Config
-    private lateinit var lista: LinearLayout
-    private var volta = false // a pessoa foi a outra tela resolver algo, e quer encontrar esta quando voltar
+    private var instalados = emptyList<App>()
 
     override fun onCreate(guardado: Bundle?) {
         super.onCreate(guardado)
         config = Config(this)
-        lista = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val rola = ScrollView(this).apply {
-            isFillViewport = true
-            clipToPadding = false
-            addView(lista)
-            // Até o Android 14, quem desvia das barras é o sistema, e o ouvinte abaixo nem é chamado.
-            setPadding(dp(20), dp(20), dp(20), dp(28))
-            setOnApplyWindowInsetsListener { v, bordas ->
-                val b = bordas.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime() or WindowInsets.Type.displayCutout())
-                v.setPadding(dp(20) + b.left, dp(20) + b.top, dp(20) + b.right, dp(28) + b.bottom)
-                bordas
+        config.atualizarDolar()
+        thread(name = "aplicativos") {
+            val lidos = Nomes(this).todos().distinctBy { it.pacote }.sortedBy { normalizar(it.nome) }
+            runOnUiThread {
+                instalados = lidos
+                if (!isDestroyed) refazer()
             }
         }
-        setContentView(rola)
     }
 
+    /** Quem abre o Piko quer usar. Se ela liberou pelo cabo, ele se liga, a não ser que ela o tenha desligado pelo menu. */
     override fun onResume() {
+        if (PikoServico.vivo == null && config.ligar && Volta.liberada(this)) Volta.ligar(this)
         super.onResume()
-        volta = false
-        montar()
-    }
-
-    /**
-     * Em alguns celulares, fechar um aplicativo na lista de recentes mata tudo o que é dele, e o Piko iria junto.
-     * Por isso esta tela sai da lista assim que a pessoa a deixa.
-     */
-    override fun onStop() {
-        super.onStop()
-        val apagou = !getSystemService(PowerManager::class.java).isInteractive
-        if (!volta && !apagou && !isChangingConfigurations) finishAndRemoveTask()
     }
 
     private fun pedir(permissao: String) {
@@ -75,13 +58,12 @@ class InicioActivity : Activity() {
         // Depois de dois “não”, o Android para de perguntar: só dá para liberar na página do aplicativo.
         val negou = respostas.isNotEmpty() && respostas[0] != PackageManager.PERMISSION_GRANTED
         if (negou && !shouldShowRequestPermissionRationale(permissoes[0])) abrir(paginaDoAplicativo())
-        montar()
+        refazer()
     }
 
     private fun tem(permissao: String) = checkSelfPermission(permissao) == PackageManager.PERMISSION_GRANTED
 
-    private fun montar() {
-        lista.removeAllViews()
+    override fun montar() {
         cabecalho()
         titulo("Para começar")
         val temChave = config.chave().isNotEmpty()
@@ -92,15 +74,17 @@ class InicioActivity : Activity() {
         )
         passo("Microfone", "Só abre quando você toca no mascote ou quando ele faz uma pergunta.", tem(Manifest.permission.RECORD_AUDIO), "Permitir") { pedir(Manifest.permission.RECORD_AUDIO) }
         val vivo = PikoServico.vivo != null
-        if (!vivo && PikoServico.permitido(this)) {
+        if (!vivo && PikoServico.permitido(this) && !Volta.liberada(this)) {
             passo("Ver e tocar na tela", "O celular me parou, mas a chave ficou ligada. Na tela que vai abrir, desligue o Piko e ligue de novo.", false, "Abrir", ::abrirAcessibilidade)
         } else {
             passo("Ver e tocar na tela", "É o que deixa o Piko usar os aplicativos por você.", vivo, "Ligar", ::explicarAcessibilidade)
-            if (!vivo) ajudaDaAcessibilidade()
+            if (!vivo && !Volta.liberada(this)) ajudaDaAcessibilidade()
         }
         partidaAutomatica()?.let { tela ->
             passo("Continuar ligado", "Este celular me desliga quando você fecha os aplicativos. Na lista que vai abrir, ligue o Piko.", null, "Abrir a lista") { abrir(tela) }
         }
+
+        comOBanco()
 
         titulo("Se quiser")
         passo("Contatos", "Para achar “a Maria” pelo nome. O número não vai para a IA.", tem(Manifest.permission.READ_CONTACTS), "Permitir") { pedir(Manifest.permission.READ_CONTACTS) }
@@ -108,12 +92,17 @@ class InicioActivity : Activity() {
             abrir(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
         }
         if (Build.VERSION.SDK_INT >= 33) {
-            passo("Avisos", "Para lembrar você de me ligar de novo depois de usar um banco que não me aceita.", tem(Manifest.permission.POST_NOTIFICATIONS), "Permitir") { pedir(Manifest.permission.POST_NOTIFICATIONS) }
+            passo("Avisos", "Para mostrar que estou desligado enquanto o banco está aberto, e como me ligar.", tem(Manifest.permission.POST_NOTIFICATIONS), "Permitir") { pedir(Manifest.permission.POST_NOTIFICATIONS) }
         }
         passo("Voz do Piko", if (config.fala) "Ele responde falando." else "Ele responde só por escrito.", null, if (config.fala) "Desligar" else "Ligar") {
             config.fala = !config.fala
-            montar()
+            refazer()
         }
+        val gasto = config.gastoDeHoje
+        passo(
+            "Registro", "O que ele fez em cada pedido, quanto demorou e quanto custou." + if (gasto > 0) " Hoje foi ${gastoEmReais(gasto, config.dolar)}, pelo preço cheio da IA e sem impostos." else "",
+            null, "Ver",
+        ) { abrir(Intent(this, RegistroActivity::class.java)) }
         guardadas()
         comoUsar()
     }
@@ -135,23 +124,85 @@ class InicioActivity : Activity() {
         if (feito != true || botao == "Trocar") addView(pilula(botao, forte = feito == false).apply { setOnClickListener { faz() } }, embaixo(14))
     }
 
-    private fun quadro(montar: LinearLayout.() -> Unit) {
-        val quadro = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = fundo(Painel.CARTAO, dp(20))
-            setPadding(dp(18), dp(16), dp(18), dp(16))
+    // --- o banco ---
+
+    private fun comOBanco() {
+        titulo("Com o seu banco")
+        val desligo = config.desligo
+        quadro {
+            addView(texto("Eu saio da frente", 18f, forte = true))
+            addView(
+                texto(
+                    "A maioria dos bancos não abre comigo ligado. Quando você abre um destes, de qualquer jeito, eu me desligo antes. Para um Pix, peça " +
+                        "assim mesmo: eu preparo com a chave e o valor, me desligo e abro o banco. Se ele não aceitar o Pix pronto, o código já está " +
+                        "copiado, e é só colar.",
+                    16f, cor = Painel.CLARO,
+                ).apply { setPadding(0, dp(4), 0, 0) },
+            )
+            instalados.filter { it.pacote in desligo || Regras.saio(it, desligo) }.forEach { app ->
+                val chave = Switch(context).apply {
+                    text = app.nome
+                    isChecked = Regras.saio(app, desligo)
+                    setTextColor(Color.WHITE)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+                    minHeight = dp(48)
+                    setOnCheckedChangeListener { _, sim -> escolher(app, sim) }
+                }
+                addView(chave, embaixo(6))
+            }
+            addView(pilula("Pôr outro aplicativo", forte = false).apply { setOnClickListener { outroAplicativo() } }, embaixo(14))
         }
-        quadro.montar()
-        lista.addView(quadro, embaixo(10))
+        val sozinha = Volta.sozinha(this)
+        passo(
+            "Voltar sozinho",
+            if (sozinha) "Uns segundos depois de você deixar o banco, eu me ligo de novo." else
+                "Para eu me ligar de novo quando você deixa o banco. O Android só permite isso depois de uma liberação com o celular no cabo do " +
+                    "computador, uma vez só.",
+            sozinha, "Como liberar", ::explicarCabo,
+        )
+        if (sozinha && ajuste(Settings.Global.ADB_ENABLED)) {
+            passo("Desligue a depuração USB", "A liberação já está feita, e há banco que também não abre com a depuração ligada.", false, "Abrir") { abrir(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
+        }
+        val volume = PikoServico.volumeLiga(this)
+        passo(
+            "Botões de volume",
+            if (volume) "Segure os dois por três segundos para me ligar ou desligar." else
+                "Outro jeito de me ligar e desligar sem vir aqui: segurar os dois botões de volume por três segundos. Na próxima tela, toque em Piko e " +
+                    "ligue o “Atalho do Piko”. Se ele perguntar qual, escolha os botões de volume.",
+            volume, "Escolher", ::abrirAcessibilidade,
+        )
     }
 
-    private fun embaixo(n: Int) = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(n) }
+    private fun escolher(app: App, sim: Boolean) {
+        config.desligo += app.pacote to sim
+        PikoServico.vivo?.atendimento?.lerIcones()
+    }
 
-    private fun texto(texto: String, tamanho: Float, cor: Int = Color.WHITE, forte: Boolean = false) = TextView(this).apply {
-        text = texto
-        setTextColor(cor)
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, tamanho)
-        if (forte) typeface = Typeface.DEFAULT_BOLD
+    private fun outroAplicativo() {
+        AlertDialog.Builder(this).setTitle("Ao abrir qual eu me desligo?").setItems(instalados.map { it.nome }.toTypedArray()) { _, n ->
+            escolher(instalados[n], true)
+            refazer()
+        }.show()
+    }
+
+    private fun ajuste(nome: String) = Settings.Global.getInt(contentResolver, nome, 0) == 1
+
+    private fun explicarCabo() {
+        val xiaomi = Build.MANUFACTURER.equals("Xiaomi", ignoreCase = true)
+        val versao = if (xiaomi) "“Versão do MIUI” ou “Versão do SO”" else "“Número da versão”"
+        val depuracao = if (xiaomi) {
+            "Em “Configurações adicionais”, abra as “Opções do desenvolvedor” e ligue “Depuração USB” e também “Depuração USB (Configurações de segurança)”."
+        } else {
+            "Nas “Opções do desenvolvedor”, ligue “Depuração USB”."
+        }
+        val aberto = ajuste(Settings.Global.DEVELOPMENT_SETTINGS_ENABLED)
+        AlertDialog.Builder(this).setTitle("Liberar pelo cabo").setMessage(
+            "1. Nos ajustes do celular, em “Sobre o telefone”, toque sete vezes em $versao.\n\n2. $depuracao\n\n3. Ligue o cabo no computador e abra nele o " +
+                "arquivo voltar-sozinho.cmd. Aceite a pergunta que aparecer aqui no celular.\n\n4. Quando ele disser que deu certo, desligue a depuração.\n\n" +
+                "Isso me deixa mudar ajustes do Android, e eu só uso para me ligar. Se você me desinstalar, a liberação acaba.",
+        ).setPositiveButton(if (aberto) "Opções do desenvolvedor" else "Sobre o telefone") { _, _ ->
+            abrir(Intent(if (aberto) Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS else Settings.ACTION_DEVICE_INFO_SETTINGS))
+        }.setNegativeButton("Fechar", null).show()
     }
 
     // --- a IA ---
@@ -176,7 +227,7 @@ class InicioActivity : Activity() {
                 if (campo.text.isNotBlank()) config.guardarChave(qual, campo.text.toString())
                 if (config.chave(qual).isNotEmpty()) config.ia = qual
                 PikoServico.vivo?.atendimento?.trocarCerebro()
-                montar()
+                refazer()
             }
             .setNeutralButton("Criar uma chave") { _, _ -> abrir(Intent(Intent.ACTION_VIEW, Uri.parse(ia.pagina))) }
             .setNegativeButton("Cancelar", null).show()
@@ -185,9 +236,10 @@ class InicioActivity : Activity() {
     // --- acessibilidade ---
 
     private fun explicarAcessibilidade() {
-        AlertDialog.Builder(this).setTitle("Antes de ligar").setMessage(getString(R.string.servico) +
-            "\n\nNa próxima tela, toque em Piko (pode estar em “Apps baixados” ou “Apps instalados”) e ligue a chave.")
-            .setPositiveButton("Concordo, abrir") { _, _ -> abrirAcessibilidade() }
+        val liberada = Volta.liberada(this)
+        val ajuda = if (liberada) "" else "\n\nNa próxima tela, toque em Piko (pode estar em “Apps baixados” ou “Apps instalados”) e ligue a chave."
+        AlertDialog.Builder(this).setTitle("Antes de ligar").setMessage(getString(R.string.servico) + ajuda)
+            .setPositiveButton(if (liberada) "Concordo, ligar" else "Concordo, abrir") { _, _ -> if (liberada) Volta.ligar(this) else abrirAcessibilidade() }
             .setNegativeButton("Agora não", null).show()
     }
 
@@ -233,32 +285,20 @@ class InicioActivity : Activity() {
     private fun guardadas() {
         val notas = config.notas
         val liberados = config.liberados
-        val recusam = config.recusam
-        if (notas.isEmpty() && liberados.isEmpty() && recusam.isEmpty()) return
+        if (notas.isEmpty() && liberados.isEmpty()) return
         titulo("O que ele guardou")
         notas.forEach { nota ->
             quadro {
                 addView(texto(nota, 17f))
-                addView(pilula("Esquecer", forte = false).apply { setOnClickListener { config.notas -= nota; montar() } }, embaixo(12))
+                addView(pilula("Esquecer", forte = false).apply { setOnClickListener { config.notas -= nota; refazer() } }, embaixo(12))
             }
         }
-        aplicativos("Aplicativos que ele usa sem perguntar", liberados, "Voltar a perguntar") { config.liberados = emptySet() }
-        aplicativos("Bancos que não abrem com ele ligado", recusam, "Tentar de novo") { config.recusam = emptySet() }
-    }
-
-    private fun aplicativos(titulo: String, quais: Set<String>, botao: String, esquecer: () -> Unit) {
-        if (quais.isEmpty()) return
+        if (liberados.isEmpty()) return
         quadro {
-            addView(texto(titulo, 17f, forte = true))
-            addView(texto(quais.joinToString("\n", transform = ::nomeDo), 16f, cor = Painel.CLARO).apply { setPadding(0, dp(4), 0, 0) })
-            addView(pilula(botao, forte = false).apply { setOnClickListener { esquecer(); montar() } }, embaixo(12))
+            addView(texto("Aplicativos que ele usa sem perguntar", 17f, forte = true))
+            addView(texto(liberados.joinToString("\n", transform = Nomes(context)::de), 16f, cor = Painel.CLARO).apply { setPadding(0, dp(4), 0, 0) })
+            addView(pilula("Voltar a perguntar", forte = false).apply { setOnClickListener { config.liberados = emptySet(); refazer() } }, embaixo(12))
         }
-    }
-
-    private fun nomeDo(pacote: String) = try {
-        packageManager.getApplicationLabel(packageManager.getApplicationInfo(pacote, 0)).toString()
-    } catch (_: PackageManager.NameNotFoundException) {
-        pacote
     }
 
     private fun comoUsar() {
@@ -267,18 +307,6 @@ class InicioActivity : Activity() {
             addView(texto(EXEMPLOS, 17f).apply { setLineSpacing(dp(6).toFloat(), 1f) })
             addView(texto("Toque no mascote para falar. Segure para escrever ou desligar. Arraste para mudar de lugar.", 16f, cor = Painel.CLARO).apply { setPadding(0, dp(12), 0, 0) })
         }
-        quadro {
-            addView(texto("Seu banco não abre comigo ligado?", 17f, forte = true))
-            addView(
-                texto(
-                    "Peça o Pix assim mesmo: eu copio o Pix pronto, me desligo e abro o banco para você colar. Para me ligar e desligar rápido, " +
-                        "ative o atalho do Piko na tela de acessibilidade e segure os dois botões de volume por três segundos.",
-                    16f, cor = Painel.CLARO,
-                ).apply { setPadding(0, dp(4), 0, 0) },
-            )
-        }
-        val gasto = config.gastoDeHoje
-        if (gasto > 0) lista.addView(texto("Gasto de hoje: US$ %.3f, pelo preço cheio da IA.".format(gasto), 15f, cor = Painel.CLARO).apply { setPadding(dp(4), dp(18), 0, 0) })
         lista.addView(View(this), LinearLayout.LayoutParams(1, dp(8)))
     }
 

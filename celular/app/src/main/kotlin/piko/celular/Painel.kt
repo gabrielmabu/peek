@@ -9,12 +9,14 @@ import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.hardware.display.DisplayManager
 import android.content.res.ColorStateList
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.text.InputType
 import android.util.TypedValue
+import android.view.Display
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -41,6 +43,21 @@ import kotlin.math.hypot
 class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, private val aoSegurar: () -> Unit) {
     private val principal = Handler(Looper.getMainLooper())
     private val janelas = servico.getSystemService(WindowManager::class.java)
+    private val telas = servico.getSystemService(DisplayManager::class.java)
+
+    /** Mede a tela por uma janela. Sem nenhuma tela do Piko aberta, o Android 11 não conta ao serviço que o celular girou. */
+    private val medidas = servico.createDisplayContext(telas.getDisplay(Display.DEFAULT_DISPLAY))
+        .createWindowContext(LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, null).getSystemService(WindowManager::class.java)
+    private var medida = Rect()
+    private val aoGirar = object : DisplayManager.DisplayListener {
+        override fun onDisplayChanged(qual: Int) {
+            principal.postDelayed({ if (mascote.isAttachedToWindow && inteira() != medida) girou() }, 300)
+        }
+
+        override fun onDisplayAdded(qual: Int) = Unit
+
+        override fun onDisplayRemoved(qual: Int) = Unit
+    }
     private val lado = servico.dp(76)
     val mascote = Mascote(servico)
     private val quadro = Quadro(servico)
@@ -55,6 +72,7 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
     private var aberto = false
     private var emCima = false
     private var vez = 0
+    private var fechouEm = 0L
     private var voo: ValueAnimator? = null
 
     /** A pessoa tocou em algum lugar fora do Piko. */
@@ -77,17 +95,21 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
         mascote.setOnTouchListener(Arraste())
         // Na beira da tela, arrastar seria o gesto de voltar do Android.
         mascote.systemGestureExclusionRects = listOf(Rect(0, 0, lado, lado))
+        medida = inteira()
         voltarParaCasa(voando = false)
         janelas.addView(mascote, lugarDoMascote)
+        telas.registerDisplayListener(aoGirar, principal)
         quadro.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> if (aberto) pousarNoQuadro() }
     }
 
     fun encerrar() {
+        telas.unregisterDisplayListener(aoGirar)
         fechar()
         if (mascote.isAttachedToWindow) janelas.removeView(mascote)
     }
 
     fun girou() {
+        medida = inteira()
         if (!aberto) return voltarParaCasa(voando = false)
         janelas.updateViewLayout(quadro, posicionar())
         contarAoTeste()
@@ -102,11 +124,11 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
         layoutInDisplayCutoutMode = LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
     }
 
-    private fun inteira() = janelas.currentWindowMetrics.bounds
+    private fun inteira() = medidas.currentWindowMetrics.bounds
 
     /** A tela sem as barras do sistema nem o recorte da câmera. */
     private fun livre(): Rect {
-        val bordas = janelas.currentWindowMetrics.windowInsets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+        val bordas = medidas.currentWindowMetrics.windowInsets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
         return inteira().let { Rect(it.left + bordas.left, it.top + bordas.top, it.right - bordas.right, it.bottom - bordas.bottom) }
     }
 
@@ -204,6 +226,7 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
     fun fechar() {
         if (!aberto) return
         aberto = false
+        fechouEm = SystemClock.uptimeMillis()
         janelas.removeView(quadro)
         quadro.removeAllViews()
         voltarParaCasa()
@@ -327,7 +350,8 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
                 if (vista.isAttachedToWindow) janelas.updateViewLayout(vista, lugar)
             }
         }
-        if (comecou) Thread.sleep(60) // o tempo de a janela mudar de verdade
+        // O tempo de a janela mudar de verdade. O cartão que acabou de fechar ainda pega o toque por um instante.
+        if (comecou) Thread.sleep(maxOf(60, fechouEm + 500 - SystemClock.uptimeMillis()))
     }
 
     /** Para a imagem da tela sair sem o Piko. */

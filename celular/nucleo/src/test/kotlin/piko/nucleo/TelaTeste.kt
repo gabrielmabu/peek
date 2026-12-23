@@ -152,6 +152,28 @@ class TelaTeste {
     }
 
     @Test
+    fun `o titulo da pagina nao vira o nome de um campo`() {
+        // O Chrome conta o título com o tamanho da página inteira, e o valor vem com o nome do campo colado no fim.
+        val saida = escrito(
+            No(texto = "Pedido de material", caixa = Caixa(0, 200, 1080, 2200)),
+            No(texto = "Tipo", caixa = Caixa(40, 300, 1040, 350)),
+            No(texto = "Tipo", clicavel = true, abre = Abre.OPCOES, caixa = Caixa(40, 360, 1040, 460)),
+            No(texto = "50, Quantidade", dica = "Quantidade", editavel = true, clicavel = true, caixa = Caixa(40, 560, 1040, 660)),
+        )
+        assertEquals(listOf("t1 lista suspensa Tipo", "t2 campo Quantidade = 50"), saida.filter { it.startsWith("t") })
+    }
+
+    @Test
+    fun `os botoes do navegador nao viram o nome da conversa`() {
+        val barra = arrayOf(
+            icone("Página inicial", caixa = Caixa(0, 80, 120, 200)), icone("1 guia aberta, toque para trocar", caixa = Caixa(800, 80, 920, 200)),
+            icone("Personalizar e controlar o Google Chrome", caixa = Caixa(930, 80, 1060, 200)),
+        )
+        val tela = ler(foto("Chrome", "com.android.chrome", *barra, campo("Mensagem", "Oi"), botao("Enviar")))
+        assertFalse(tela.topo.startsWith("1 guia") || tela.topo.startsWith("Personalizar"), tela.topo)
+    }
+
+    @Test
     fun `nome ao lado ou dois campos na mesma linha`() {
         val tabela = No(caixa = Caixa(0, 300, 1080, 400), filhos = listOf(
             No(filhos = listOf(No(texto = "Nome", caixa = Caixa(40, 310, 300, 390))), caixa = Caixa(40, 300, 300, 400)),
