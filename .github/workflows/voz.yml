@@ -14,84 +14,220 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('celular/**/*.gradle.kts', 'celular/gradle/wrapper/*') }}
       - name: APK de teste
         working-directory: celular
         run: |
           export JAVA_HOME=$JAVA_HOME_21_X64
           yes 2>/dev/null | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
           ./gradlew --no-daemon -q :app:assembleDebug :mentira:assembleDebug
-      - name: Grava as falas
+      - name: Prepara a voz
         run: |
-          python3 -m venv ~/voz && ~/voz/bin/pip install -q piper-tts
-          mkdir falas && cd falas
-          ~/voz/bin/python -m piper.download_voices pt_BR-faber-medium
-          n=0
-          while read -r frase; do
-            echo "$frase" | ~/voz/bin/python -m piper -m pt_BR-faber-medium -f "$n.wav"
-            n=$((n+1))
-          done <<'F'
-          Que horas são?
-          Liga a lanterna.
-          Manda um Pix de cinquenta reais para Maria.
-          F
-          ls -la
+          python3 -m venv ~/voz && ~/voz/bin/pip install -q piper-tts grpcio-tools
+          cd ~/voz && bin/python -m piper.download_voices pt_BR-faber-medium && ls -la
       - name: Liga o celular com microfone
         run: |
           sudo chmod 666 /dev/kvm
-          sudo apt-get update -q && sudo apt-get install -yq pulseaudio pulseaudio-utils libnss3 libxkbfile1 python3-pil
+          sudo apt-get update -q && sudo apt-get install -yq pulseaudio pulseaudio-utils libnss3 libxkbfile1 python3-pil >/dev/null
           pulseaudio --start --exit-idle-time=-1
           pactl load-module module-null-sink sink_name=boca
           pactl load-module module-null-sink sink_name=fora
           pactl set-default-sink fora
           pactl set-default-source boca.monitor
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-          sed -i 's/ -no-audio / -allow-host-audio /' celular/testes/emulador.sh
+          sed -i 's/ -no-audio / -allow-host-audio -grpc 8554 /' celular/testes/emulador.sh
           grep -n "allow-host-audio" celular/testes/emulador.sh
           celular/testes/emulador.sh ${{ matrix.android }}
-          pactl list short source-outputs
+          cd ~/voz && bin/python -m grpc_tools.protoc "-I$ANDROID_HOME/emulator/lib" --python_out=. --grpc_python_out=. emulator_controller.proto
       - name: Fala
         env: { FOTOS: fotos }
         run: |
           cat > fala.py <<'P'
+          import io
+          import wave
+
           fonte = open("celular/testes/e2e.py", encoding="utf-8").read().rstrip()
           assert fonte.endswith("\nmain()")
           exec(compile(fonte.removesuffix("main()"), "e2e.py", "exec"), globals())
+
+          sys.path.insert(0, os.path.expanduser("~/voz"))
+          import emulator_controller_pb2 as p
+          import emulator_controller_pb2_grpc as g
+          import grpc
+          from google.protobuf import empty_pb2
+          from piper import PiperVoice
+
+          boca = PiperVoice.load(os.path.expanduser("~/voz/pt_BR-faber-medium.onnx"))
+          emulador = g.EmulatorControllerStub(grpc.insecure_channel("localhost:8554"))
+
+
+          def gravar(frase):
+              caixa = io.BytesIO()
+              with wave.open(caixa, "wb") as w:
+                  boca.synthesize_wav(frase, w)
+              return caixa.getvalue()
+
+
+          class Injetada:
+              """O som entra direto no microfone do celular."""
+
+              def __init__(self, som):
+                  with wave.open(io.BytesIO(som)) as w:
+                      taxa, dados = w.getframerate(), w.readframes(w.getnframes())
+                  formato = p.AudioFormat(samplingRate=taxa, channels=p.AudioFormat.Mono, format=p.AudioFormat.AUD_FMT_S16)
+                  pedaco = 2 * (taxa // 50)
+                  dados = bytes(pedaco * 10) + dados + bytes(pedaco * 150)
+                  dados = dados[: len(dados) // pedaco * pedaco]
+                  pacotes = (p.AudioPacket(format=formato, audio=dados[n : n + pedaco]) for n in range(0, len(dados), pedaco))
+                  self.vai = emulador.injectAudio.future(pacotes, timeout=40)
+
+              def acabar(self):
+                  print("   INJETADA:", self.vai.exception(1) if self.vai.done() else "ainda ia", flush=True)
+                  self.vai.cancel()
+
+
+          class Tocada:
+              """O som toca numa saída do computador, que o emulador ouve como microfone."""
+
+              def __init__(self, som):
+                  Path("fala.wav").write_bytes(som)
+                  self.vai = subprocess.Popen(["paplay", "--device=boca", "fala.wav"])
+
+              def acabar(self):
+                  self.vai.terminate()
+
+
+          jeito = Injetada
+
+
+          def dizer(frase):
+              """Fala no microfone aberto e devolve o que o Piko entendeu."""
+              som = gravar(frase)
+              print("   VOZ:", frase, flush=True)
+              fala = jeito(som)
+              time.sleep(1)
+              gravando = [t.strip()[:230] for t in celular("dumpsys", "audio").splitlines() if "silenced" in t]
+              print("   GRAVANDO:", gravando[-2:], flush=True)
+              ouviu = pessoa._proximo("ouviu", 30)
+              fala.acabar()
+              return ouviu and ouviu["texto"]
+
+
+          def chamar():
+              mascote = pessoa.esperar_fechar()
+              pessoa.desde = len(diario.linhas)
+              toque(mascote)
+              assert pessoa._proximo("microfone", 10)
+
+
           preparar("celular")
           threading.Thread(target=ThreadingHTTPServer(("127.0.0.1", PORTA), Servidor).serve_forever, daemon=True).start()
           print("QUEM OUVE:", celular("settings", "get", "secure", "voice_recognition_service"))
-          print(celular("cmd", "package", "query-services", "--brief", "-a", "android.speech.RecognitionService"))
+          print("MICROFONE DO COMPUTADOR:", emulador.getMicrophoneState(empty_pb2.Empty(), timeout=10))
           diario = Diario()
           ligar(diario)
           pessoa = Pessoa(diario)
-          for n in (0, 1, 2, 0):
+
+          for tentativa in (Injetada, Tocada, Injetada):
+              jeito = tentativa
+              print(f"\n=== {tentativa.__name__}", flush=True)
+              if tentativa is Tocada:
+                  print(adb("emu", "avd", "hostmicon"))
               roteiro.comecar(iter(()))
-              mascote = pessoa.esperar_fechar()
-              pessoa.desde = len(diario.linhas)
-              print(f"\n=== fala {n}", flush=True)
-              toque(mascote)
-              pessoa._proximo("microfone", 10)
-              time.sleep(1.5)
-              subprocess.run(["paplay", "--device=boca", f"falas/{n}.wav"], check=True)
-              fotografar(f"fala-{n}")
-              print(subprocess.run(["pactl", "list", "short", "source-outputs"], capture_output=True, text=True).stdout, flush=True)
-              pessoa._proximo("ouviu", 30)
+              chamar()
+              if dizer("Que horas são?"):
+                  break
               time.sleep(3)
-              fotografar(f"depois-{n}")
-              pessoa._proximo("fim", 20)
-              for de, t in diario.linhas[pessoa.desde - 6:]:
-                  print("   ", de, t, flush=True)
-              time.sleep(6)
+          else:
+              conferir("o microfone ouviu alguma coisa", False)
+              sys.exit("sem som")
+          pessoa._proximo("fala", 15)
+          time.sleep(6)
+
+          for frase in (
+              "Liga a lanterna.",
+              "Me avisa em dez minutos.",
+              "Manda um Pix de cinquenta reais para Maria.",
+              "Faz um Pix de cento e vinte e três reais e quarenta e cinco centavos pro João.",
+              "Transfere mil e duzentos reais para o Luiz.",
+              "Manda dois e cinquenta pra Ana no Pix.",
+              "Apaga o boleto de maio dos downloads.",
+          ):
+              print("\n=== frase", flush=True)
+              roteiro.comecar(iter(("Certo.",)))
+              chamar()
+              dizer(frase)
+              pessoa._proximo("fim", 25)
+              celular("input", "keyevent", "KEYCODE_HOME")
+              time.sleep(5)
+
+          print("\n=== mensagem só com a voz, do pedido ao envio", flush=True)
+          recado("--ez", "fala", "true")
+
+
+          def passos():
+              achados = yield usar("procurar_contato", nome="Maria")
+              codigo = re.search(r'"codigo":"(c\d+)"', achados).group(1)
+              yield usar("whatsapp", contato=codigo, mensagem="Oi, Maria! Chego às 8. Beijo!")
+              resposta = yield tocar("Enviar")
+              if "9" in resposta or "nove" in resposta:
+                  yield escrever("Mensagem", "Oi, Maria! Chego às 9. Beijo!")
+                  yield tocar("Enviar")
+              yield "Mandei a mensagem para a Maria."
+
+
+          inicio = len(diario.linhas)
+          roteiro.comecar(passos())
+          chamar()
+          dizer("Avisa a Maria no WhatsApp que eu chego às oito.")
+          pessoa.cartao()
+          fotografar("voz-cartao")
+          conferir("o microfone abre depois de ler o cartão", pessoa._proximo("microfone", 40))
+          dizer("Não, é às nove.")
+          cartao = pessoa.cartao()
+          conferir("corrigiu falando", cartao and "Chego às 9" in cartao["detalhes"].get("Mensagem", ""))
+          pessoa._proximo("microfone", 40)
+          dizer("Pode enviar.")
+          pessoa.terminar()
+          enviada = diario.procurar("MensagemTeste", lambda t: "|" in t, inicio)
+          conferir("a mensagem saiu sem tocar na tela", enviada == "Maria Teste|Oi, Maria! Chego às 9. Beijo!")
+          fotografar("voz-fim")
+          time.sleep(8)
+
+          print("\n=== Pix pedido com a voz", flush=True)
+          recado("--ez", "fala", "false")
+          abrir_banco("comum")
+          inicio = len(diario.linhas)
+          roteiro.comecar(fazer_pix("maria@ficticio.example", "50,00"))
+          chamar()
+          dizer("Manda um Pix de cinquenta reais para a Maria.")
+          cartao = pessoa.cartao()
+          fotografar("voz-pix")
+          conferir("o valor e o nome falados batem com a tela", cartao and cartao["avisos"] == [])
+          pessoa.recusar(cartao)
+          pessoa.terminar()
+          conferir("com o não, nada saiu", not do_banco(pessoa, inicio))
+          sys.exit("Falhou: " + "; ".join(problemas) if problemas else None)
           P
-          timeout 400 python3 fala.py
+          timeout 800 ~/voz/bin/python fala.py
       - if: always()
         run: |
           timeout 60 adb logcat -d > logcat.txt
-          grep -iE "recogni|speech|soda|s3|AudioRecord|voicesearch" logcat.txt | grep -v "PikoTeste" | tail -120 | cut -c1-240
+          grep -iE "RecognitionServiceImpl|RecognitionClient|NetworkSpeech|SodaSpeech|SILENCE_LENGTH|GoogleRecognition" logcat.txt | tail -60 | cut -c1-230
           /usr/bin/python3 - <<'P'
           import base64, io, pathlib
           from PIL import Image
           for p in sorted(pathlib.Path("fotos").glob("*.png")):
-              im = Image.open(p).convert("RGB")
+              try:
+                  im = Image.open(p).convert("RGB")
+              except Exception as erro:
+                  print("SEM FOTO", p.stem, erro)
+                  continue
               im.thumbnail((460, 1000))
               b = io.BytesIO()
               im.save(b, "JPEG", quality=55)
