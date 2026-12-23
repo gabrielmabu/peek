@@ -68,7 +68,7 @@ class InicioActivity : Activity() {
         val temChave = config.chave().isNotEmpty()
         passo(
             "Inteligência artificial",
-            if (temChave) "Usando ${NOMES[config.ia]}." else "Escolha quem vai pensar por ele e cole a sua chave.",
+            if (temChave) "Usando ${IAS.getValue(config.ia).nome}." else "Escolha quem vai pensar por ele e cole a sua chave.",
             temChave, if (temChave) "Trocar" else "Escolher", ::escolherIa,
         )
         passo("Microfone", "Só abre quando você toca no mascote ou quando ele faz uma pergunta.", tem(Manifest.permission.RECORD_AUDIO), "Permitir") {
@@ -136,12 +136,12 @@ class InicioActivity : Activity() {
     // --- a IA ---
 
     private fun escolherIa() {
-        val nomes = arrayOf("Gemini, do Google", "Claude, da Anthropic")
         AlertDialog.Builder(this).setTitle("Quem vai pensar por ele?")
-            .setItems(nomes) { _, qual -> pedirChave(if (qual == 0) "gemini" else "claude") }.show()
+            .setItems(IAS.values.map { "${it.nome}, ${it.resumo}" }.toTypedArray()) { _, n -> pedirChave(IAS.keys.elementAt(n)) }.show()
     }
 
     private fun pedirChave(qual: String) {
+        val ia = IAS.getValue(qual)
         val campo = EditText(this).apply {
             hint = "Cole a chave aqui"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -150,22 +150,14 @@ class InicioActivity : Activity() {
             setPadding(dp(24), dp(8), dp(24), 0)
             addView(campo, LinearLayout.LayoutParams(-1, -2))
         }
-        val aviso = if (qual == "gemini") {
-            "A chave é de graça no Google AI Studio, com limite por dia. No plano grátis, o Google pode usar e ler o que passa por ela, " +
-                "e isso inclui o texto das telas que o Piko lê. Para usar com o banco, prefira o plano pago."
-        } else {
-            "A chave é do site platform.claude.com e cobra por uso."
-        }
-        AlertDialog.Builder(this).setTitle("Chave do ${NOMES[qual]}").setMessage(aviso).setView(dentro)
+        AlertDialog.Builder(this).setTitle("Sua chave: ${ia.nome}").setMessage(ia.aviso).setView(dentro)
             .setPositiveButton("Guardar") { _, _ ->
                 if (campo.text.isNotBlank()) config.guardarChave(qual, campo.text.toString())
                 if (config.chave(qual).isNotEmpty()) config.ia = qual
                 PikoServico.vivo?.atendimento?.trocarCerebro()
                 montar()
             }
-            .setNeutralButton("Criar uma chave") { _, _ ->
-                abrir(Intent(Intent.ACTION_VIEW, Uri.parse(if (qual == "gemini") "https://aistudio.google.com/apikey" else "https://platform.claude.com/settings/keys")))
-            }
+            .setNeutralButton("Criar uma chave") { _, _ -> abrir(Intent(Intent.ACTION_VIEW, Uri.parse(ia.pagina))) }
             .setNegativeButton("Cancelar", null).show()
     }
 
@@ -245,7 +237,24 @@ class InicioActivity : Activity() {
         /** A pessoa saiu daqui para ligar o serviço, e quer voltar quando ele ligar. */
         var ligando = false
 
-        private val NOMES = mapOf("gemini" to "Gemini", "claude" to "Claude")
+        private class Ia(val nome: String, val resumo: String, val pagina: String, val aviso: String)
+
+        private val IAS = linkedMapOf(
+            "gemini" to Ia(
+                "Gemini", "do Google", "https://aistudio.google.com/apikey",
+                "A chave é de graça no Google AI Studio, com limite por dia. No plano grátis, o Google pode usar e ler o que passa por ela, " +
+                    "e isso inclui o texto das telas que o Piko lê. Para usar com o banco, prefira o plano pago.",
+            ),
+            "claude" to Ia(
+                "Claude", "da Anthropic", "https://platform.claude.com/settings/keys",
+                "A chave é do site platform.claude.com e cobra por uso.",
+            ),
+            "nvidia" to Ia(
+                "NVIDIA", "grátis para testar", "https://build.nvidia.com",
+                "A chave é de graça em build.nvidia.com, só para testar, com limite por minuto. A NVIDIA pode guardar e usar o que passa por " +
+                    "ela, e isso inclui o texto das telas que o Piko lê: não use com o banco. Ela não vê imagens e às vezes demora.",
+            ),
+        )
         private const val EXEMPLOS = "“Manda um Pix de 50 reais pra Maria”\n“Avisa o João no WhatsApp que eu chego às 8”\n“Tira uma selfie e manda pra Ana”\n" +
             "“Apaga o boleto de maio dos downloads”\n“Liga a lanterna”"
     }

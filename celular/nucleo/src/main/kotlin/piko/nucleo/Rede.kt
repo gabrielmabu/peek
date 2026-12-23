@@ -23,7 +23,7 @@ private val MOTIVOS = mapOf(
     400 to "o modelo recusou o pedido",
     401 to "a chave não foi aceita",
     402 to "acabou o crédito dessa chave. Recarregue na página de cobrança dela",
-    403 to "a chave não tem acesso a esse modelo",
+    403 to "a chave não foi aceita ou não tem acesso a esse modelo",
     404 to "não achei esse modelo",
     429 to "o limite de uso do modelo acabou por agora",
     503 to "o modelo está sobrecarregado agora",

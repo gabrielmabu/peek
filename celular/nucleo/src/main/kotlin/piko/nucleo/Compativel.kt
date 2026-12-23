@@ -20,53 +20,93 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 
-const val GEMINI = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+private fun pensar(quanto: String) = buildJsonObject { put("reasoning_effort", quanto) }
 
-// A mesma escolha do Piko do computador. Mexer na tela pede rapidez; conta e comparação pedem calma. Os outros da fila
-// entram quando um não existe na conta ou está cheio.
-private val LIGEIROS = listOf("gemini-3.6-flash" to "minimal", "gemini-3.8-flash" to "low", "gemini-helium" to "low")
-private val CUIDADOSOS = listOf("gemini-3.8-flash" to "low", "gemini-helium" to "low", "gemini-3.6-flash" to "low")
+private val SEM_PENSAR = buildJsonObject { putJsonObject("chat_template_kwargs") { put("enable_thinking", false) } }
+
+/**
+ * Quem atende no formato da OpenAI, com a mesma escolha de modelos do Piko do computador. Os outros da fila entram quando o
+ * primeiro não existe na conta, emperrou ou está cheio, e cada um leva o seu ajuste no pedido.
+ */
+enum class Servico(
+    val endereco: String,
+    /** Para mexer na tela, que pede rapidez. */
+    val ligeiros: List<Pair<String, JsonObject>>,
+    /** Para dinheiro, conta e comparação, que pedem calma. */
+    val cuidadosos: List<Pair<String, JsonObject>>,
+    /** O que um modelo pensou vem assinado, e o outro não aceita: trocar no meio do pedido perderia o que já foi feito. */
+    val assina: Boolean,
+    val enxerga: Boolean,
+    val limite: Int,
+) {
+    // O Flash-Lite custa menos da metade dos outros.
+    GEMINI(
+        "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+        listOf("gemini-3.5-flash-lite" to pensar("low"), "gemini-3.6-flash" to pensar("minimal"), "gemini-3.8-flash" to pensar("low")),
+        listOf("gemini-3.5-flash-lite" to pensar("medium"), "gemini-3.8-flash" to pensar("low"), "gemini-3.6-flash" to pensar("low")),
+        assina = true, enxerga = true, limite = 14_000, // ele cobra a conversa inteira em cada passo
+    ),
+
+    // Grátis, para testar. O primeiro acerta mais, mas a fila dele às vezes enche, e aí o segundo responde na hora.
+    NVIDIA(
+        "https://integrate.api.nvidia.com/v1/chat/completions", DA_NVIDIA, DA_NVIDIA,
+        assina = false, enxerga = false, limite = MAX_CONTEXTO,
+    ),
+}
+
+private val DA_NVIDIA = listOf("nvidia/nemotron-3-ultra-550b-a55b" to SEM_PENSAR, "nvidia/nemotron-3.5-super-vl-120b-a12b" to SEM_PENSAR)
+
+private const val DESCANSO = 5 * 60_000L // sem insistir com quem emperrou
+private val PEDEM_IMAGEM = setOf("olhar", "tocar_em")
 private val PENSAR = Regex(
     "\\b(?:relatorio|analis|compar|explic|por ?que|calcul|confer|diferenca|resum|plano|planej|contrato|pix|transfer|pagar|pagamento|boleto)",
 )
 
-/** O Gemini, pelo formato que ele divide com outros modelos. */
-class Gemini(
+/** O Gemini e a NVIDIA, que falam do mesmo jeito. */
+class Compativel(
+    private val servico: Servico,
     private val chave: String,
     private val gasto: Gasto = Gasto { _, _, _, _, _ -> },
-    private val endereco: String = GEMINI,
+    private val endereco: String = servico.endereco,
     private val rede: Rede = Rede(),
+    private val relogio: () -> Long = { System.nanoTime() / 1_000_000 },
 ) : Cerebro {
     private val historico = mutableListOf<JsonObject>()
-    private val semAcesso = mutableSetOf<String>()
-    private var fila = LIGEIROS
+    private val fora = mutableMapOf<String, Long>() // modelo -> até quando nem tentar
+    private var fila = servico.ligeiros
     private var trabalhando = false // já usou alguma ferramenta neste pedido
     private var ajuste = true
     private var abertura: (Boolean) -> String = { "" }
 
     private val funcoes = buildJsonArray {
-        FERRAMENTAS.values.forEach {
+        FERRAMENTAS.values.filter { servico.enxerga || it.nome !in PEDEM_IMAGEM }.forEach {
             addJsonObject {
                 put("type", "function")
                 putJsonObject("function") {
                     put("name", it.nome)
                     put("description", it.descricao)
                     // O Gemini recusa o pedido inteiro se uma função sem parâmetros vier com a lista deles vazia.
-                    if (it.campos.isNotEmpty()) put("parameters", it.esquema(fechado = false))
+                    if (it.campos.isNotEmpty() || servico != Servico.GEMINI) put("parameters", it.esquema(fechado = false))
                 }
             }
         }
     }
 
+    override val enxerga get() = servico.enxerga
+    override val limite get() = servico.limite
+
     override var contexto = 0
         private set
+
+    /** Há outro modelo na fila, e dá para passar para ele sem perder nada. */
+    private val podeTrocar get() = fila.size > 1 && !(servico.assina && trabalhando)
 
     override fun comecar(pedido: String, abertura: (nova: Boolean) -> String) {
         rede.preparar()
         trabalhando = false
-        val todos = if (PENSAR.containsMatchIn(normalizar(pedido))) CUIDADOSOS else LIGEIROS
-        val nova = todos.filter { it.first !in semAcesso }.ifEmpty { todos }
-        if (nova.first().first != fila.first().first) recomecar() // o que um modelo pensou vem assinado, e o outro não aceita
+        val todos = if (PENSAR.containsMatchIn(normalizar(pedido))) servico.cuidadosos else servico.ligeiros
+        val nova = todos.filter { (modelo) -> fora[modelo]?.let { relogio() < it } != true }.ifEmpty { todos }
+        if (servico.assina && nova.first().first != fila.first().first) recomecar()
         fila = nova
         this.abertura = abertura
         pessoa(abertura(historico.isEmpty()))
@@ -165,7 +205,7 @@ class Gemini(
     private fun pedir(): JsonObject? {
         var tentativas = 0
         while (!rede.cortada) {
-            val (modelo, raciocinio) = fila.first()
+            val (modelo, extra) = fila.first()
             val corpo = buildJsonObject {
                 put("model", modelo)
                 putJsonArray("messages") {
@@ -174,10 +214,10 @@ class Gemini(
                 }
                 put("tools", funcoes)
                 put("max_tokens", 8000)
-                if (ajuste) put("reasoning_effort", raciocinio)
+                if (ajuste) extra.forEach { (nome, valor) -> put(nome, valor) }
             }
             // Um modelo que emperrou não pode prender a pessoa, se há outro para tentar.
-            val prazo = if (fila.size > 1 && !trabalhando) 12_000 else 60_000
+            val prazo = if (podeTrocar) 12_000 else 60_000
             try {
                 val resposta = rede.pedir(endereco, mapOf("authorization" to "Bearer $chave"), corpo, prazo)
                 return if (rede.cortada) null else resposta
@@ -195,17 +235,20 @@ class Gemini(
         return null
     }
 
-    /** Este não está disponível. No começo do pedido dá para passar para o próximo da fila sem perder nada. */
+    /** Este não está disponível: passa para o próximo da fila, se der. */
     private fun outroModelo(erro: RuntimeException): Boolean {
-        if (erro is Recusado && erro.codigo in setOf(403, 404)) {
-            semAcesso += fila.first().first
-        } else if (erro !is Ocupado && erro !is Demorou) {
-            return false
+        val volta = when {
+            !podeTrocar -> return false
+            erro is Recusado && erro.codigo in setOf(403, 404) -> Long.MAX_VALUE // a conta não tem este
+            erro is Ocupado || erro is Demorou -> relogio() + DESCANSO
+            else -> return false
         }
-        if (trabalhando || fila.size < 2) return false
+        fora[fila.first().first] = volta
         fila = fila.drop(1)
-        recomecar() // a conversa está assinada pelo outro modelo
-        pessoa(abertura(true))
+        if (servico.assina) {
+            recomecar()
+            pessoa(abertura(true))
+        }
         return true
     }
 }

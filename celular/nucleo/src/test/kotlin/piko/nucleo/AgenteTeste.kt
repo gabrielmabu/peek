@@ -58,7 +58,12 @@ class AgenteTeste {
 
     private fun claude(vararg respostas: Pair<Int, String>) = agente(Claude("k", gasto, endereco = servir(respostas.toList()), rede = rede))
 
-    private fun gemini(vararg respostas: Pair<Int, String>) = agente(Gemini("k", gasto, endereco = servir(respostas.toList()), rede = rede))
+    private fun compativel(servico: Servico, respostas: List<Pair<Int, String>>) =
+        agente(Compativel(servico, "k", gasto, endereco = servir(respostas), rede = rede, relogio = { relogio }))
+
+    private fun gemini(vararg respostas: Pair<Int, String>) = compativel(Servico.GEMINI, respostas.toList())
+
+    private fun nvidia(vararg respostas: Pair<Int, String>) = compativel(Servico.NVIDIA, respostas.toList())
 
     private fun diz(texto: String, motivo: String = "end_turn") = 200 to
         """{"content":[{"type":"thinking","thinking":"","signature":"abc"},{"type":"text","text":"$texto"}],"stop_reason":"$motivo",
@@ -69,9 +74,9 @@ class AgenteTeste {
             """{"type":"tool_use","id":"toolu_$n","name":"${c.first}","input":${c.second}}"""
         }}],"stop_reason":"tool_use","usage":{"input_tokens":10,"output_tokens":5}}"""
 
-    private fun gDiz(texto: String) = 200 to
+    private fun gDiz(texto: String, tamanho: Int = 150) = 200 to
         """{"choices":[{"message":{"role":"assistant","content":"$texto"},"finish_reason":"stop"}],
-        "usage":{"prompt_tokens":100,"completion_tokens":20,"total_tokens":150,"prompt_tokens_details":{"cached_tokens":40}}}"""
+        "usage":{"prompt_tokens":100,"completion_tokens":20,"total_tokens":$tamanho,"prompt_tokens_details":{"cached_tokens":40}}}"""
 
     private fun gUsa(vararg chamadas: Pair<String, String>, id: String = "x1") = 200 to
         """{"choices":[{"message":{"role":"assistant","content":null,"tool_calls":[${chamadas.joinToString(",") { (nome, dados) ->
@@ -81,6 +86,10 @@ class AgenteTeste {
     private val tocarEnviar = "tocar" to """{"alvo":"Enviar","segurar":false}"""
 
     private fun mensagens(n: Int) = pedidos[n]["messages"]!!.jsonArray.map { it.jsonObject }
+
+    private fun modelos() = pedidos.map { it["model"]!!.jsonPrimitive.content }
+
+    private fun funcoes(n: Int) = pedidos[n]["tools"]!!.jsonArray.map { it.jsonObject["function"]!!.jsonObject }.associateBy { it["name"]!!.jsonPrimitive.content }
 
     // --- Claude ---
 
@@ -283,22 +292,23 @@ class AgenteTeste {
     fun `gemini recebe e devolve no formato dele`() {
         val a = gemini(gUsa("ver_tela" to "{}", id = ""), gDiz("<think>hum</think>Você está na conversa com a Maria."))
         assertEquals("Você está na conversa com a Maria.", a.conversar("o que tem na tela?"))
-        val funcoes = pedidos[0]["tools"]!!.jsonArray.map { it.jsonObject["function"]!!.jsonObject }.associateBy { it["name"]!!.jsonPrimitive.content }
-        assertFalse("parameters" in funcoes.getValue("ver_tela"))
-        assertTrue("parameters" in funcoes.getValue("tocar"))
-        assertEquals("gemini-3.6-flash", pedidos[0]["model"]!!.jsonPrimitive.content)
+        assertEquals(FERRAMENTAS.keys, funcoes(0).keys)
+        assertFalse("parameters" in funcoes(0).getValue("ver_tela"))
+        assertTrue("parameters" in funcoes(0).getValue("tocar"))
+        assertEquals("gemini-3.5-flash-lite", modelos()[0])
+        assertEquals("low", pedidos[0]["reasoning_effort"]!!.jsonPrimitive.content)
         assertEquals("system", mensagens(0)[0]["role"]!!.jsonPrimitive.content)
         val chamada = mensagens(1)[2]["tool_calls"]!!.jsonArray.single().jsonObject
         assertTrue("thought_signature" in chamada.toString())
         assertEquals(chamada["id"], mensagens(1)[3]["tool_call_id"])
         assertTrue(chamada["id"]!!.jsonPrimitive.content.isNotEmpty())
-        assertEquals(listOf("gemini-3.6-flash", 60, 40, 0, 50), gastos.last())
+        assertEquals(listOf("gemini-3.5-flash-lite", 60, 40, 0, 50), gastos.last())
     }
 
     @Test
-    fun `pix usa o modelo mais cuidadoso`() {
+    fun `pix pede mais calma`() {
         gemini(gDiz("De quanto?")).conversar("faz um pix pra Maria")
-        assertEquals("gemini-3.8-flash", pedidos[0]["model"]!!.jsonPrimitive.content)
+        assertEquals("medium", pedidos[0]["reasoning_effort"]!!.jsonPrimitive.content)
     }
 
     @Test
@@ -306,17 +316,38 @@ class AgenteTeste {
         val a = gemini(gDiz("Oi!"), 503 to "{}", gDiz("Oi de novo!"))
         a.conversar("oi")
         assertEquals("Oi de novo!", a.conversar("e agora?"))
-        assertEquals(listOf("gemini-3.6-flash", "gemini-3.6-flash", "gemini-3.8-flash"), pedidos.map { it["model"]!!.jsonPrimitive.content })
+        assertEquals(listOf("gemini-3.5-flash-lite", "gemini-3.5-flash-lite", "gemini-3.6-flash"), modelos())
         val abertura = mensagens(2).last()["content"]!!.jsonPrimitive.content
         assertEquals(2, mensagens(2).size)
         assertTrue("conteudo_da_tela" in abertura && "conversa_anterior" in abertura)
     }
 
     @Test
+    fun `quem estava cheio descansa uns minutos, e a conversa continua`() {
+        val a = gemini(503 to "{}", gDiz("Oi!"), gDiz("Tudo bem."), gDiz("Voltei."))
+        a.conversar("oi")
+        a.conversar("tudo bem?")
+        assertEquals(4, mensagens(2).size)
+        relogio += 6 * 60_000
+        a.conversar("e agora?")
+        assertEquals(listOf("gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"), modelos())
+    }
+
+    @Test
+    fun `conversa comprida recomeca antes no gemini, menos quando ele perguntou`() {
+        val a = gemini(gDiz("Pronto.", 20_000), gDiz("Para quem?", 20_000), gDiz("Certo."))
+        a.conversar("abre a agenda")
+        a.conversar("quero mandar uma mensagem")
+        assertEquals(2, mensagens(1).size)
+        a.conversar("para a Maria")
+        assertEquals(4, mensagens(2).size)
+    }
+
+    @Test
     fun `no meio do trabalho espera em vez de trocar`() {
         val a = gemini(gUsa("ver_tela" to "{}"), 429 to "{}", gDiz("Pronto."))
         assertEquals("Pronto.", a.conversar("o que tem na tela?"))
-        assertEquals(setOf("gemini-3.6-flash"), pedidos.map { it["model"]!!.jsonPrimitive.content }.toSet())
+        assertEquals(setOf("gemini-3.5-flash-lite"), modelos().toSet())
         assertEquals(2500, dormidas.sum())
     }
 
@@ -328,6 +359,33 @@ class AgenteTeste {
         assertEquals("user", ultima["role"]!!.jsonPrimitive.content)
         assertTrue("data:image/jpeg;base64,aW1n" in ultima.toString())
         assertTrue((ultima["content"] as JsonArray).size == 2)
+    }
+
+    // --- NVIDIA ---
+
+    @Test
+    fun `nvidia so recebe texto e nao cobra`() {
+        val a = nvidia(gUsa("olhar" to "{}"), gDiz("Você está na conversa com a Maria."))
+        assertEquals("Você está na conversa com a Maria.", a.conversar("o que tem na tela?"))
+        assertEquals("nvidia/nemotron-3-ultra-550b-a55b", modelos()[0])
+        assertEquals("""{"enable_thinking":false}""", pedidos[0]["chat_template_kwargs"].toString())
+        assertFalse("reasoning_effort" in pedidos[0])
+        assertEquals(FERRAMENTAS.keys - setOf("olhar", "tocar_em"), funcoes(0).keys)
+        assertTrue("parameters" in funcoes(0).getValue("ver_tela"))
+        assertTrue("você não recebe imagem" in mensagens(1).last().toString())
+        assertFalse("image_url" in pedidos[1].toString())
+        assertEquals(0.0, custo("nvidia/nemotron-3-ultra-550b-a55b", 1_000_000, 0, 0, 1_000_000, 2026))
+    }
+
+    @Test
+    fun `nvidia troca no meio do pedido sem esquecer o que ja fez`() {
+        val a = nvidia(gUsa(tocarEnviar), 503 to "{}", gDiz("Mandei a mensagem."), gDiz("Mandei para a Maria."))
+        assertEquals("Mandei a mensagem.", a.conversar("envia a mensagem"))
+        assertEquals(listOf("nvidia/nemotron-3-ultra-550b-a55b", "nvidia/nemotron-3-ultra-550b-a55b", "nvidia/nemotron-3.5-super-vl-120b-a12b"), modelos())
+        assertEquals(mensagens(1), mensagens(2))
+        assertEquals(listOf("tocar Enviar"), celular.feitos)
+        a.conversar("para quem foi?") // o outro ainda descansa
+        assertEquals("nvidia/nemotron-3.5-super-vl-120b-a12b", modelos().last())
     }
 
     @Test

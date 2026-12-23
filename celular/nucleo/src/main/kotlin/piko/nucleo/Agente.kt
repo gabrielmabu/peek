@@ -91,7 +91,6 @@ private val PASSADO = Regex("\\b\\w{3,}(?:ou|eu|iu)\\b")
 
 private const val MAX_PASSOS = 40
 private const val MAX_IMAGENS = 18
-private const val MAX_CONTEXTO = 80_000
 private const val MINUTO = 60_000L
 
 /** O que aparece no balão enquanto cada ferramenta trabalha. */
@@ -123,6 +122,10 @@ class Agente(
     @Volatile
     private var cancelado = false
 
+    init {
+        ferramentas.enxerga = cerebro.enxerga
+    }
+
     fun cancelar() {
         cancelado = true
         cerebro.cancelar()
@@ -150,7 +153,8 @@ class Agente(
         ferramentas.novoPedido(if (anterior == null) pedido else "$anterior\n$pedido")
         if (parado > 120 * MINUTO) falas.clear()
         // O histórico só cresce. Quando fica velho ou grande, começa outro, que sabe por alto o que foi dito.
-        if (parado > 15 * MINUTO || cerebro.contexto > MAX_CONTEXTO || imagens > MAX_IMAGENS / 2) recomecar()
+        val limite = if (anterior == null) cerebro.limite else MAX_CONTEXTO // a resposta de uma pergunta precisa do que veio antes
+        if (parado > 15 * MINUTO || cerebro.contexto > limite || imagens > MAX_IMAGENS / 2) recomecar()
         cerebro.comecar(pedido) { nova -> abertura(pedido, nova) }
         var resposta = "(não terminei: deu erro no meio)"
         try {

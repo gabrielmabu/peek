@@ -6,6 +6,7 @@
 - **Pix:** ele preenche e confere, e para no cartão. Só o seu dedo autoriza, e a senha é sempre com você.
 - **Mensagem do seu jeito:** acha o contato, escreve e espera o seu "pode enviar".
 - **Foto e arquivo:** tira a foto, acha o documento, envia ou manda para a lixeira, de onde dá para recuperar.
+- **Gemini, Claude ou NVIDIA,** com a sua chave. A da NVIDIA é grátis para testar, só lê texto e não serve para o banco.
 - **Banco que se protege:** percebe quando não vê a tela, e pode copiar a chave e se desligar para você terminar.
 
 ## 0.3.0

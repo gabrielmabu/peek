@@ -45,6 +45,18 @@ sai junto, e você a cola de novo.
 Se o mascote sumir sozinho, o celular pode ter desligado o Piko para poupar bateria. Na bateria do aplicativo, escolha
 **Sem restrições**.
 
+### Qual IA escolher
+
+| Opção | Custo | Observação |
+| --- | --- | --- |
+| Gemini, com chave do [Google AI Studio](https://aistudio.google.com/apikey) | grátis com limite, ou por uso | no grátis, o Google pode usar e ler o que recebe |
+| Claude, com chave de [platform.claude.com](https://platform.claude.com) | por uso | |
+| NVIDIA, com chave de [build.nvidia.com](https://build.nvidia.com) | grátis para testar | só lê texto, às vezes demora, e a NVIDIA pode guardar e usar o que recebe |
+
+A IA recebe o texto das telas, e isso inclui as do banco. Para o Pix, use o Claude ou o Gemini pago. Os modelos do Gemini
+são os mesmos do Piko econômico do computador. Na NVIDIA, o Nemotron 3 Ultra atende primeiro; se ele emperrar, o Nemotron
+3.5 Super continua de onde parou.
+
 ## Usar
 
 - **Toque** no mascote e fale. Toque de novo para desistir.
@@ -77,9 +89,7 @@ Ele não tenta enganar o banco nem se esconder dele.
 | A chave da IA, cifrada pelo chip do celular | A imagem da tela, quando o texto não basta. Nunca de banco nem de senha |
 
 Quem transforma a sua voz em texto é o reconhecimento de fala do celular, em geral o do Google, que pode usar a internet
-para isso. Sem um pedido seu, o Piko não lê a tela. No plano grátis do Gemini, o Google pode usar e ler o que recebe:
-para usar com o banco, prefira o plano pago ou o Claude. Gerenciador de senhas e aplicativo de código ficam fora do
-alcance.
+para isso. Sem um pedido seu, o Piko não lê a tela. Gerenciador de senhas e aplicativo de código ficam fora do alcance.
 
 ## Desenvolver
 

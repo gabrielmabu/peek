@@ -6,10 +6,10 @@ import org.json.JSONArray
 import piko.nucleo.CLAUDE
 import piko.nucleo.Cerebro
 import piko.nucleo.Claude
-import piko.nucleo.GEMINI
+import piko.nucleo.Compativel
 import piko.nucleo.Gasto
-import piko.nucleo.Gemini
 import piko.nucleo.Memoria
+import piko.nucleo.Servico
 import piko.nucleo.custo
 import java.time.LocalDate
 
@@ -18,7 +18,7 @@ class Config(contexto: Context) : Memoria, Gasto {
     val guardado: SharedPreferences = contexto.applicationContext.getSharedPreferences("piko", Context.MODE_PRIVATE)
     private val cofre = Cofre(guardado)
 
-    /** "gemini" ou "claude". */
+    /** "gemini", "claude" ou "nvidia". */
     var ia: String
         get() = guardado.getString("ia", "gemini")!!
         set(valor) = guardado.edit().putString("ia", valor).apply()
@@ -43,7 +43,9 @@ class Config(contexto: Context) : Memoria, Gasto {
         val chave = chave().ifEmpty { return null }
         // Um endereço diferente só existe na versão de teste, para conversar com uma IA de mentira.
         val teste = if (BuildConfig.DEBUG) guardado.getString("endereco", null) else null
-        return if (ia == "claude") Claude(chave, this, endereco = teste ?: CLAUDE) else Gemini(chave, this, endereco = teste ?: GEMINI)
+        if (ia == "claude") return Claude(chave, this, endereco = teste ?: CLAUDE)
+        val servico = if (ia == "nvidia") Servico.NVIDIA else Servico.GEMINI
+        return Compativel(servico, chave, this, endereco = teste ?: servico.endereco)
     }
 
     @Synchronized
