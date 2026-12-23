@@ -911,6 +911,17 @@ def test_esperar_volta_quando_abre_e_ja_traz_o_que_ha(salvar_como, monkeypatch):
     assert saida["janela_nova"]["conteudo_da_tela"]["campos"][0]["nome"] == "Nome"
 
 
+def test_esperar_conta_a_que_abriu_enquanto_a_ia_decidia(salvar_como):
+    """Aconteceu no Windows: o “Salvar como” abriu depois da resposta do clique e antes de esperar começar. Passava por
+    janela antiga, e ele ficava parado o tempo todo."""
+    m, f, _ = salvar_como(aberto=False)
+    f.usar("ler_tela", {"janela": "j1", "procurar": ""})
+    m.aberto = True
+    saida = json.loads(f.usar("esperar", {"segundos": 0.5})[0])
+    assert saida["janelas_novas"] == [{"id": "j2", "titulo": "Salvar como"}]
+    assert saida["janela_nova"]["conteudo_da_tela"]["campos"][0]["nome"] == "Nome"
+
+
 class Pagina(MaoDeMesa):
     """Um site: o clique só aparece depois de `demora` leituras, e a tela nova chega aos pedaços."""
 
