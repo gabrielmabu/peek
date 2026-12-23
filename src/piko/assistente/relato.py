@@ -10,6 +10,7 @@ import contextlib
 import datetime as dt
 import json
 import re
+import threading
 import time
 from dataclasses import replace
 from urllib.parse import urlsplit
@@ -85,32 +86,50 @@ def no_que_deu(nome: str, saida: str, erro: bool) -> str:
     return "; ".join(p for p in (str(dados.get("aviso", ""))[:200], f"abriu {novas}" if novas else "") if p)
 
 
+def _s(segundos: float) -> str:
+    return f"{segundos:.1f} s".replace(".", ",")
+
+
 class Relato:
     def __init__(self, ligado: bool = True):
         self.arquivo = pasta_de_dados() / "historico.jsonl"
+        self.trava = threading.Lock()  # quem trabalha e a janela escrevem aqui
         self.ligado = ligado
         self.atual: dict | None = None
+        self.inicio = 0.0
+        self.desde = 0.0  # quando começou a esperar a IA, ou zero
+        self.sem_nome: tuple[int, dt.datetime | None] = (0, None)  # quantas falas não eram com ele, e a hora da última
         if ligado:
             self._podar()
         else:
             self.apagar()
 
     def _ler(self) -> list[dict]:
-        pedidos = []
+        """Cada pedido é gravado quando começa e de novo quando termina. Vale a última linha dele."""
+        pedidos = {}
         with contextlib.suppress(OSError):
-            for linha in self.arquivo.read_text(encoding="utf-8").splitlines():
+            for n, linha in enumerate(self.arquivo.read_text(encoding="utf-8").splitlines()):
                 with contextlib.suppress(json.JSONDecodeError):  # a luz caiu no meio da gravação
-                    pedidos.append(json.loads(linha))
-        return pedidos
+                    pedido = json.loads(linha)
+                    pedidos[pedido.get("id", n)] = pedido
+        return list(pedidos.values())
+
+    def _regravar(self, pedidos: list[dict]) -> None:
+        if pedidos:
+            linhas = "".join(json.dumps(p, ensure_ascii=False) + "\n" for p in pedidos)
+            self.arquivo.write_text(linhas, encoding="utf-8")
+        else:
+            self.arquivo.unlink(missing_ok=True)
+
+    def _gravar(self, pedido: dict) -> None:
+        with contextlib.suppress(OSError), self.trava, self.arquivo.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(pedido, ensure_ascii=False) + "\n")
 
     def _podar(self) -> None:
         """Some com o que passou de uma semana."""
-        antes = self._ler()
-        limite = (dt.datetime.now() - dt.timedelta(days=DIAS)).isoformat()
-        ficam = [p for p in antes if p.get("quando", "") >= limite][-PEDIDOS:]
-        if ficam != antes:
-            linhas = "".join(json.dumps(p, ensure_ascii=False) + "\n" for p in ficam)
-            self.arquivo.write_text(linhas, encoding="utf-8")
+        if antes := self._ler():
+            limite = (dt.datetime.now() - dt.timedelta(days=DIAS)).isoformat()
+            self._regravar([p for p in antes if p.get("quando", "") >= limite][-PEDIDOS:])
 
     def ligar(self, sim: bool) -> None:
         self.ligado = sim
@@ -118,20 +137,46 @@ class Relato:
             self.apagar()
 
     def apagar(self) -> None:
-        self.atual = None
+        self.atual, self.sem_nome = None, (0, None)
         self.arquivo.unlink(missing_ok=True)
 
     # --- um pedido por vez ---
 
-    def comecar(self, pedido: str) -> None:
-        if self.ligado:
-            quando = dt.datetime.now().isoformat(timespec="seconds")
-            self.atual = {"quando": quando, "pedido": sem_chave(pedido)[:400], "passos": []}
-            self.inicio = time.monotonic()
+    @staticmethod
+    def _novo(pedido: str) -> dict:
+        agora = dt.datetime.now()
+        dito = {"pedido": sem_chave(pedido)[:400], "passos": []}
+        return {"id": agora.isoformat(), "quando": agora.isoformat(timespec="seconds"), **dito}
+
+    def comecar(self, pedido: str, com_ele: bool = True, ouvir: float = 0) -> None:
+        """Entra no histórico já. Se ele emperrar, ou for fechado no meio, o que a pessoa pediu continua lá.
+        `ouvir`: segundos para transformar a fala em texto."""
+        if not self.ligado:
+            return
+        self.atual = self._novo(pedido) | ({"ouvir": round(ouvir, 1)} if ouvir else {})
+        self.inicio = time.monotonic()
+        if com_ele:  # sem o nome, pode ser conversa da sala: só fica se a IA disser que era com ele
+            self._gravar(self.atual)
+
+    def com(self, quem: str) -> None:
+        """Quem está atendendo. Fica anotado antes da resposta, para aparecer também quando ela não vem."""
+        if self.atual is not None:
+            self.atual["como"] = quem
+
+    @contextlib.contextmanager
+    def esperar(self):
+        """Enquanto a IA não responde. É quase sempre daí que vem a demora."""
+        self.desde = time.monotonic()
+        try:
+            yield
+        finally:
+            if self.atual is not None:
+                self.atual.setdefault("esperas", []).append(round(time.monotonic() - self.desde, 1))
+            self.desde = 0.0
 
     def anotar(self, passo: str) -> None:
         if self.atual is not None and len(self.atual["passos"]) < 60:
-            self.atual["passos"].append(sem_chave(passo)[:320])
+            self.atual["passos"].append([round(time.monotonic() - self.inicio, 1), sem_chave(passo)[:320]])
 
     def ferramenta(self, nome: str, onde: str, saida: str, erro: bool) -> None:
         deu = ""
@@ -142,28 +187,78 @@ class Relato:
     def cartao(self, titulo: str, resposta: bool | str) -> None:
         self.anotar(f"cartão “{titulo}”: {resposta if isinstance(resposta, str) else 'sim' if resposta else 'não'}")
 
+    def ignorou(self) -> None:
+        """Ouviu alguém, mas sem o nome. Fica só a conta: pode ser outra conversa na sala."""
+        if self.ligado:
+            self.sem_nome = (self.sem_nome[0] + 1, dt.datetime.now())
+
     def largar(self) -> None:
         """Não era com ele: nada disso fica guardado."""
-        self.atual = None
+        largado, self.atual = self.atual, None
+        if largado:
+            with self.trava:
+                pedidos = self._ler()
+                if any(p.get("id") == largado["id"] for p in pedidos):
+                    self._regravar([p for p in pedidos if p.get("id") != largado["id"]])
+
+    def avulso(self, pedido: str, resposta: str) -> None:
+        """O que ele respondeu na hora, no meio de outro pedido."""
+        if self.ligado:
+            fim = {"resposta": sem_chave(resposta)[:400], "como": "sem IA", "segundos": 0.0}
+            self._gravar(self._novo(pedido) | fim)
 
     def terminar(self, resposta: str, como: str = "", chamadas: int = 0, dolares: float = 0) -> None:
         if self.atual is None:
             return
         pronto, self.atual = self.atual, None
-        pronto |= {"resposta": sem_chave(resposta)[:400], "como": como, "chamadas": chamadas}
+        pronto |= {"resposta": sem_chave(resposta)[:400], "como": como or pronto.get("como", ""), "chamadas": chamadas}
         pronto |= {"dolares": round(dolares, 4), "segundos": round(time.monotonic() - self.inicio, 1)}
-        with contextlib.suppress(OSError), self.arquivo.open("a", encoding="utf-8") as f:
-            f.write(json.dumps(pronto, ensure_ascii=False) + "\n")
+        self._gravar(pronto)
 
-    def texto(self, quantos: int = 15) -> str:
-        """Para copiar: do mais antigo ao mais novo."""
+    # --- para copiar ---
+
+    def texto(self, quantos: int = 30) -> str:
+        """Do mais antigo ao mais novo, com o que está em andamento."""
+        atual, pedidos = self.atual, self._ler()
+        if atual and all(p.get("id") != atual["id"] for p in pedidos):
+            pedidos.append(atual)
         linhas = []
-        for p in self._ler()[-quantos:]:
-            quando = dt.datetime.fromisoformat(p["quando"])
-            conta = [p.get("como", ""), f"{p.get('segundos', 0)} s".replace(".", ",")]
-            if p.get("chamadas"):
-                conta.append(f"{p['chamadas']} chamadas, {dolar(p.get('dolares', 0), 3)}")
-            linhas.append(f"{quando:%d/%m %H:%M} “{p['pedido']}” ({', '.join(c for c in conta if c)})")
-            linhas += [f"  {passo}" for passo in p.get("passos", [])]
-            linhas += [f"  respondeu: {p.get('resposta') or '(nada)'}", ""]
+        vezes, ultima = self.sem_nome
+        if vezes:
+            quantas = "Ouvi 1 fala" if vezes == 1 else f"Ouvi {vezes} falas"
+            linhas += [f"{quantas} sem “Piko” no começo e não atendi. A última foi às {ultima:%H:%M:%S}.", ""]
+        for p in pedidos[-quantos:]:
+            agora = atual is not None and p.get("id") == atual["id"]
+            linhas += self._linhas(atual if agora else p, agora)
         return "\n".join(linhas).strip()
+
+    def _linhas(self, p: dict, em_andamento: bool) -> list[str]:
+        conta = [p.get("como", "")]
+        if em_andamento:
+            conta.append(f"ainda não terminou: {_s(time.monotonic() - self.inicio)} até agora")
+        elif "resposta" in p:
+            conta.append(_s(p.get("segundos", 0)))
+        else:
+            conta.append("não terminou: eu fui fechado antes")
+        if p.get("chamadas"):
+            conta.append(f"{p['chamadas']} chamadas, {dolar(p.get('dolares', 0), 3)}")
+        quando = dt.datetime.fromisoformat(p["quando"])
+        linhas = [f"{quando:%d/%m %H:%M:%S} “{p['pedido']}” ({', '.join(c for c in conta if c)})"]
+        if tempos := self._tempos(p, em_andamento):
+            linhas.append(f"  tempo: {tempos}")
+        for passo in list(p.get("passos", [])):  # até a 0.4.3, o passo era só o texto
+            linhas.append(f"  {passo}" if isinstance(passo, str) else f"  +{_s(passo[0])} {passo[1]}")
+        if "resposta" in p:
+            linhas.append(f"  respondeu: {p['resposta'] or '(nada)'}")
+        return [*linhas, ""]
+
+    def _tempos(self, p: dict, em_andamento: bool) -> str:
+        """Onde o tempo foi. O que sobra é a tela, e a pessoa lendo os cartões."""
+        partes = [f"{_s(p['ouvir'])} para entender a fala"] if p.get("ouvir") else []
+        if esperas := list(p.get("esperas", [])):
+            uma_a_uma = " + ".join(f"{e:.1f}".replace(".", ",") for e in esperas)
+            partes.append(f"{_s(sum(esperas))} esperando a IA" + (f" ({uma_a_uma})" if len(esperas) > 1 else ""))
+        if em_andamento and (desde := self.desde):
+            parada = _s(time.monotonic() - desde)
+            partes.append(f"e ela está sem responder há {parada}" if partes else f"a IA está sem responder há {parada}")
+        return ", ".join(partes)

@@ -14,7 +14,7 @@ PARTIDO = re.compile(r"p(?:i|e|ee) (?:co|ko|cu|ku)")  # "Pi Co, abre o Excel"
 # “Pico de vendas foi em março” e “pico é às seis” não são com ele. Com uma pausa depois do nome, são.
 CONTINUA = {"de", "da", "do", "das", "dos", "e", "foi", "na", "no", "em", "maximo", "maxima", "era", "sera", "esta"}
 COLADO = re.compile(r"([A-Z][a-z]+)([A-Z][a-z].*)")  # "PicoAbra o WhatsApp"
-CUMPRIMENTOS = {"oi", "hoy", "a", "ola", "ei", "ey", "hey", "o", "e"}
+CUMPRIMENTOS = {"oi", "hoy", "a", "ola", "ei", "ey", "hey", "o", "e", "ai", "bom", "boa", "dia", "tarde", "noite"}
 SIM = {"sim", "pode", "pode sim", "pode salvar", "sim pode", "sim pode salvar", "confirma", "confirmo"}
 # Para enviar por voz, um “sim” solto não basta: pode ser de outra conversa na sala.
 SIM_ENVIAR = {
@@ -33,8 +33,13 @@ PARAR = {"para", "pare", "chega", "silencio", "para piko", "piko para", "para pi
 
 
 def tirar_nome(texto: str) -> str | None:
-    """O pedido sem o nome, ou None se o nome não foi dito no começo."""
+    """O pedido sem o nome, ou None se o nome não foi dito no começo. No fim, só vale depois de uma pausa."""
     palavras = texto.split()
+    if len(palavras) > 1 and palavras[-2][-1] in ",.!?" and NOME.fullmatch(normalizar(palavras[-1])):
+        if all(normalizar(palavra) in CUMPRIMENTOS for palavra in palavras[:-1]):
+            return ""  # “ei, Piko!” só chama
+        ponto = palavras[-1][-1] if palavras[-1][-1] in "!?" else ""
+        return " ".join(palavras[:-1]).rstrip(",") + ponto  # “que horas são, Piko?”
     if palavras and (m := COLADO.fullmatch(palavras[0])):
         palavras[:1] = m.groups()
     for i, palavra in enumerate(palavras[:3]):

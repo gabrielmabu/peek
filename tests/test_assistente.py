@@ -1,12 +1,18 @@
+import io
 import json
 import threading
+import urllib.error
 
 import pytest
 from arvores import arvore, campo, no, texto
 
+from piko.assistente import compativel
 from piko.assistente.agente import separar_frases
 from piko.assistente.atencao import Atencao, resposta, tirar_nome
 from piko.assistente.ferramentas import ESQUEMAS, Ferramentas
+from piko.assistente.rapido import interpretar, programa_pedido
+
+GOOGLE, NVIDIA = "https://generativelanguage.googleapis.com/v1beta/openai", compativel.NVIDIA[1]
 
 
 class MaoFalsa:
@@ -142,6 +148,80 @@ def test_nome_mal_transcrito_ainda_vale():
         "P de pato",
     ):
         assert tirar_nome(outro) is None, outro
+
+
+def test_nome_no_fim_ou_depois_de_um_cumprimento():
+    """“Que horas são, Piko?” ficava sem resposta, e a pessoa não sabia por quê."""
+    fim = ("Que horas são, Piko?", "Que horas são, Pico?")
+    for ouvido in (*fim, "E aí, Piko, que horas são?", "Bom dia, Pico. Que horas são?"):
+        assert (tirar_nome(ouvido) or "").lower() == "que horas são?", ouvido
+    for so_chamou in ("Ei, Piko!", "Bom dia, Piko.", "E aí, Pico?"):
+        assert tirar_nome(so_chamou) == "", so_chamou
+    for outro in ("O relatório do horário de pico", "Esse é o pico.", "Vendemos muito no pico", "Bom pico de vendas"):
+        assert tirar_nome(outro) is None, outro
+
+
+@pytest.mark.parametrize(
+    "dito",
+    [
+        "Que horas são?", "que hora é", "Que horas são agora, por favor?", "quantas horas são", "que hora são agora",
+        "que horas tem aí", "Qual a hora?", "qual é a hora", "Sabe que horas são?", "Você sabe que horas são?",
+        "me fala que horas são", "me diz que horas são", "Pode me dizer as horas?", "me diz a hora", "fala as horas aí",
+        "Consegue me dizer que horas são?",
+    ],
+)  # fmt: skip
+def test_as_horas_nunca_dependem_da_ia(dito):
+    assert interpretar(dito) == ("hora", "")
+
+
+@pytest.mark.parametrize(
+    "dito",
+    [
+        "que horas é a reunião", "que horas são os jogos", "que horas ele chega", "que horas fecha o banco",
+        "me diz a hora do almoço", "qual a hora da entrega",
+    ],
+)  # fmt: skip
+def test_hora_de_outra_coisa_e_com_a_ia(dito):
+    assert interpretar(dito) is None
+
+
+@pytest.mark.parametrize(
+    ("dito", "programa"),
+    [
+        ("abre o navegador Google Chrome para mim.", "google chrome"),  # levou minutos, esperando a IA
+        ("Abre o navegador Chrome", "chrome"),
+        ("abre o programa Excel", "excel"),
+        ("Pode abrir o Chrome?", "chrome"),
+        ("Você pode abrir o Excel pra mim, por favor?", "excel"),
+        ("abre aí o Chrome", "chrome"),
+        ("Consegue abrir a calculadora?", "calculadora"),
+        ("quero que você abra o Word", "word"),
+        ("abre o aplicativo WhatsApp", "whatsapp"),
+        ("abre o site do Google", "google"),
+        ("abre para mim o Chrome", "chrome"),
+        ("abre um navegador", "navegador"),
+        ("Será que você pode abrir o Chrome?", "chrome"),
+    ],
+)
+def test_abrir_programa_conhecido_nunca_depende_da_ia(dito, programa):
+    assert interpretar(dito) == ("abrir", programa)
+
+
+@pytest.mark.parametrize(
+    "dito",
+    [
+        "abre o Chrome e entra no sistema", "abre o Excel e soma a coluna B", "abre uma aba nova no Chrome",
+        "abre o site do banco", "abre a planilha de vendas", "pode abrir o pedido 4512",
+    ],
+)  # fmt: skip
+def test_abrir_com_mais_alguma_coisa_e_com_a_ia(dito):
+    assert interpretar(dito) is None
+
+
+def test_o_atalho_vale_com_ou_sem_o_tipo_do_programa():
+    assert programa_pedido("abre o sistema de pedidos") == ("sistema de pedidos",)
+    assert programa_pedido("Pode abrir o programa Gestor?") == ("programa gestor", "gestor")
+    assert programa_pedido("abre o Excel e soma") == ()
 
 
 def test_enviar_por_voz_pede_a_frase_certa():
@@ -611,3 +691,40 @@ def test_nao_aproveita_o_que_sobrou_do_pedido_anterior():
         f.usar("preencher", {"janela": "j1", "campos": campos[1:]})
         saida, erro = f.usar("clicar", {"janela": "j1", "botao": "Salvar"})
         assert not erro and mao.cliques == ["Salvar"], saida
+
+
+@pytest.mark.parametrize(
+    ("url", "codigo", "esperado"),
+    [
+        (GOOGLE, 402, "acabou o crédito do Gemini. Recarregue em aistudio.google.com"),
+        (GOOGLE, 401, "a chave do Gemini não foi aceita (credits are depleted)"),
+        (NVIDIA, 402, "acabou o crédito da NVIDIA. Recarregue em build.nvidia.com"),
+        (NVIDIA, 503, "o servidor da NVIDIA está cheio agora (credits are depleted)"),
+        ("https://outro.com/v1", 402, "acabou o crédito dessa chave. Recarregue na página de cobrança dela"),
+    ],
+)
+def test_o_erro_diz_de_quem_e_a_chave(monkeypatch, url, codigo, esperado):
+    """“Acabou o crédito dessa chave”, com duas chaves no computador, fez a pessoa achar que a troca não valeu."""
+
+    def mandar(pedido, prazo):
+        corpo = io.BytesIO(b'{"error": {"message": "credits are depleted"}}')
+        raise urllib.error.HTTPError(pedido.full_url, codigo, "x", {}, corpo)
+
+    monkeypatch.setattr(compativel, "_mandar", mandar)
+    with pytest.raises(RuntimeError) as erro:
+        compativel.pedir(f"{url}/chat/completions", "k", {})
+    assert str(erro.value) == esperado
+
+
+def test_a_demora_diz_de_quem_e_o_que_fazer(monkeypatch):
+    def mandar(pedido, prazo):
+        raise TimeoutError
+
+    monkeypatch.setattr(compativel, "_mandar", mandar)
+    with pytest.raises(compativel.Demorou, match=r"^o Gemini não respondeu em 9 segundos$"):
+        compativel.pedir(f"{GOOGLE}/chat/completions", "k", {}, 9)
+    nada = lambda *_: None  # noqa: E731
+    _, f, _ = preparar()
+    sozinha = compativel.AgenteCompativel(NVIDIA, "k", f, nada, nada, nada, compativel.NVIDIA[0])
+    with pytest.raises(RuntimeError, match="a NVIDIA não respondeu em 60 segundos. .* troque em Modelo"):
+        sozinha.conversar("monta um resumo")

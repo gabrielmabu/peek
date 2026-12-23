@@ -4,6 +4,7 @@ on:
     branches: [main]
     tags: ["v*"]
   pull_request:
+  workflow_dispatch:  # o instalador de um ramo, para testar antes de juntar
 permissions:
   contents: read
 concurrency:

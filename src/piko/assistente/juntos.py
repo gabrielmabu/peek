@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 import time
 
 from ..texto import normalizar
@@ -25,6 +26,7 @@ from .compativel import (
     FERRAMENTAS,
     LOG,
     NVIDIA,
+    RAPIDA,
     AgenteCompativel,
     Demorou,
     Ocupado,
@@ -35,6 +37,7 @@ from .economia import enxugar
 from .rapido import alvo_na_tela
 
 PRAZO = 15  # segundos por resposta. Ela costuma levar de um a três, e há outro para atender
+PRAZO_DA_PRIMEIRA = 8  # no começo do pedido, passar adiante não perde trabalho nenhum
 DESCANSO = 120  # segundos sem insistir, quando ela está cheia ou emperrada
 UM_DIA = 86_400  # idem, quando recusou a chave ou não tem mais o modelo
 TROPECOS, TECLAS, VOLTAS = 2, 2, 10  # erros, voltas no teclado e voltas ao todo até passar adiante
@@ -66,6 +69,8 @@ DESISTE = re.compile(
 class AgenteJunto(AgenteCompativel):
     na_gratis = False  # a base escolhe um modelo antes de isto aqui estar pronto
     chave_gratis = ""
+    lenta = False  # emperrou, e ainda não mostrou que melhorou
+    prova: threading.Thread | None = None
 
     def __init__(self, url: str, chave: str, ferramentas, frase, texto, passo, modelo: str, chave_gratis: str, **resto):
         super().__init__(url, chave, ferramentas, frase, texto, passo, modelo, **resto)
@@ -79,7 +84,7 @@ class AgenteJunto(AgenteCompativel):
 
     @property
     def fora_do_ar(self) -> bool:
-        return time.monotonic() < self.fora_ate
+        return self.lenta or time.monotonic() < self.fora_ate
 
     @property
     def quem(self) -> str:
@@ -87,7 +92,27 @@ class AgenteJunto(AgenteCompativel):
         return f"{self.modelo}, porque {self.porque}" if self.porque else self.modelo
 
     def aquecer(self) -> None:
-        """Nada a preparar: o Gemini pode nem ser chamado, e guardar as instruções dele é pago."""
+        """A pessoa vai pedir alguma coisa. Só confere se a NVIDIA já voltou: o Gemini pode nem ser chamado, e guardar
+        as instruções dele é pago."""
+        self._provar()
+
+    def _provar(self) -> None:
+        """Depois de emperrar, ela só volta quando mostra que está rápida, e quem espera por isso não é a pessoa. O
+        “oi” é de graça e não leva nada dela."""
+        if not self.lenta or time.monotonic() < self.fora_ate or (self.prova and self.prova.is_alive()):
+            return
+        oi = {"model": NVIDIA[0], "messages": [{"role": "user", "content": "oi"}], "max_tokens": 1}
+
+        def fio() -> None:
+            try:
+                compativel.pedir(f"{NVIDIA[1]}/chat/completions", self.chave_gratis, oi, RAPIDA)
+                self.lenta = False
+            except RuntimeError as erro:
+                self.fora_ate = time.monotonic() + DESCANSO
+                LOG.info("a NVIDIA continua sem atender: %s", erro)
+
+        self.prova = threading.Thread(target=fio, daemon=True, name="prova")
+        self.prova.start()
 
     def _copia(self) -> str:
         """Guardar custa como mandar as instruções uma vez e meia. Para uma resposta só, sairia mais caro."""
@@ -108,6 +133,7 @@ class AgenteJunto(AgenteCompativel):
             self.porque = "foi ele que perguntou"
         elif self.fora_do_ar:
             self.porque = "a NVIDIA está fora do ar"
+            self._provar()  # para o próximo pedido
         elif ITENS.search(limpo):
             self.porque = "há itens para uma tabela"
         elif VISUAL.search(limpo) or (alvo_na_tela(pedido) or [""])[0] == "apontar":
@@ -153,7 +179,8 @@ class AgenteJunto(AgenteCompativel):
             conversa = [{"role": "system", "content": INSTRUCAO}, *self.historico]
             corpo = {"model": NVIDIA[0], "messages": conversa, "tools": FERRAMENTAS, **self.extras}
             try:
-                resposta = compativel.pedir(f"{NVIDIA[1]}/chat/completions", self.chave_gratis, corpo, PRAZO)
+                prazo = PRAZO if len(self.historico) > self.comeco + 1 else PRAZO_DA_PRIMEIRA
+                resposta = compativel.pedir(f"{NVIDIA[1]}/chat/completions", self.chave_gratis, corpo, prazo)
                 porque = _nao_serve(resposta["choices"][0]["message"], self.ferramentas.pedido)
             except RuntimeError as erro:
                 porque = self._descansar(erro)
@@ -183,8 +210,8 @@ class AgenteJunto(AgenteCompativel):
             self.fora_ate = time.monotonic() + UM_DIA
             self.ferramentas.avisar(f"A NVIDIA não me atende mais: {erro}. Sigo só com o Gemini.")
         elif isinstance(erro, Demorou | Ocupado):
-            self.fora_ate = time.monotonic() + max(DESCANSO, getattr(erro, "espera", 0))
-        return f"a NVIDIA não atendeu: {erro}"
+            self.lenta, self.fora_ate = True, time.monotonic() + max(DESCANSO, getattr(erro, "espera", 0))
+        return str(erro) if isinstance(erro, Demorou) else f"a NVIDIA não atendeu: {erro}"
 
     def _usar_ferramentas(self, mensagem) -> bool:
         if not self.na_gratis:  # ele vai responder de novo: guarda as instruções enquanto a tela trabalha

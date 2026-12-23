@@ -12,7 +12,7 @@ on:
         description: "Modelos desse serviço, separados por espaço. Com a NVIDIA, juntos mostra o que iria para o Gemini"
         default: Gemini
       casos:
-        description: "Só estes: prova decisao exportar pedidos licoes cliques grade arquivos sala. Vazio mede tudo"
+        description: "Só estes: prova decisao prova_de_olho prova_de_pressa exportar pedidos licoes cliques grade arquivos sala. Vazio mede tudo"
         default: ""
       limite:
         description: Segundos por resposta, para não esperar modelo lento. Vazio espera

@@ -76,7 +76,8 @@ def diagnostico(modelo: str, extra: dict) -> str:
     except OSError:
         fim = []
     fim = [sem_chave(linha) for linha in _juntar_repetidas(fim[-300:])[-30:]]
-    linhas = [f"Piko {__version__}", platform.platform(), f"modelo: {modelo}"]
+    agora = f"copiado em: {dt.datetime.now():%d/%m %H:%M:%S}"
+    linhas = [f"Piko {__version__}", agora, platform.platform(), f"modelo: {modelo}"]
     linhas += [f"{k}: {v}" for k, v in extra.items()]
     return "\n".join([*linhas, "", *fim])
 

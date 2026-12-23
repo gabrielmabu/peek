@@ -1,5 +1,22 @@
 # Novidades
 
+## 0.4.4
+
+- **Toda fala sua entra no histórico na hora,** com ou sem resposta, e com os tempos: quanto levou para entender a fala,
+  quanto esperou a IA e em que segundo fez cada coisa. O pedido que ainda está com a IA aparece com a espera até agora.
+  Do que foi dito sem "Piko", fica só a conta, sem o texto.
+- **As horas, o dia e abrir um programa não dependem mais da IA,** com outras palavras também: "abre o navegador Google
+  Chrome para mim", "você pode abrir o Excel?", "sabe que horas são?". As horas, ele responde até no meio de outro pedido.
+- **Atende com o nome no fim:** "que horas são, Piko?".
+- **A tela conta a espera.** Depois de 8 segundos sem resposta da IA, aparece quem está demorando, há quanto tempo e como
+  desistir.
+- **Diz de quem acabou o crédito,** do Gemini ou da NVIDIA, e já na hora de trocar de modelo. Antes dizia "Tudo certo", e o
+  primeiro pedido falhava. Se a NVIDIA estiver lenta, também avisa ali.
+- **NVIDIA e Gemini juntos não espera pela NVIDIA lenta.** O Gemini assume em 8 segundos, e ela só volta quando mostra que
+  está rápida.
+- **Trocar de modelo no meio de um pedido** vale assim que ele acaba. Antes, a troca se perdia.
+- **Falar com um cartão aberto** não cai mais no vazio: ele diz as horas, ou lembra que o cartão espera a sua resposta.
+
 ## 0.4.3
 
 - **Lê a página que acabou de abrir.** Se ela ainda estava montando e mudava no meio da leitura, ele recebia um erro e

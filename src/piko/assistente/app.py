@@ -40,7 +40,20 @@ from .atencao import HA_FALA, PARAR, Atencao, resposta, tirar_nome
 from .atividade import Atividade
 from .aula import LARGA_ISSO, Aula
 from .avatar import Avatar, Balao, Escrever, atravessar, desenhar
-from .compativel import AUTOMATICO, CAPAZ, FILAS, JUNTOS, NVIDIA, AgenteCompativel, Recusado, pedir
+from .compativel import (
+    AUTOMATICO,
+    CAPAZ,
+    FILAS,
+    JUNTOS,
+    LIGEIROS,
+    LOTADA,
+    NVIDIA,
+    RAPIDA,
+    AgenteCompativel,
+    Demorou,
+    Recusado,
+    pedir,
+)
 from .config import Config, abrir_com_o_windows, apagar_chave, guardar_chave, ler_chave, ligar_ao_claude
 from .decisao import escolher, escolher_de_graca
 from .ferramentas import Ferramentas
@@ -143,6 +156,7 @@ O_QUE_FALTA = (
 PAUSA_NO_TOUR = 2500  # milissegundos. Quem conta do próprio trabalho para no meio da frase para pensar
 ATRAVESSA = 700  # milissegundos em que o mouse ainda passa pelo mascote depois de um clique do Piko
 CONTINUACAO = 4  # segundos em que o Gemini ainda ouve depois de um pedido, para quem fez uma pausa no meio
+DEMOROU = 8  # segundos sem resposta da IA. Daí em diante, a tela conta a espera
 ENQUANTO_ISSO = ("Deixa comigo.", "Um instante.", "Já estou vendo.", "Tá, vou fazer.")
 MESES = "janeiro fevereiro março abril maio junho julho agosto setembro outubro novembro dezembro".split()
 
@@ -173,7 +187,7 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
     pede_arquivo = Signal()
     faz_na_janela = Signal(str)
     chamado = Signal()
-    chave_testada = Signal(str)
+    chave_testada = Signal(str, str)
     encerrar = Signal()
     aviso = Signal(str)
     do_celular = Signal(dict)
@@ -188,6 +202,9 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
         self.ferramentas: Ferramentas | None = None
         self.agente: Agente | None = None
         self.ouvido = self.voz = self.eco = None
+        self.troca: tuple[str, str] | None = None  # o modelo escolhido no meio de um pedido
+        self.contados = 0  # segundos de espera pela IA que a tela já mostra
+        self.levou = 0.0  # segundos para entender a última fala
         self.conversa = False  # transcrição pelo Gemini: a pessoa chamou e a conversa ainda não acabou
         self.tocou = False  # o próximo pedido vem logo depois de um toque: é com ele, com certeza
         self.atencao = Atencao()
@@ -350,8 +367,8 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
     def usar_gemini(self, modelo: str = AUTOMATICO) -> bool:
         if not ler_chave("gemini") and not self._pedir_chave(CHAVE_DO_GEMINI, "gemini"):
             return False
-        self.trocar_modelo(modelo, GEMINI[1])
-        self._testar_chave()
+        if self.trocar_modelo(modelo, GEMINI[1]):
+            self._testar_chave()
         return True
 
     def trocar_chave_do_gemini(self) -> None:
@@ -366,8 +383,8 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
     def usar_nvidia(self) -> bool:
         if not ler_chave("nvidia") and not self._pedir_chave(CHAVE_DA_NVIDIA, "nvidia"):
             return False
-        self.trocar_modelo(*NVIDIA)
-        self._testar_chave()
+        if self.trocar_modelo(*NVIDIA):
+            self._testar_chave()
         return True
 
     def usar_juntos(self) -> bool:
@@ -375,8 +392,8 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
         for conta, texto in (("nvidia", CHAVE_DA_NVIDIA), ("gemini", CHAVE_DO_GEMINI)):
             if not ler_chave(conta) and not self._pedir_chave(texto, conta):
                 return False
-        self.trocar_modelo(JUNTOS, GEMINI[1])
-        self._testar_chave()
+        if self.trocar_modelo(JUNTOS, GEMINI[1]):
+            self._testar_chave()
         return True
 
     def _nome_do_modelo(self) -> str:
@@ -394,52 +411,81 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
             return False
         if url.startswith("https") and not self._pedir_chave("Chave dessa API:", "outro"):
             return False
-        self.trocar_modelo(modelo, url)
-        self._testar_chave()
+        if self.trocar_modelo(modelo, url):
+            self._testar_chave()
         return True
 
-    def trocar_modelo(self, modelo: str, url: str = "") -> None:
+    def trocar_modelo(self, modelo: str, url: str = "") -> bool:
+        """Falso quando a troca fica para o fim do pedido que está em andamento."""
         if self.ocupado:
-            self.balao.mostrar(texto="Troco assim que terminar este pedido. Tente de novo daqui a pouco.")
-            return
+            self.troca = (modelo, url)
+            self.balao.mostrar(texto="Troco assim que terminar este pedido. Para trocar já, toque em mim.")
+            return False
+        self._trocar_ja(modelo, url)
+        self.balao.mostrar("", f"Agora uso {self._nome_do_modelo()}.", 5)
+        return True
+
+    def _trocar_ja(self, modelo: str, url: str) -> None:
+        self.troca = self.agente = None
         self.config.modelo, self.config.url = modelo, url
         self.config.salvar()
-        self.agente = None
-        self.balao.mostrar("", f"Agora uso {self._nome_do_modelo()}.", 5)
 
     def _testar_chave(self) -> None:
-        """Confere a chave na hora, sem gastar: pede a lista de modelos, ou uma palavra a quem é de graça."""
+        """Confere a chave na hora, quase sem gastar: a lista de modelos e uma palavra, que só vem se houver crédito."""
         modelo, url, conta = self.config.modelo, self.config.url, self._conta()
         juntos = url == GEMINI[1] and modelo == JUNTOS
         self.balao.mostrar("", "Conferindo as duas chaves…" if juntos else "Conferindo a chave…")
 
-        def conferir(conta: str) -> None:
+        def dizer_oi(conta: str, modelo: str, prazo: float) -> float:
+            """Quantos segundos ele levou para uma palavra."""
+            oi = {"model": modelo, "messages": [{"role": "user", "content": "oi"}], "max_tokens": 1}
+            base, inicio = NVIDIA[1] if conta == "nvidia" else url, time.monotonic()
+            pedir(base.rstrip("/") + "/chat/completions", ler_chave(conta), oi, prazo=prazo)
+            return time.monotonic() - inicio
+
+        def conferir(conta: str) -> str:
+            """O que a pessoa precisa saber mesmo com a chave certa."""
             if conta == "nvidia":  # a lista de modelos deles aparece até sem chave
-                oi = {"model": NVIDIA[0], "messages": [{"role": "user", "content": "oi"}], "max_tokens": 1}
-                pedir(NVIDIA[1] + "/chat/completions", ler_chave(conta), oi, prazo=20 if juntos else 60)
-            elif url:
+                levou = dizer_oi(conta, NVIDIA[0], 20 if juntos else 60)
+                lenta = f"Só que a NVIDIA está lenta agora: levou {levou:.0f} segundos para uma palavra."
+                return lenta if levou > RAPIDA else ""
+            if url:
                 lista = pedir(url.rstrip("/") + "/models", ler_chave(conta), prazo=30).get("data") or []
                 nomes = [str(m.get("id", "")).removeprefix("models/") for m in lista]
                 if nomes and modelo not in (*nomes, *FILAS):
                     raise RuntimeError(f"A chave funciona, mas não achei o modelo {modelo}")
+                if conta == "gemini":  # a lista vem até sem crédito. Uma palavra não chega a um milésimo de centavo
+                    try:
+                        dizer_oi(conta, LIGEIROS[0][0], 20)
+                    except RuntimeError as erro:  # cheio, lento ou sem esse modelo: há outros na fila
+                        if getattr(erro, "codigo", 0) == 402:
+                            raise
             else:
                 cliente_do_claude(ler_chave(), 30).models.retrieve(modelo)
+            return ""
 
         def fio() -> None:
+            nota = ""
             for da_vez in ("nvidia", "gemini") if juntos else (conta,):
                 try:
-                    conferir(da_vez)
+                    nota = conferir(da_vez) or nota
                 except Exception as erro:
                     self.registro.warning("teste da chave (%s): %s", da_vez, registro.sem_chave(explicar(erro)))
                     if juntos and da_vez == "nvidia" and not isinstance(erro, Recusado):
-                        continue  # ela está cheia ou lenta agora. Enquanto isso, quem atende é o Gemini
-                    dela = {"gemini": "Gemini", "nvidia": "NVIDIA"}.get(da_vez, "")
-                    dito = f"{dela}: {explicar(erro)}" if juntos else explicar(erro)
+                        nota = "Só que a NVIDIA está cheia agora. Por enquanto, quem atende é o Gemini, que é pago."
+                        continue
+                    dela, dito = {"gemini": "Gemini", "nvidia": "NVIDIA"}.get(da_vez, ""), explicar(erro)
+                    if juntos and dela not in dito:
+                        dito = f"{dela}: {dito}"
+                    if da_vez == "nvidia" and isinstance(erro, Demorou):
+                        dito += f" {LOTADA}."
+                    if juntos and getattr(erro, "codigo", 0) == 402:
+                        dito += " Até lá, só faço o que a NVIDIA consegue."
                     if dela and self._esquecer_chave_recusada(erro, da_vez):
                         dito += f" Para colar outra, escolha Modelo > {JUNTOS + ' juntos' if juntos else dela}."
-                    self.chave_testada.emit(dito)
+                    self.chave_testada.emit(dito, "")
                     return
-            self.chave_testada.emit("")
+            self.chave_testada.emit("", nota)
 
         threading.Thread(target=fio, daemon=True).start()
 
@@ -451,20 +497,20 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
             return True
         return False
 
-    def _chave_testada(self, erro: str) -> None:
-        primeira = not self.config.apresentado
+    def _chave_testada(self, erro: str, nota: str = "") -> None:
+        primeira, nota = not self.config.apresentado, f" {nota}" if nota else ""
         if not erro:
             self._apresentado()
             QTimer.singleShot(20_000, self, self._convidar_para_o_tour)
         if erro:
             self.balao.mostrar("", erro, 15)
         elif primeira and not self.ouvido:
-            self.balao.mostrar("", "Tudo certo com a chave!", 6)
-            QTimer.singleShot(900, self, self.ligar_microfone)
+            self.balao.mostrar("", f"Tudo certo com a chave!{nota}", 12 if nota else 6)
+            QTimer.singleShot(6000 if nota else 900, self, self.ligar_microfone)
         elif self._ao_alcance():
-            self.balao.mostrar("", "Tudo certo. Pode falar comigo.", 6)
+            self.balao.mostrar("", f"Tudo certo. Pode falar comigo.{nota}", 12 if nota else 6)
         else:
-            self.balao.mostrar("", "Tudo certo com a chave. Toque em mim para eu ouvir.", 8)
+            self.balao.mostrar("", f"Tudo certo com a chave. Toque em mim para eu ouvir.{nota}", 12 if nota else 8)
 
     def ligar_ao_claude(self) -> bool:
         texto = (
@@ -572,6 +618,7 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
             return self.agente
         falas = (self._falar, self.pedaco.emit, self.passo.emit)
         comum = {"contexto": self.config.pessoal, "gasto": self.gastos.somar, "pode_gastar": self._cabe_no_limite}
+        comum["esperar"] = self.relato.esperar
         if self.config.url:
             dados = self.config.url, ler_chave(self._conta()), self._ferramentas(), *falas, self.config.modelo
             gratis = ler_chave("nvidia") if self.config.modelo == JUNTOS else ""
@@ -586,6 +633,12 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
             self.cliente, self._ferramentas(), *falas, self.config.modelo, self.config.esforco, **comum
         )
         return self.agente
+
+    def _quem_pensa(self) -> str:
+        if isinstance(self.agente, AgenteJunto):
+            return "A NVIDIA" if self.agente.na_gratis else "O Gemini"
+        nomes = {"gemini": "O Gemini", "nvidia": "A NVIDIA"}
+        return nomes.get(self._conta(), "O modelo") if self.config.url else "O Claude"
 
     def _aquecer(self) -> None:
         """Enquanto a pessoa fala ou escreve, a IA já se prepara."""
@@ -845,13 +898,17 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
             # Ação perigosa só com clique: a voz pode ser de outra pessoa.
             if decisao is False or (decisao and self._voz_vale != "nada"):
                 self.decidir("sim" if decisao else "nao")
+            elif decisao is None and (dito := tirar_nome(texto) or (texto if chamou and not self.nuvem else "")):
+                self._com_o_cartao_aberto(dito)
             return
         if self.ocupado and normalizar(texto) in PARAR:
             self.interromper()  # “para!” vale sem o nome
             return
         pedido = self.atencao.filtrar(texto, chamou)
         if pedido is None:
+            self.relato.ignorou()
             return
+        self.levou = getattr(self.ouvido, "levou", 0.0)
         com_ele = chamou or tirar_nome(texto) is not None
         if self.nuvem and pedido:
             com_ele, self.tocou = self.tocou or tirar_nome(texto) is not None, False
@@ -861,7 +918,7 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
         if self.ocupado:
             if resposta(texto) is False:
                 self.interromper()
-            elif pedido and self.agente:
+            elif pedido:
                 self._acrescentar(pedido)
             return
         if not pedido:
@@ -906,8 +963,7 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
         if com_ele and mostrar is None and self._ordem_da_atividade(pedido):
             return
         if self.ocupado:
-            if self.agente:
-                self._acrescentar(pedido)
+            self._acrescentar(pedido)
             return
         if self.voz:
             self.voz.parar()
@@ -924,18 +980,42 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
         self.fila.put((pedido, com_ele))
 
     def _acrescentar(self, texto: str) -> None:
-        """Fala no meio do trabalho corrige o rumo, sem começar de novo."""
-        self.agente.acrescentar(texto)
-        self.relato.anotar(f"a pessoa disse no meio: “{texto}”")
+        """Fala no meio do trabalho corrige o rumo, sem começar de novo. As horas não dependem de quem está ocupado."""
         self._no_fio("voce", texto)
+        if dito := self._hora_ou_dia(texto):
+            self.relato.avulso(texto, dito)
+            self._no_fio("piko", dito)
+            self.balao.mostrar(ouvido=texto, texto=dito)
+            self._falar(dito)
+            return
+        self.relato.anotar(f"a pessoa disse no meio: “{texto}”")
+        if not self.agente:
+            self.balao.mostrar(ouvido=texto, texto="Um instante. Termino este pedido e você repete, por favor.")
+            return
+        self.agente.acrescentar(texto)
         self._nova_etapa(texto)
         self.balao.mostrar(ouvido=texto, texto="Certo, vou considerar isso.")
+
+    def _com_o_cartao_aberto(self, dito: str) -> None:
+        """A pessoa chamou pelo nome e pediu outra coisa. Ficar calado parece defeito."""
+        if self._ao_decidir:  # era só uma oferta: o pedido vale mais
+            self.pedir(dito)
+            return
+        if fala := self._hora_ou_dia(dito):
+            self.relato.avulso(dito, fala)
+        else:
+            self.relato.anotar(f"a pessoa disse com o cartão aberto: “{dito}”")
+            fala = "Primeiro responda este cartão, por favor: sim ou não?"
+        self.balao.dica.setText(fala)
+        self.balao.dica.show()
+        self._falar(fala)
 
     def _trabalhar(self) -> None:
         while True:
             pedido, com_ele = self.fila.get()
             inicio, chamadas, gasto = time.monotonic(), self.gastos.chamadas(), self.gastos.gasto()
-            self.relato.comecar(pedido)
+            ouvir, self.levou = self.levou, 0.0
+            self.relato.comecar(pedido, com_ele, ouvir)
             como = ""
             try:
                 dito, como = self._atender(pedido, com_ele)
@@ -950,11 +1030,13 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
                 dito = explicar(erro)
                 self.registro.exception("pedido")
                 self.falhou.emit(dito)
-            if dito.strip() == NADA or como == "conversa":
-                self.relato.largar()  # não era com ele, ou não era pedido
+            calado = dito.strip() == NADA
+            if (calado or como == "conversa") and not com_ele:
+                self.relato.largar()  # era outra conversa na sala
             else:
                 gasto = max(0.0, self.gastos.gasto() - gasto)
-                self.relato.terminar(dito, como, max(0, self.gastos.chamadas() - chamadas), gasto)
+                vezes = max(0, self.gastos.chamadas() - chamadas)
+                self.relato.terminar("" if calado else dito, como, vezes, gasto)
 
     def _atender(self, pedido: str, com_ele: bool) -> tuple[str, str]:
         """(a resposta, por onde o pedido foi). O que dá para fazer sem a IA vem antes: é na hora e não custa."""
@@ -971,17 +1053,24 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
             return self._na_hora(*rapido), "sem IA"
         if com_ele and (licao := self._ensinada(pedido)) and not licao.muda:
             return self._repetir(pedido, licao), "como ensinado, sem IA"
-        if com_ele and (nome := programa_pedido(pedido)) and (dito := self._abrir_ensinado(pedido, nome)):
-            return dito, "como ensinado, sem IA"
+        nomes = programa_pedido(pedido) if com_ele else ()
+        for nome in nomes:
+            if dito := self._abrir_ensinado(pedido, nome):
+                return dito, "como ensinado, sem IA"
         if com_ele and (alvo := alvo_na_tela(pedido)) and (dito := self._no_alvo(pedido, *alvo)):
             return dito, "botão na tela"
-        if com_ele and (nome := programa_pedido(pedido)) and len(atalhos.achar(nome, exato=True, loja=False)) == 1:
-            return self._na_hora("abrir", nome), "sem IA"
+        for nome in nomes:
+            if len(atalhos.achar(nome, exato=True, loja=False)) == 1:
+                return self._na_hora("abrir", nome), "sem IA"
         self.gastos.pedido()
         agente = self._agente()
         if self.ferramentas:
             self.ferramentas.parada = None  # daqui em diante, “continua” é com a IA
-        dito = agente.conversar(pedido if com_ele else f"{pedido}\n{SEM_NOME}")
+        self.relato.com(agente.modelo)
+        try:
+            dito = agente.conversar(pedido if com_ele else f"{pedido}\n{SEM_NOME}")
+        finally:  # se não deu certo, também é preciso saber com quem foi
+            self.relato.com(getattr(agente, "quem", agente.modelo))
         if isinstance(agente, AgenteJunto) and not agente.pagas:
             self.gastos.de_graca()
         return dito, getattr(agente, "quem", agente.modelo)
@@ -1036,7 +1125,7 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
         f = self._ferramentas()
         if licao := f.licoes.igual(pedido):
             return licao
-        if (nome := programa_pedido(pedido)) and f.licoes.aberto_como(nome):
+        if any(f.licoes.aberto_como(nome) for nome in programa_pedido(pedido)):
             return None  # “abre o Saibweb” é só abrir, e não a tarefa que começa por ele
         if f.licoes.tarefas(pedido) or not (licao := f.licoes.talvez(pedido)):
             return None
@@ -1136,14 +1225,20 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
         dito = self._ferramentas().no_alvo(pedido, acao, nome, decidir)
         return self._dizer(dito) if dito else ""
 
+    @staticmethod
+    def _hora_ou_dia(pedido: str) -> str:
+        """A resposta, quando o pedido inteiro é saber as horas ou o dia."""
+        acao, agora = (interpretar(pedido) or ("", ""))[0], dt.datetime.now()
+        dias = "segunda-feira terça-feira quarta-feira quinta-feira sexta-feira sábado domingo".split()
+        if acao == "hora":
+            return f"São {agora.hour} horas e {agora.minute} minutos."
+        return f"Hoje é {dias[agora.weekday()]}, {agora.day} de {MESES[agora.month - 1]}." if acao == "data" else ""
+
     def _na_hora(self, acao: str, valor: str) -> str:
         """Comando simples, sem IA. O que age na tela passa pelas mesmas regras."""
         agora = dt.datetime.now()
-        dias = "segunda-feira terça-feira quarta-feira quinta-feira sexta-feira sábado domingo".split()
-        if acao == "hora":
-            return self._dizer(f"São {agora.hour} horas e {agora.minute} minutos.")
-        if acao == "data":
-            return self._dizer(f"Hoje é {dias[agora.weekday()]}, {agora.day} de {MESES[agora.month - 1]}.")
+        if acao in ("hora", "data"):
+            return self._dizer(self._hora_ou_dia({"hora": "que horas são", "data": "que dia é hoje"}[acao]))
         if acao == "som":
             som(valor)
             return ""
@@ -1238,6 +1333,8 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
     def _acabou(self) -> None:
         self.ocupado = False
         self.demora.stop()
+        if self.troca:  # sem avisar: a resposta deste pedido ainda está na tela
+            self._trocar_ja(*self.troca)
 
     def _respondeu(self, texto: str) -> None:
         self._acabou()
@@ -1287,6 +1384,20 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
     def _vigiar(self) -> None:
         if self.dois_esc.olhar() and not self.ensinando:  # ensinando, o Esc pode ser parte da tarefa
             self.interromper()
+        self._contar_a_espera()
+
+    def _contar_a_espera(self) -> None:
+        """Um minuto calado parece defeito. A tela diz quem está demorando, há quanto tempo e como desistir."""
+        desde = self.relato.desde
+        segundos = int(time.monotonic() - desde) if desde else 0
+        if segundos == self.contados or self.balao.perguntando or self._parar.is_set():
+            return
+        if segundos >= DEMOROU:
+            demora = f"{self._quem_pensa()} está demorando: {segundos} s. Para desistir, toque em mim."
+            self.balao.mostrar(texto=demora)
+        elif self.contados >= DEMOROU:
+            self.balao.mostrar(texto=self.resposta.strip() or "Trabalhando…")
+        self.contados = segundos
 
     def calar(self) -> None:
         """A pessoa começou a falar por cima: ele se cala, mas continua o trabalho."""

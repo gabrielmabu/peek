@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import json
 import re
@@ -124,6 +125,7 @@ class Agente:
         contexto: Callable[[], str] = lambda: "",
         gasto: Callable[[str, dict], None] = lambda modelo, uso: None,
         pode_gastar: Callable[[], bool] = lambda: True,
+        esperar: Callable = contextlib.nullcontext,
     ):
         self.cliente, self.ferramentas = cliente, ferramentas
         self.frase, self.texto, self.passo = frase, texto, passo
@@ -138,6 +140,7 @@ class Agente:
         }
         self.esquemas = ESQUEMAS
         self.contexto_pessoal, self.gasto, self.pode_gastar = contexto, gasto, pode_gastar
+        self.esperar = esperar  # em volta de cada resposta da IA, para saber quanto ela demorou
         self.historico: list[dict] = []
         self.falas: list[tuple[str, str]] = []  # os últimos pedidos e respostas, só o texto
         self.no_lugar = ""  # o que a pessoa ouviu em vez da última resposta da IA
@@ -194,7 +197,8 @@ class Agente:
         for _ in range(MAX_PASSOS):
             if not self.pode_gastar():
                 return self._dizer(NO_LIMITE)
-            mensagem, resposta = self._turno()
+            with self.esperar():
+                mensagem, resposta = self._turno()
             if mensagem is None:
                 return resposta
             if mensagem.stop_reason == "refusal":

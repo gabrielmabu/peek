@@ -113,6 +113,9 @@ class Ouvido:
     manda som para fora: não há parciais nem segunda escuta, e quem liga e desliga o microfone é a vez da pessoa.
     """
 
+    transcrevendo = 0.0  # desde quando, ou zero
+    levou = 0.0  # segundos para transformar a última frase em texto
+
     def __init__(
         self,
         transcritor,
@@ -153,7 +156,6 @@ class Ouvido:
         self.ultimo_parcial = 0.0
         self.fluxo = self.fio = None
         self.vivo = False
-        self.transcrevendo = 0.0  # desde quando, ou zero
         self.vez = 0  # muda quando a pessoa desliga: o que ainda estava sendo transcrito não vale mais
 
     @property
@@ -286,6 +288,7 @@ class Ouvido:
         except RuntimeError as erro:
             self.falhou(str(erro))
             return
+        self.levou = time.monotonic() - self.transcrevendo if self.transcrevendo else 0.0
         if texto and vez == self.vez:
             # Fora daqui, só chega som depois que a pessoa chamou. Então é com ele, mesmo sem o nome.
             self.final(texto, tirar_nome(texto) is None and (not self.local or self._ouviu_o_nome(trecho)))

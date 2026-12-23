@@ -34,8 +34,6 @@ _REGRAS: list[tuple[str, str, str]] = [
     (r"(quais( sao)?|mostra|lista|tem)( os| algum| meus)* (avisos?|lembretes?)( combinados?)?", "avisos", ""),
     (r"(desfaz|desfaca|desfazer)( isso)?", "teclas", "ctrl+z"),
     (r"(desfaz|desfaca|volta)( a| os)? (ultima )?(arrumacao|organizacao|arquivos)", "arrumacao", ""),
-    (r"que horas sao|que hora e|me diz as horas", "hora", ""),
-    (r"que dia (e|e hoje|sera|sera hoje)|qual a data( de hoje)?|que data e hoje", "data", ""),
     (r"(dorme|durma|pode dormir|vai dormir|para de ouvir|pare de ouvir|desliga o microfone)", "dormir", ""),
     (r"(vou|quero|deixa eu|posso)( te)? (contar|me apresentar|falar)( sobre| de| do| da)?( o| a)?( meu| minha)? (dia|rotina|trabalho|funcao).*|quero me apresentar|me entrevista", "contar", ""),
     (r"(limpa|apaga|tira)( os| o| esses| esse)? (desenhos?|rabiscos?|marcacoes|circulo)", "limpar", ""),
@@ -59,7 +57,24 @@ _PASTA = re.compile(
     r"(?:abre|abra|abrir|mostra)(?: a| o| os| as| minha| meus| minhas)*(?: pasta)?(?: de| dos| das)? "
     r"(downloads|documentos|area de trabalho|imagens|videos|musicas)"
 )
-_ABRIR = re.compile(r"(abre|abra|abrir|inicia|liga)( o| a| os| as| meu| minha)? (.+)")
+_ABRIR = re.compile(
+    r"(abre|abra|abrir|inicia|liga)(?: ai| (?:pra|para) mim| por favor)*( o| a| os| as| um| uma| meu| minha)? (.+)"
+)
+# “Abre o navegador Google Chrome”: o tipo não faz parte do nome.
+_TIPO = re.compile(r"(navegador|programa|aplicativo|app|software|site)(?: do| da| de)? (.+)")
+# “Você pode abrir…”, “quero que você abra…”: é uma ordem, com educação.
+_PEDE = re.compile(
+    r"^(?:(?:sera que )?(?:voce |vc |tu )?(?:pode|poderia|consegue|da pra|da para)(?: me)?"
+    r"|(?:eu )?(?:quero|queria|preciso)(?: que)?(?: voce| vc| tu)?) "
+)
+_DIZ = r"(?:voce )?(?:me )?(?:diz|diga|dizer|fala|fale|falar|informa|mostra|sabe)(?: me)?(?: dizer)? "
+_HORA = re.compile(
+    rf"(?:{_DIZ})?(?:(?:que|quantas) horas? (?:e|sao|tem|temos|sera)|qual(?: e)? a hora(?: certa)?)|{_DIZ}as? horas?"
+)
+_DIA = re.compile(
+    rf"(?:{_DIZ})?(?:que dia(?: da semana| do mes)?(?: e| sera)?(?: hoje)?|que data e hoje|qual(?: e)? a data(?: de hoje)?"
+    r"|hoje e que dia)"
+)
 
 
 _ONDE = re.compile(
@@ -236,18 +251,31 @@ def interpretar(texto: str) -> tuple[str, str] | None:
         return _lembrar(texto, *m.groups())
     if m := _PASTA.fullmatch(limpo):
         return "pasta", m[1]
-    if (m := _ABRIR.fullmatch(limpo)) and (m[3] in PROGRAMAS or m[3] in SITES):
-        return "abrir", m[3]
+    limpo = _PEDE.sub("", limpo)
+    if _HORA.fullmatch(limpo):
+        return "hora", ""
+    if _DIA.fullmatch(limpo):
+        return "data", ""
+    if m := _ABRIR.fullmatch(limpo):
+        tipo = _TIPO.fullmatch(m[3])
+        if m[3] in PROGRAMAS or m[3] in SITES:
+            return "abrir", m[3]
+        if tipo and (tipo[2] in SITES or tipo[1] != "site" and tipo[2] in PROGRAMAS):
+            return "abrir", tipo[2]
     return None
 
 
-def programa_pedido(texto: str) -> str:
-    """“Abre o sistema de pedidos” -> “sistema de pedidos”. Se houver um atalho com esse nome, nem precisa da IA."""
+def programa_pedido(texto: str) -> tuple[str, ...]:
+    """“Abre o programa Gestor” -> (“programa gestor”, “gestor”). Se houver um atalho com um desses nomes, nem
+    precisa da IA. Vazio quando a frase não é só abrir um programa."""
     limpo = normalizar(texto)
     while (menor := _ENFEITE.sub("", limpo).strip()) != limpo:
         limpo = menor
-    m = _ABRIR.fullmatch(limpo)
-    return m[3] if m and len(m[3].split()) <= 5 and not _NAO_E_BOTAO.search(m[3]) else ""
+    m = _ABRIR.fullmatch(_PEDE.sub("", limpo))
+    if not m or len(m[3].split()) > 5 or _NAO_E_BOTAO.search(m[3]):
+        return ()
+    tipo = _TIPO.fullmatch(m[3])
+    return (m[3], tipo[2]) if tipo else (m[3],)
 
 
 def _lembrar(texto: str, numero: str, unidade: str | None, e_meia: str | None, recado: str | None):

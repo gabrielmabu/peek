@@ -332,7 +332,7 @@ class Balao(QWidget):
             botao.clicked.connect(lambda _=False, v=valor: self.respondido.emit(v))
             fila.addWidget(botao, i // 2, i % 2, 1, 2 if i == 2 else 1)
         self.dentro.addWidget(self.botoes)
-        self.dica = QLabel(objectName="fraco", alignment=Qt.AlignmentFlag.AlignCenter)
+        self.dica = QLabel(objectName="fraco", wordWrap=True, alignment=Qt.AlignmentFlag.AlignCenter)
         self.dentro.addWidget(self.dica)
         self.perguntando = False
         self.qual = ""  # o nome do cartão aberto. Cada um tem o seu

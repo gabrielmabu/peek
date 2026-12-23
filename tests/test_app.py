@@ -1,6 +1,7 @@
 """O programa sem tela: de quem é a vez de falar, quem ouve e quando um aviso aparece."""
 
 import os
+import re
 
 import pytest
 
@@ -259,14 +260,14 @@ def test_nvidia_e_gemini_juntos(app, monkeypatch):
     from PySide6.QtWidgets import QApplication
 
     from piko.assistente import app as modulo
-    from piko.assistente.compativel import JUNTOS, NVIDIA, Demorou, Recusado
+    from piko.assistente.compativel import JUNTOS, LIGEIROS, NVIDIA, Demorou, Recusado
     from piko.assistente.juntos import AgenteJunto
 
     chaves, pediu, erros = {}, [], {}
 
     def pedir(url, chave, corpo=None, prazo=0):
         conta = "nvidia" if url.startswith(NVIDIA[1]) else "gemini"
-        assert chave == chaves[conta] and (corpo or {}).get("model") in (NVIDIA[0], None)
+        assert chave == chaves[conta] and (corpo or {}).get("model") in (NVIDIA[0], LIGEIROS[0][0], None)
         if conta in erros:
             raise erros[conta]
         return {"data": [{"id": "models/gemini-3.5-flash-lite"}]}
@@ -289,8 +290,9 @@ def test_nvidia_e_gemini_juntos(app, monkeypatch):
     assert "Tudo certo" in escolher() and pediu == ["nvidia", "gemini"]
     assert (modulo.Config.ler().modelo, modulo.Config.ler().url) == (JUNTOS, modulo.GEMINI[1])
     assert app._para_onde() == JUNTOS and any(a.isChecked() and "juntos" in a.text() for a in _itens(app._menu()))
-    erros["nvidia"] = Demorou("o modelo demorou demais para responder")  # a fila deles emperra: o Gemini atende
-    assert "Tudo certo" in escolher() and not pediu and len(chaves) == 2
+    erros["nvidia"] = Demorou("a NVIDIA não respondeu em 20 segundos")  # a fila deles emperra: o Gemini atende
+    dito = escolher()
+    assert "Tudo certo" in dito and "Por enquanto, quem atende é o Gemini" in dito and not pediu and len(chaves) == 2
     del erros["nvidia"]
     erros["gemini"] = Recusado("a chave não foi aceita", 401)
     dito = escolher()
@@ -350,6 +352,50 @@ def test_quem_acha_o_botao_na_tela(app, monkeypatch):
     app.agente = object.__new__(modulo.AgenteJunto)
     app.agente.fora_ate = float("inf")  # a NVIDIA não está respondendo: o Gemini acha, por quase nada
     assert usado(JUNTOS, google) == ["g"] and usado(JUNTOS, google, "clicar") == ["g"]
+
+
+def test_a_troca_avisa_que_nao_ha_credito_ou_que_ela_esta_lenta(app, monkeypatch):
+    """A lista de modelos do Google vem até sem crédito: dizia “Tudo certo”, e o primeiro pedido falhava."""
+    import time
+
+    from piko.assistente import app as modulo
+    from piko.assistente.compativel import LIGEIROS, NVIDIA, Demorou, Ocupado, Recusado
+
+    chaves, oi, demora = {"nvidia": "n", "gemini": "g"}, {}, [0.0]
+
+    def pedir(url, chave, corpo=None, prazo=0):
+        if url.startswith(NVIDIA[1]):
+            time.sleep(demora[0])
+        elif corpo:
+            assert corpo["model"] == LIGEIROS[0][0] and corpo["max_tokens"] == 1  # não chega a um milésimo de centavo
+        if corpo and (erro := oi.get(url.startswith(NVIDIA[1]))):
+            raise erro
+        return {"data": []}
+
+    def escolher(quem):
+        assert quem()
+        assert _ate(lambda: "Conferindo" not in app.balao.texto.text())
+        return app.balao.texto.text()
+
+    monkeypatch.setattr(modulo, "pedir", pedir)
+    monkeypatch.setattr(modulo, "ler_chave", lambda conta="anthropic": chaves.get(conta, ""))
+    monkeypatch.setattr(modulo, "apagar_chave", lambda conta: chaves.pop(conta))
+    oi[False] = Recusado("acabou o crédito do Gemini. Recarregue em aistudio.google.com", 402)
+    assert escolher(app.usar_gemini) == "Acabou o crédito do Gemini. Recarregue em aistudio.google.com."
+    dito = escolher(app.usar_juntos)
+    assert dito.startswith("Acabou o crédito do Gemini.") and "Até lá, só faço o que a NVIDIA consegue" in dito
+    assert len(chaves) == 2  # a chave é boa: não é para pedir outra
+    for outro in (Ocupado("cheio", 3), Demorou("demorou"), Recusado("não achei esse modelo", 404)):
+        oi[False] = outro  # há outros modelos na fila
+        assert "Tudo certo" in escolher(app.usar_gemini)
+    oi.clear()
+    monkeypatch.setattr(modulo, "RAPIDA", 0.05)
+    assert "lenta" not in escolher(app.usar_nvidia)
+    demora[0] = 0.2
+    dito = escolher(app.usar_nvidia)
+    assert dito.startswith("Tudo certo") and "a NVIDIA está lenta agora" in dito
+    oi[True] = Demorou("a NVIDIA não respondeu em 60 segundos")
+    assert "Tente mais tarde, ou troque em Modelo" in escolher(app.usar_nvidia)
 
 
 def _itens(menu):
@@ -694,3 +740,155 @@ def test_o_mascote_so_volta_a_segurar_o_mouse_depois_que_o_programa_viu_o_clique
     while len(feitos) < 6 and time.monotonic() < fim:
         QApplication.processEvents()
     assert feitos[3:] == [False] * 3
+
+
+# --- o que a pessoa disse nunca some, e ela sabe o que ele está esperando ---
+
+
+def _ate(pronto, segundos=5):
+    """Os sinais da linha que trabalha só chegam quando a janela anda."""
+    import time
+
+    from PySide6.QtWidgets import QApplication
+
+    fim = time.monotonic() + segundos
+    while not pronto() and time.monotonic() < fim:
+        QApplication.processEvents()
+        time.sleep(0.01)
+    return bool(pronto())
+
+
+@pytest.fixture
+def copiar(app, monkeypatch):
+    from piko.assistente import app as modulo
+
+    copiado = []
+    prancheta = type("P", (), {"setText": lambda self, texto: copiado.append(texto)})()
+    monkeypatch.setattr(modulo.QGuiApplication, "clipboard", lambda: prancheta)
+    return lambda: app.copiar_diagnostico(com_historico=True) or copiado[-1]
+
+
+def _pedir_de_verdade(app, pedido, com_ele=True):
+    import queue
+
+    queue.Queue.put(app.fila, (pedido, com_ele))
+
+
+def test_diagnostico_mostra_o_pedido_que_ainda_esta_com_a_ia(app, copiar):
+    """Num teste de verdade, a IA emperrou, a pessoa copiou o diagnóstico, e o pedido dela não estava nele."""
+    import threading
+
+    solta = threading.Event()
+
+    class IA:
+        modelo = "nvidia/nemotron"
+
+        def conversar(self, pedido):
+            with app.relato.esperar():
+                solta.wait(5)
+            raise RuntimeError("o modelo demorou demais para responder")
+
+    app.ferramentas, app.agente = FerramentasFalsas(), IA()
+    _pedir_de_verdade(app, "monta um resumo das vendas")
+    assert _ate(lambda: app.relato.desde)
+    texto = copiar()
+    assert "“monta um resumo das vendas” (nvidia/nemotron, ainda não terminou:" in texto
+    assert "a IA está sem responder há" in texto
+    solta.set()
+    assert _ate(lambda: app.relato.atual is None)
+    texto = copiar()
+    assert re.search(r"“monta um resumo das vendas” \(nvidia/nemotron, \d+,\d s\)", texto)  # quem falhou também aparece
+    assert "respondeu: O modelo demorou demais para responder." in texto
+
+
+def test_o_que_foi_dito_com_o_nome_fica_mesmo_sem_resposta(app, copiar):
+    feitos, largar, terminar = [], app.relato.largar, app.relato.terminar
+    app.relato.largar = lambda: (largar(), feitos.append("largou"))
+    app.relato.terminar = lambda *a: (terminar(*a), feitos.append("terminou"))
+
+    class IA:
+        modelo = "m"
+
+        def conversar(self, pedido):
+            return "[nada]"
+
+    quantos, app.ferramentas, app.agente = 0, FerramentasFalsas(), IA()
+    for pedido, com_ele in (("tá me ouvindo aí", True), ("você viu o jogo ontem", False), ("obrigado", True)):
+        _pedir_de_verdade(app, pedido, com_ele)
+        quantos += 1
+        assert _ate(lambda: len(feitos) == quantos)  # noqa: B023 (usada aqui mesmo)
+    assert feitos == ["terminou", "largou", "terminou"]
+    texto = copiar()
+    assert "“tá me ouvindo aí”" in texto and "respondeu: (nada)" in texto and "“obrigado”" in texto
+    assert "jogo" not in texto  # sem o nome, e a IA achou que era com outra pessoa
+
+
+def test_fala_sem_o_nome_deixa_so_a_conta(app, copiar):
+    app.config.escuta = "local"
+    app._ajustar_atencao()
+    app._final("Que horas são?", False)
+    assert not app.pedidos and "Ouvi 1 fala sem “Piko” no começo e não atendi" in copiar()
+    assert "Que horas" not in copiar()
+
+
+def test_que_horas_sao_no_meio_de_outro_pedido(app, copiar):
+    """Ele estava preso na IA, e a pergunta mais simples de todas ficou sem resposta."""
+    app.ocupado, juntou = True, []
+    app.agente = type("IA", (), {"modelo": "m", "acrescentar": lambda self, texto: juntou.append(texto)})()
+    app._final("Piko, que horas são?", False)
+    assert app.balao.texto.text().startswith("São ") and not juntou and app.ocupado
+    assert "“que horas são?” (sem IA, 0,0 s)" in copiar()
+    app._final("Piko, entrega amanhã", False)
+    assert juntou == ["entrega amanhã"]
+
+
+def test_fala_com_um_cartao_aberto_nao_cai_no_vazio(app):
+    app.ocupado, falou = True, []
+    app._falar = falou.append
+    app.agente = type("IA", (), {"modelo": "m"})()
+    app._perguntar("Abrir o Chrome?", [], "abrir")
+    app._final("Piko, que horas são?", False)
+    assert falou[-1].startswith("São ") and app.balao.dica.text() == falou[-1] and app.balao.perguntando
+    app._final("Piko, abre o Excel", False)
+    assert "sim ou não" in falou[-1] and app.balao.perguntando
+    app._final("nossa, que calor", False)  # conversa da sala
+    assert len(falou) == 2
+
+
+def test_a_demora_da_ia_aparece_na_tela(app, monkeypatch):
+    """Um minuto calado parece defeito. A tela diz quem está demorando, há quanto tempo e como desistir."""
+    import time
+
+    from piko.assistente.compativel import NVIDIA
+
+    app.config.modelo, app.config.url = NVIDIA
+    app.ocupado, app.resposta = True, ""
+    app.balao.mostrar("exporta o relatório", "Lendo a tela…")
+    app.relato.desde = time.monotonic() - 3
+    app._vigiar()
+    assert app.balao.texto.text() == "Lendo a tela…"
+    app.relato.desde = time.monotonic() - 12
+    app._vigiar()
+    assert app.balao.texto.text() == "A NVIDIA está demorando: 12 s. Para desistir, toque em mim."
+    app.relato.desde = 0.0  # respondeu
+    app._vigiar()
+    assert "demorando" not in app.balao.texto.text()
+
+
+def test_trocar_de_modelo_no_meio_de_um_pedido_vale_quando_ele_acaba(app, monkeypatch):
+    """Dizia “Tudo certo com a chave” e continuava no modelo de antes."""
+    from piko.assistente import app as modulo
+
+    testou = []
+    monkeypatch.setattr(modulo, "ler_chave", lambda conta="": "k")
+    monkeypatch.setattr(app, "_testar_chave", lambda: testou.append(app.config.url))
+    antes, app.ocupado = app.config.url, True
+    app.usar_nvidia()
+    assert app.config.url == antes and not testou and "assim que terminar" in app.balao.texto.text()
+    app.agente, app.resposta = object(), ""
+    app._pedaco("Pronto, exportei.")
+    app._respondeu("Pronto, exportei.")
+    assert (app.config.modelo, app.config.url) == modulo.NVIDIA and app.agente is None
+    assert app.balao.texto.text() == "Pronto, exportei."  # a troca não esconde a resposta
+    app.usar_nvidia()
+    assert testou == [modulo.NVIDIA[1]]  # sem pedido em andamento, a chave é conferida na hora

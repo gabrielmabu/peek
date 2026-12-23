@@ -135,7 +135,8 @@ Com **NVIDIA e Gemini juntos**, a NVIDIA atende primeiro, de graça. O Gemini ec
 - tem vários itens para uma tabela, como "50 de Água 20L e 10 de Água 500ml";
 - depende de uma imagem: "o que é isso aqui?", uma foto, uma nota digitalizada;
 - corrige o anterior: "errou, não era esse cliente";
-- não anda com a NVIDIA: ela erra duas vezes, dá voltas, desiste ou leva mais de 15 segundos numa resposta.
+- não anda com a NVIDIA: ela erra duas vezes, dá voltas, desiste ou demora. São 8 segundos para a primeira resposta e 15
+  para as outras. Quem demorou só volta a atender quando mostra que está rápida.
 
 A resposta que não serve é descartada antes de agir na tela, e o Gemini recebe o que já foi feito, para não repetir. O
 histórico diz quem atendeu cada pedido e por quê. O texto do pedido e das telas vai para a NVIDIA, e o que ela não
@@ -181,7 +182,7 @@ usar o seu plano, feche o aplicativo do Claude por completo, escolha essa opçã
 | As lições, com a aparência dos botões sem nome | Com o Gemini, as instruções do Piko e a lista de ferramentas ficam guardadas no Google por até 30 minutos, para cada resposta custar menos. Nada da tela nem do pedido entra nessa cópia |
 | As teclas que você usa enquanto ensina: ele sabe que você escreveu, não o quê, e depois lê o campo | |
 | O que você manda pelo celular, que vai dele direto para este computador. Já a sua voz, quem transforma em texto é o teclado do celular, e ele pode usar o Google ou a Apple para isso | |
-| O histórico dos pedidos, por uma semana: o que você pediu, os botões e campos que ele usou e o que respondeu, sem o que foi digitado. Dá para desligar em Ajustes | |
+| O histórico dos pedidos, por uma semana: o que você pediu, os botões e campos que ele usou, o que respondeu e quanto demorou, sem o que foi digitado. Do que foi dito sem "Piko", só quantas vezes. Dá para desligar em Ajustes | |
 
 Numa empresa, combine antes com a TI e avise quem trabalha perto do microfone.
 

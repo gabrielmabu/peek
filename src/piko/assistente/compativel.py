@@ -15,6 +15,7 @@ import urllib.request
 from collections import Counter
 from collections.abc import Callable
 from functools import cache
+from typing import NamedTuple
 from urllib.parse import urlsplit
 
 from ..texto import normalizar
@@ -91,6 +92,29 @@ class Ocupado(RuntimeError):
     def __init__(self, texto: str, espera: float):
         super().__init__(texto)
         self.espera = espera
+
+
+class Servico(NamedTuple):
+    """Como falar de quem atende. Com duas chaves no computador, “essa chave” não diz qual."""
+
+    nome: str = "o modelo"
+    dele: str = "do modelo"
+    chave: str = "a chave"
+    credito: str = "dessa chave. Recarregue na página de cobrança dela"
+
+
+SERVICOS = {
+    "generativelanguage.googleapis.com": Servico(
+        "o Gemini", "do Gemini", "a chave do Gemini", "do Gemini. Recarregue em aistudio.google.com"
+    ),
+    "integrate.api.nvidia.com": Servico(
+        "a NVIDIA", "da NVIDIA", "a chave da NVIDIA", "da NVIDIA. Recarregue em build.nvidia.com"
+    ),
+}
+
+
+LOTADA = "O serviço grátis dela às vezes lota. Tente mais tarde, ou troque em Modelo"
+RAPIDA = 4  # segundos para a NVIDIA responder um “oi”. Mais do que isso, ela está cheia
 
 
 class Demorou(RuntimeError):
@@ -195,6 +219,7 @@ def pedir(
     endereco = re.match(r"(https?)://([^/:]+)", url)
     if not endereco or (endereco[1] == "http" and endereco[2] not in ("localhost", "127.0.0.1")):
         raise RuntimeError("O endereço do modelo precisa ser https, ou http só neste computador.")
+    quem = SERVICOS.get(endereco[2], Servico())
     dados = json.dumps(corpo).encode() if corpo is not None else None
     cabecalhos = {"content-type": "application/json", "user-agent": "piko"}
     pedido = urllib.request.Request(url, dados, cabecalhos, method=metodo or None)
@@ -207,25 +232,25 @@ def pedir(
     except urllib.error.HTTPError as erro:
         motivos = {
             400: "o modelo recusou o pedido",
-            401: "a chave não foi aceita",
-            402: "acabou o crédito dessa chave. Recarregue na página de cobrança dela",
-            403: "a chave não tem acesso a esse modelo",
+            401: f"{quem.chave} não foi aceita",
+            402: f"acabou o crédito {quem.credito}",
+            403: f"{quem.chave} não tem acesso a esse modelo",
             404: "não achei esse modelo",
-            429: "o limite de uso do modelo acabou por agora",
-            503: "o modelo está sobrecarregado agora",
+            429: f"o limite de uso {quem.dele} acabou por agora",
+            503: f"o servidor {quem.dele} está cheio agora",
         }
         detalhe = erro.read(6000).decode("utf-8", "replace")
         achado = re.search(r'"(?:message|detail)"\s*:\s*"((?:[^"\\]|\\.){1,200})', detalhe)
-        complemento = f" ({achado[1]})" if achado else ""
+        complemento = f" ({achado[1]})" if achado and erro.code != 402 else ""  # o do crédito é só isso, em inglês
         texto = f"{motivos.get(erro.code, f'o modelo respondeu com erro {erro.code}')}{complemento}"
         if erro.code in (429, 500, 502, 503, 504):
             raise Ocupado(texto, _espera(erro, detalhe)) from None
         raise Recusado(texto, erro.code) from None
     except TimeoutError:
-        raise Demorou("o modelo demorou demais para responder") from None
+        raise Demorou(f"{quem.nome} não respondeu em {prazo:.0f} segundos") from None
     except (OSError, ValueError) as erro:
         if isinstance(getattr(erro, "reason", None), TimeoutError):  # é assim que ele chega pelo proxy
-            raise Demorou("o modelo demorou demais para responder") from None
+            raise Demorou(f"{quem.nome} não respondeu em {prazo:.0f} segundos") from None
         raise RuntimeError("não consegui falar com o modelo. Confira a internet ou se ele está ligado") from None
 
 
@@ -431,6 +456,8 @@ class AgenteCompativel(Agente):
                     continue
                 if self._outro_modelo(erro) or (isinstance(erro, Demorou) and self.automatico and tentativa < 1):
                     continue
+                if isinstance(erro, Demorou) and self.url.startswith(NVIDIA[1]):
+                    raise Demorou(f"{erro}. {LOTADA}") from None
                 if not (self.extras and "recusou" in str(erro)):
                     raise
                 self.extras = {}  # esse modelo não aceita o ajuste: segue sem ele

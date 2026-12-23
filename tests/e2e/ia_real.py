@@ -9,6 +9,7 @@ Outro serviço, com o mesmo formato: IA_URL e IA_CHAVE. "modelo@direto" pede par
 "juntos@2" passa adiante depois de duas respostas, e a própria NVIDIA faz o papel dele: mede a passagem no meio.
 CASOS=prova compara muitos modelos em segundos, num programa simulado e em qualquer sistema.
 CASOS=prova_de_olho mede só a visão: achar o botão que é um desenho, e ler uma tabela e a foto de um recibo.
+CASOS=prova_de_pressa diz quanto o serviço demora agora, para uma palavra e para um pedido inteiro.
 """
 
 import base64
@@ -34,7 +35,7 @@ sys.path[:0] = [str(AQUI.parent.parent / "src"), str(AQUI.parent)]
 from test_documento import pdf_de_texto  # noqa: E402
 
 from piko.assistente import compativel, juntos, registro  # noqa: E402
-from piko.assistente.agente import NADA, SEM_NOME, pergunta  # noqa: E402
+from piko.assistente.agente import INSTRUCAO, NADA, SEM_NOME, pergunta  # noqa: E402
 from piko.assistente.decisao import escolher, escolher_de_graca  # noqa: E402
 from piko.assistente.ferramentas import Ferramentas  # noqa: E402
 from piko.assistente.rapido import alvo_na_tela  # noqa: E402
@@ -630,6 +631,34 @@ def desenhar(parte, *opcoes):
     return subprocess.run([chrome, *NO_CHROME, *opcoes, endereco], capture_output=True, timeout=60, check=True).stdout
 
 
+def so_a_ia(modelo, nome, certo, total, falha, uso):
+    """A medida de uma resposta só, sem o resto do Piko."""
+    medida = {"modelo": modelo, "nome": nome, "certo": certo, "cartao": None, "total": total, "idas": 1}
+    medida |= {"ida": total, "ia": total, "tela": 0.0, "falha": falha, "passou": "", "dolares": 0.0, "lido": 0}
+    return medida | {"entrada": uso.get("prompt_tokens") or 0, "saida": uso.get("completion_tokens") or 0}
+
+
+def prova_de_pressa(modelo):
+    """Quanto o serviço demora agora. As duas perguntas vão uma atrás da outra: é assim que o Piko decide se a NVIDIA já
+    voltou, e o tempo de uma palavra só serve para isso se acompanhar o do pedido inteiro."""
+    oi = {"model": modelo, "messages": [{"role": "user", "content": "oi"}], "max_tokens": 1}
+    conversa = [{"role": "system", "content": INSTRUCAO}, {"role": "user", "content": "Abre o Excel."}]
+    inteiro = {"model": modelo, "messages": conversa, "tools": compativel.FERRAMENTAS, **compativel.AJUSTES_DA_NVIDIA}
+    for _ in range(4):
+        for nome, corpo, bom in (
+            ("Uma palavra", oi, compativel.RAPIDA),
+            ("Um pedido inteiro", inteiro, juntos.PRAZO_DA_PRIMEIRA),
+        ):
+            inicio, uso, falha = time.perf_counter(), {}, ""
+            try:
+                uso = pedir(f"{URL}/chat/completions", CHAVE, corpo, LIMITE or 60).get("usage") or {}
+            except RuntimeError as erro:
+                falha = f"{type(erro).__name__}: {erro}"
+            total = time.perf_counter() - inicio
+            print(f"{modelo}: {nome} | {total:.1f}s {falha}", flush=True)
+            yield so_a_ia(modelo, nome, not falha and total <= bom, total, falha, uso)
+
+
 def prova_de_olho(modelo):
     """A tela vai do tamanho em que o Piko a manda. O pedido não passa pelo resto dele: aqui só conta enxergar."""
     from PIL import Image
@@ -671,9 +700,7 @@ def prova_de_olho(modelo):
             falha = f"{type(erro).__name__}: {erro}"
         total = time.perf_counter() - inicio
         print(f"{modelo}: {nome} | {total:.1f}s | CERTO: {certo} {falha} | {resposta[:300]!r}", flush=True)
-        medida = {"modelo": modelo, "nome": nome, "certo": certo, "cartao": None, "total": total, "idas": 1}
-        medida |= {"ida": total, "ia": total, "tela": 0.0, "falha": falha, "passou": "", "dolares": 0.0, "lido": 0}
-        return medida | {"entrada": uso.get("prompt_tokens") or 0, "saida": uso.get("completion_tokens") or 0}
+        return so_a_ia(modelo, nome, certo, total, falha, uso)
 
     def dentro(alvo):
         x, y, largura, altura = onde[alvo]
@@ -810,7 +837,8 @@ def main():
     if sys.platform == "win32":
         casos = [exportar, pedidos, licoes, cliques, grade, antigo, itens_antigos, *casos]
     if quais := os.environ.get("CASOS", "").split():
-        casos = [c for c in [prova, prova_de_olho, *casos] if c.__name__ in quais]  # menos pedidos, menos gasto
+        provas = [prova, prova_de_olho, prova_de_pressa]
+        casos = [c for c in [*provas, *casos] if c.__name__ in quais]  # menos pedidos, menos gasto
     if "decisao" in os.environ.get("CASOS", ""):
         onde = {"endereco": f"{URL}/systemone", "modelo": "nvidia/nemotron-3.5-decision-8b"} if OUTRO else {}
         try:
