@@ -644,8 +644,22 @@ def janelas(quantas):
     return [tuple(map(int, re.search(lugar, b).groups())) for b in nossos]
 
 
+def na_tela(texto):
+    """Onde está quem começa com esse texto. Só com o Piko desligado: este comando do Android derruba os serviços.
+
+    Serve para as telas que o Piko de teste não conta.
+    """
+    celular("uiautomator", "dump", "/sdcard/tela.xml")
+    lugar = rf'text="{re.escape(texto)}[^>]* bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"'
+    achado = re.search(lugar, celular("cat", "/sdcard/tela.xml"))
+    if not achado:
+        return None
+    esquerda, cima, direita, baixo = map(int, achado.groups())
+    return (esquerda + direita) // 2, (cima + baixo) // 2
+
+
 def entregue(_):
-    """O aplicativo que a pessoa instala, e não o de teste: liga, mostra o mascote e abre o microfone."""
+    """O aplicativo que a pessoa instala, e não o de teste: escolhe a IA, liga, mostra o mascote e abre o microfone."""
     adb("uninstall", PIKO)
     final = next(Path(sys.argv[1]).rglob("app-release.apk"))
     print(final.name, adb("install", str(final), segundos=180), flush=True)
@@ -656,6 +670,17 @@ def entregue(_):
     celular("am", "start", "-W", "-n", f"{PIKO}/piko.celular.InicioActivity")
     time.sleep(2)
     fotografar("entregue-inicio")
+    toque(na_tela("Escolher"))
+    time.sleep(1)
+    fotografar("entregue-opcoes")
+    toque(na_tela("NVIDIA"))
+    time.sleep(1)
+    toque(na_tela("Cole a chave aqui"))
+    celular("input", "text", "nvapi-de-mentira")
+    fotografar("entregue-chave")
+    toque(na_tela("Guardar"))
+    time.sleep(1)
+    conferir("escolheu a NVIDIA e guardou a chave", na_tela("Usando NVIDIA"))
     celular("settings", "put", "secure", "enabled_accessibility_services", SERVICO)
     celular("settings", "put", "secure", "accessibility_enabled", "1")
     mascote = janelas(1)
