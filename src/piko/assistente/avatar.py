@@ -312,6 +312,8 @@ class Balao(QWidget):
         self.dentro = QVBoxLayout(cartao)
         self.dentro.setContentsMargins(18, 14, 18, 14)
         self.dentro.setSpacing(8)
+        self.recado = QLabel(objectName="fraco", wordWrap=True, textFormat=Qt.TextFormat.PlainText)
+        self.dentro.addWidget(self.recado)
         self.ouvido = QLabel(objectName="fraco", wordWrap=True, textFormat=Qt.TextFormat.PlainText)
         self.texto = QLabel(wordWrap=True, textFormat=Qt.TextFormat.PlainText)
         self.dentro.addWidget(self.ouvido)
@@ -332,7 +334,7 @@ class Balao(QWidget):
             botao.clicked.connect(lambda _=False, v=valor: self.respondido.emit(v))
             fila.addWidget(botao, i // 2, i % 2, 1, 2 if i == 2 else 1)
         self.dentro.addWidget(self.botoes)
-        self.dica = QLabel(objectName="fraco", wordWrap=True, alignment=Qt.AlignmentFlag.AlignCenter)
+        self.dica = QLabel(objectName="fraco", alignment=Qt.AlignmentFlag.AlignCenter)
         self.dentro.addWidget(self.dica)
         self.perguntando = False
         self.qual = ""  # o nome do cartão aberto. Cada um tem o seu
@@ -351,6 +353,7 @@ class Balao(QWidget):
         self.grade.setVisible(mostrar)
         self.botoes.setVisible(mostrar)
         self.dica.hide()
+        self.recado.hide()
 
     def mostrar(self, ouvido: str | None = None, texto: str | None = None, segundos: float = 0) -> None:
         if self.perguntando:
@@ -391,6 +394,13 @@ class Balao(QWidget):
         self.dica.setText(dica)
         self.dica.setVisible(bool(dica))
         self.detalhar(detalhes)
+
+    def lembrar(self, texto: str) -> None:
+        """Um recado em cima do cartão, que continua aberto. Embaixo, os botões subiriam, e quem ia tocar em “Não”
+        acertaria o “Sempre”."""
+        self.recado.setText(texto)
+        self.recado.show()
+        self._abrir()
 
     def detalhar(self, detalhes: list[tuple[str, str]]) -> None:
         """Troca as linhas do cartão. Enquanto a pessoa ensina, elas vão chegando uma a uma."""

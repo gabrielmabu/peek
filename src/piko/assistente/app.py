@@ -1006,8 +1006,7 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
         else:
             self.relato.anotar(f"a pessoa disse com o cartão aberto: “{dito}”")
             fala = "Primeiro responda este cartão, por favor: sim ou não?"
-        self.balao.dica.setText(fala)
-        self.balao.dica.show()
+        self.balao.lembrar(fala)
         self._falar(fala)
 
     def _trabalhar(self) -> None:

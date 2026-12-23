@@ -847,12 +847,24 @@ def test_fala_com_um_cartao_aberto_nao_cai_no_vazio(app):
     app._falar = falou.append
     app.agente = type("IA", (), {"modelo": "m"})()
     app._perguntar("Abrir o Chrome?", [], "abrir")
+    balao = app.balao
+
+    def ate_o_pe(parte):
+        return balao.height() - parte.mapTo(balao, parte.rect().topLeft()).y()
+
+    botoes, altura = [ate_o_pe(b) for b in (balao.nao, balao.sim, balao.sempre)], balao.height()
     app._final("Piko, que horas são?", False)
-    assert falou[-1].startswith("São ") and app.balao.dica.text() == falou[-1] and app.balao.perguntando
+    assert falou[-1].startswith("São ") and balao.recado.text() == falou[-1] and balao.perguntando
     app._final("Piko, abre o Excel", False)
-    assert "sim ou não" in falou[-1] and app.balao.perguntando
+    assert "sim ou não" in falou[-1] and balao.recado.text() == falou[-1] and balao.perguntando
+    # O balão cresce para cima. Se os botões subissem, quem ia tocar em “Não” acertaria “Sempre abrir”.
+    assert [ate_o_pe(b) for b in (balao.nao, balao.sim, balao.sempre)] == botoes
+    assert balao.height() >= altura + balao.recado.height() and ate_o_pe(balao.recado) > ate_o_pe(balao.texto)
     app._final("nossa, que calor", False)  # conversa da sala
     assert len(falou) == 2
+    balao.fechar_pergunta()
+    balao.mostrar("abre o Chrome", "Abrindo Chrome.")
+    assert not balao.recado.isVisibleTo(balao)
 
 
 def test_a_demora_da_ia_aparece_na_tela(app, monkeypatch):
