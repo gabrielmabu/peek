@@ -117,40 +117,48 @@ class Voz(private val contexto: Context) {
         }
         // O reconhecedor às vezes emperra e não chama mais ninguém. Sem um limite, o microfone ficaria aberto.
         var silencio = false // o microfone abriu, e ninguém falou ainda
-        val desiste = Runnable { terminar("", if (silencio) "" else "O reconhecimento de fala não respondeu. Toque em mim e tente de novo.") }
-        fun esperar(ms: Long) {
+        var parou = false // a pessoa acabou a frase
+        var entendido = "" // vale, se a confirmação não vier
+        val desiste = Runnable {
+            terminar(entendido, if (silencio || entendido.isNotEmpty()) "" else "O reconhecimento de fala não respondeu. Toque em mim e tente de novo.")
+        }
+        fun esperar() {
             principal.removeCallbacks(desiste)
-            principal.postDelayed(desiste, ms)
+            principal.postDelayed(desiste, if (!parou) 30_000 else if (entendido.isEmpty()) 15_000 else 5_000)
         }
-        fun aindaFala() {
-            silencio = false
-            esperar(30_000)
-        }
-        esperar(12_000)
+        principal.postDelayed(desiste, 12_000)
         novo.setRecognitionListener(
             object : RecognitionListener {
                 override fun onReadyForSpeech(dados: Bundle?) {
                     silencio = true
                 }
 
-                override fun onBeginningOfSpeech() = aindaFala()
+                override fun onBeginningOfSpeech() {
+                    silencio = false
+                    esperar()
+                }
 
                 override fun onRmsChanged(db: Float) = volume((db / 10f).coerceIn(0f, 1f))
 
                 override fun onBufferReceived(som: ByteArray?) = Unit
 
-                override fun onEndOfSpeech() = esperar(15_000)
+                override fun onEndOfSpeech() {
+                    parou = true
+                    esperar()
+                }
 
                 override fun onEvent(tipo: Int, dados: Bundle?) = Unit
 
                 override fun onPartialResults(dados: Bundle?) {
                     val texto = frase(dados)
                     if (texto.isEmpty() || ouvido !== novo) return
-                    aindaFala()
+                    silencio = false
+                    entendido = texto
+                    esperar()
                     parcial(texto)
                 }
 
-                override fun onResults(dados: Bundle?) = terminar(frase(dados))
+                override fun onResults(dados: Bundle?) = terminar(frase(dados).ifEmpty { entendido })
 
                 override fun onError(codigo: Int) = terminar("", problema(codigo))
             },
