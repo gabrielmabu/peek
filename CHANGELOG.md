@@ -1,5 +1,10 @@
 # Novidades
 
+## 0.4.3
+
+- **Lê a página que acabou de abrir.** Se ela ainda estava montando e mudava no meio da leitura, ele recebia um erro e
+  gastava outra resposta da IA. Agora espera um segundo e lê de novo.
+
 ## 0.4.2
 
 - **Escolhe nas listas que o site desenha.** Muito sistema na web não usa a lista do navegador, e o texto escrito nela

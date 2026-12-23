@@ -1,6 +1,8 @@
 import pytest
 from arvores import arvore, campo, no, texto
 
+from piko.executor import ler_janela
+from piko.mao import ErroMao
 from piko.tela import TelaMudou, ler, limpar_rotulo
 
 
@@ -187,3 +189,39 @@ def test_arquivos_da_pasta_nao_viram_campos():
     tela = ler(arvore(*map(arquivo, range(120)), nome))
     assert [c.rotulo for c in tela.campos] == ["File name"]
     assert len(tela.celulas) == 120 and tela.celulas[0] == "vendas 000.xlsx"  # dá para saber o que há na pasta
+
+
+class Montando:
+    """O programa que acabou de abrir. Cada leitura devolve ou lança o próximo da fila, e a última vale para sempre."""
+
+    def __init__(self, *leituras):
+        self.leituras, self.pedidas = list(leituras), 0
+
+    def arvore(self, janela, prazo_ms=0):
+        self.pedidas += 1
+        veio = self.leituras.pop(0) if len(self.leituras) > 1 else self.leituras[0]
+        if isinstance(veio, Exception):
+            raise veio
+        return veio
+
+
+PRONTA = arvore(campo("Cliente", 100, 10, "@s:e1"))
+METADE = arvore(completa=False)
+MUDOU = ErroMao("ACTION_FAILED", "Element tree walk encountered an enumeration failure")
+DEMOROU = ErroMao("TIMEOUT", "o programa não respondeu")
+
+
+@pytest.mark.parametrize("antes", [[MUDOU], [METADE, MUDOU], [DEMOROU], [METADE]])
+def test_pagina_que_muda_no_meio_da_leitura_e_lida_de_novo(monkeypatch, antes):
+    """O navegador ainda montava a página, e a leitura quebrou no meio. O erro ia para a IA, que gastava outra volta."""
+    monkeypatch.setattr("piko.executor.time.sleep", lambda s: None)
+    assert [c.rotulo for c in ler_janela(Montando(*antes, PRONTA), "w-1").campos] == ["Cliente"]
+
+
+@pytest.mark.parametrize(("erro", "vezes"), [(ErroMao("WINDOW_NOT_FOUND", "a janela fechou"), 1), (MUDOU, 2)])
+def test_leitura_que_nao_tem_jeito_conta_o_erro_sem_insistir(monkeypatch, erro, vezes):
+    monkeypatch.setattr("piko.executor.time.sleep", lambda s: None)
+    programa = Montando(erro)
+    with pytest.raises(ErroMao):
+        ler_janela(programa, "w-1")
+    assert programa.pedidas == vezes

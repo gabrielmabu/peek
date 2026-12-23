@@ -51,16 +51,21 @@ def ler_janela(
     desenhados: Callable[[Tela, bool], list[tuple[str, Caixa]]] = lambda tela, de_perto: [],
 ) -> Tela:
     """`desenhados` lê pela imagem o que faltou, se faltou. De perto, se ainda ficou campo sem nome."""
-    try:
-        dados = mao.arvore(janela_id)
-    except ErroMao as erro:
-        if erro.codigo != "TIMEOUT":
-            raise
-        time.sleep(1)  # programa que acabou de abrir ainda não responde. Ler de novo não muda nada
-        dados = mao.arvore(janela_id)
+
+    def arvore(passageiros: tuple[str, ...], **prazo) -> dict:
+        try:
+            return mao.arvore(janela_id, **prazo)
+        except ErroMao as erro:
+            if erro.codigo not in passageiros:
+                raise
+            time.sleep(1)  # ler de novo não muda nada na tela
+            return mao.arvore(janela_id, **prazo)
+
+    # Programa que acabou de abrir ainda não responde, ou troca de partes no meio da leitura.
+    dados = arvore(("TIMEOUT", "ACTION_FAILED"))
     if not dados.get("complete"):
         # Navegador demora a montar a árvore na primeira leitura.
-        dados = mao.arvore(janela_id, prazo_ms=30000)
+        dados = arvore(("ACTION_FAILED",), prazo_ms=30000)
     tela = ler(dados)
     mapa = ler_mapa(perfil) if perfil else None
     if mapa:
