@@ -102,6 +102,7 @@ class PortaoTeste {
         assertEquals("Liga a lanterna", semONome("Igor Liga a lanterna", antes = "Liga a"))
         assertEquals("Igor Liga a lanterna", semONome("Igor Liga a lanterna", antes = ""), "sem saber onde o pedido começa, não corta nada")
         assertEquals("abra o WhatsApp", semONome("abra o WhatsApp", antes = "abre o"))
+        assertEquals("que horas são?", semONome("horas são", antes = "que horas são?"))
     }
 
     @Test

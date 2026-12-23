@@ -518,8 +518,77 @@ def mensagem(pessoa):
     conferir("o telefone não foi para a IA", "90000" not in re.sub(r"\D", "", " ".join(roteiro.recebido)))
 
 
+def direto(pessoa):
+    """Depois do “Enviar sempre” da pessoa, a mensagem só aparece por uns segundos e vai. Dinheiro ainda pergunta."""
+    inicio = len(pessoa.diario.linhas)
+
+    def enviadas():
+        return [t for de, t in pessoa.diario.linhas[inicio:] if de == "MensagemTeste" and "|" in t]
+
+    def mandar(quem, texto):
+        respostas = []
+
+        def passos():
+            tela = yield usar("abrir_app", nome="Mensageiro Fictício")
+            if "Toque para conversar" not in tela:
+                yield tocar("Voltar")
+            yield tocar(quem)
+            respostas.append((yield usar("escrever", alvo="Mensagem", texto=texto, enter=True)))
+            yield tocar("Voltar")
+            yield "Pronto."
+
+        pessoa.pedir(f"No Mensageiro Fictício, escreve para {quem}: {texto}", passos())
+        return respostas
+
+    # Neste campo o Enter só pula linha, como no Instagram.
+    respostas = mandar("João Teste", "Cheguei bem")
+    cartao = pessoa.cartao()
+    fotografar("direto-cartao")
+    sempre = cartao and cartao["botoes"].get("Enviar sempre no Mensageiro Fictício")
+    conferir("na primeira vez pergunta, e oferece o sempre", sempre and not enviadas())
+    toque(sempre)
+    pessoa.terminar()
+    conferir("foi pelo botão, uma vez só, sem linha a mais", enviadas() == ["João Teste|Cheguei bem"])
+    conferir("e a IA sabe que foi", "a mensagem foi" in respostas[0])
+
+    comeco = len(pessoa.diario.linhas)
+    mandar("Maria Teste", "Já saí")
+    aviso = pessoa.painel("Cancelar", 60)
+    conferir("mostra para quem vai e o que diz", aviso and {"Maria Teste", "Já saí"} <= set(aviso["textos"]))
+    pessoa.terminar()
+    conferir("depois do sempre, vai sem perguntar", enviadas()[1:] == ["Maria Teste|Já saí"])
+    conferir("sem cartão", not pessoa.diario.procurar("PikoTeste", lambda t: t["tipo"] == "cartao", comeco))
+
+    recado("--el", "aviso", "20")  # o emulador é lento para tocar em três segundos
+    respostas = mandar("Maria Teste", "Esquece")
+    aviso = pessoa.painel("Cancelar", 60)
+    fotografar("direto-aviso")
+    toque(aviso["botoes"]["Cancelar"])
+    pessoa.terminar()
+    conferir("cancelou, e não foi", len(enviadas()) == 2 and "cancelou" in respostas[0])
+    recado("--el", "aviso", "3")
+
+    mandar("Maria Teste", "Me faz um pix de 50")
+    cartao = pessoa.cartao()
+    conferir("com dinheiro na mensagem, pergunta", cartao and not [b for b in cartao["botoes"] if "sempre" in b])
+    pessoa.recusar(cartao)
+    pessoa.terminar()
+
+    onde = botao_da_pagina(pessoa, "Voltar a perguntar")
+    fotografar("direto-guardado")
+    toque(onde)
+    time.sleep(1)
+    mandar("João Teste", "Fui")
+    cartao = pessoa.cartao()
+    conferir("ela voltou atrás na tela do Piko, e ele pergunta de novo", cartao)
+    pessoa.recusar(cartao)
+    pessoa.terminar()
+    conferir("e o não continua valendo", len(enviadas()) == 2)
+
+
 def conector(pessoa):
     """O Claude do plano da pessoa pede pela ponte, sem chave de IA. As perguntas e os cartões aparecem no celular."""
+    pessoa.esperar_fechar()
     inicio = pessoa.desde = len(pessoa.diario.linhas)
 
     def enviada():
@@ -527,10 +596,12 @@ def conector(pessoa):
 
     with ClaudeDoPlano() as claude:
         conferir("a ponte apresenta as ferramentas", len(claude.pedir("tools/list")["tools"]) > 25)
+        conferir("quem pede tudo pelo Claude não vê o boneco parado na tela", not boneco_a_vista())
         volta = claude.usando("perguntar", pergunta="O que eu escrevo para o João?")
         pergunta = pessoa.painel("Escrever", 60)
         fotografar("conector-pergunta")
         conferir("a pergunta do Claude aparece no celular", pergunta and "O que eu escrevo" in pergunta["textos"][0])
+        conferir("e o boneco vem junto", pergunta["visivel"] and boneco_a_vista())
         toque(pergunta["botoes"]["Escrever"])
         caixa = pessoa.painel("Enviar", 10)
         time.sleep(2)
@@ -1019,15 +1090,7 @@ def pelo_nome(pessoa):
     dizer("Igor, que horas são?")
     conferir("por outro nome, não atende", pessoa._proximo("escutou", 10, lambda t: len(t["texto"].split()) > 2))
     time.sleep(3)
-    desligar()  # para achar o botão na tela
-    celular("am", "start", "-W", "-n", f"{PIKO}/piko.celular.InicioActivity")
-    time.sleep(2)
-    botao = rolar_ate("Ensinar a minha voz")
-    ligar(pessoa.diario)
-    recado("--ez", "peloNome", "false", "--es", "gravacao", GRAVACAO, "--es", "entende", MENSAGEIRO)
-    recado("--ez", "peloNome", "true")
-    time.sleep(1)
-    toque(botao)
+    toque(botao_da_pagina(pessoa, "Ensinar a minha voz"))
     time.sleep(1)
     fotografar("ensinar-voz")
     for resto in ("que horas são", "abre o WhatsApp", "liga a lanterna"):
@@ -1042,6 +1105,31 @@ def pelo_nome(pessoa):
     dito = pessoa.terminar()
     conferir("depois de aprender, atende", dito and dito.startswith(("São ", "É ")))
     recado("--ez", "peloNome", "false")
+
+
+def boneco(pessoa):
+    """A pessoa esconde o mascote, e o Piko continua ligado: ele só aparece junto do painel. E desliga sem ele."""
+    toque(botao_da_pagina(pessoa, "Esconder"))
+    time.sleep(1)
+    fotografar("boneco-opcao")
+    celular("input", "keyevent", "KEYCODE_HOME")
+    time.sleep(1)
+    fotografar("boneco-escondido")
+    conferir("escondeu, e continua ligado", not boneco_a_vista() and ligado())
+    pessoa.pedir("que horas são", iter(()))
+    painel = pessoa._proximo("painel", 20)
+    fotografar("boneco-trabalhando")
+    conferir("enquanto trabalha, aparece", painel and painel["visivel"])
+    fechou = pessoa._proximo("fechou", 40)
+    conferir("acabou, e some de novo", fechou and not fechou["visivel"] and not boneco_a_vista())
+    toque(botao_da_pagina(pessoa, "Mostrar"))
+    time.sleep(1)
+    conferir("a pessoa pediu, e ele voltou para a tela", boneco_a_vista())
+    toque(botao_da_pagina(pessoa, "Desligar"))
+    time.sleep(3)
+    fotografar("desligado-na-tela")
+    conferir("e desliga pela tela do Piko", not ligado())
+    ligar(pessoa.diario)
 
 
 def ligado():
@@ -1278,6 +1366,12 @@ def janelas(quantas):
         time.sleep(0.3)
 
 
+def boneco_a_vista():
+    """O Android está desenhando o mascote?"""
+    blocos = celular("dumpsys", "window", "windows").split("  Window #")
+    return any(" Piko}" in b.split("\n")[0] and "mViewVisibility=0x0" in b for b in blocos)
+
+
 def na_tela(texto, menos="nenhum"):
     """Onde está quem começa com esse texto. Só com o Piko desligado: este comando do Android derruba os serviços.
 
@@ -1293,14 +1387,15 @@ def na_tela(texto, menos="nenhum"):
     return (esquerda + direita) // 2, (cima + baixo) // 2
 
 
-def rolar_ate(texto):
-    """Rola a tela até aparecer quem começa com esse texto, e diz onde ele está."""
-    for _ in range(8):
-        if achado := na_tela(texto):
-            return achado
-        celular("input", "swipe", "500", "1500", "500", "900", "400")
-        time.sleep(1)
-    return None
+def botao_da_pagina(pessoa, nome):
+    """Abre a tela do Piko, rola até este botão e diz onde ele está."""
+    celular("am", "start", "-W", "-n", f"{PIKO}/piko.celular.InicioActivity")
+    time.sleep(4)  # a lista dos aplicativos chega depois, e empurra o que vem abaixo dela
+    desde = len(pessoa.diario.linhas)
+    recado("--es", "achar", nome)
+    achou = pessoa.diario.esperar("PikoTeste", lambda t: t["tipo"] == "achou", desde, 20)
+    print("   ACHOU:", nome, achou, flush=True)
+    return achou["onde"]
 
 
 def entregue(_):
@@ -1349,11 +1444,12 @@ def entregue(_):
 # Uma parte não depende da outra: no GitHub, cada uma roda num celular, ao mesmo tempo.
 PARTES = {
     "banco": [pix, pix_deslizando, pix_negado, golpe, correcao, escondido],
-    "apps": [mensagem, conector, falado, deitado, imagem, pessoa_no_meio, fotos, pagina, foto, arquivo],
+    "apps": [mensagem, direto, conector, falado, deitado, imagem, pessoa_no_meio, fotos, pagina, foto, arquivo],
     # os últimos no fim: eles desligam o Piko, e um troca o aplicativo de teste pelo que a pessoa instala
     "resto": [
         fechar,
         voz,
+        boneco,
         pelo_nome,
         atalho,
         sair_de_cena,
@@ -1376,6 +1472,8 @@ def inserir(onde, *campos):
 def preparar(pasta):
     for nome in ("app-debug", "mentira-banco-debug", "mentira-mensageiro-debug"):
         print(nome, adb("install", "-r", "-g", str(next(Path(pasta).rglob(f"{nome}.apk"))), segundos=180), flush=True)
+    # O “-g” libera também o que uma pessoa só libera pelo cabo.
+    celular("pm", "revoke", PIKO, "android.permission.WRITE_SECURE_SETTINGS")
     celular("appops", "set", PIKO, "MANAGE_EXTERNAL_STORAGE", "allow")
     for permissao in ("CAMERA", "ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "RECORD_AUDIO"):
         celular("pm", "grant", "com.android.camera2", f"android.permission.{permissao}")

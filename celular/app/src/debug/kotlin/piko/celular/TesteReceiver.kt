@@ -26,11 +26,13 @@ class TesteReceiver : BroadcastReceiver() {
         recado.getStringExtra("segredo")?.let { Cofre(config.guardado).guardar("ponte", it) }
         recado.getStringExtra("tarefa")?.let { Cofre(config.guardado).guardar("tarefa", it) }
         recado.getStringExtra("copiado")?.let { contexto.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("", it)) }
+        if (recado.hasExtra("aviso")) config.guardado.edit().putLong("aviso", recado.getLongExtra("aviso", 3)).apply()
         val atendimento = PikoServico.vivo?.atendimento
         if (recado.hasExtra("segredo")) atendimento?.trocarSegredo()
         if (recado.hasExtra("endereco") || recado.hasExtra("ia")) atendimento?.trocarCerebro()
         if (recado.hasExtra("ficoLigadoEm")) atendimento?.lerIcones()
         if (recado.hasExtra("peloNome")) atendimento?.cuidarDaEscuta()
+        recado.getStringExtra("achar")?.let { nome -> PikoServico.pagina?.let { Espiao.achar(it, nome) } }
         recado.getStringExtra("pedido")?.let { atendimento?.pedir(it) }
     }
 }

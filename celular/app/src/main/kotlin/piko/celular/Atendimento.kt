@@ -10,7 +10,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
-import android.view.View
 import android.widget.Toast
 import piko.nucleo.App
 import piko.nucleo.CLAUDE_DO_CELULAR
@@ -59,7 +58,8 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
     @Volatile
     private var icones = emptyMap<String, App>() // os aplicativos que me fazem sair, pelo nome do ícone
 
-    private class Espera(val cartao: Cartao?) {
+    /** `aviso`: ninguém pergunta nada, e a mensagem vai sozinha se ela não cancelar. */
+    private class Espera(val cartao: Cartao?, val aviso: Boolean = false) {
         val resposta = ArrayBlockingQueue<Resposta>(1)
         var explicou = false
     }
@@ -75,12 +75,11 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
     @Volatile
     private var ligado = false
 
-    /** Com o celular bloqueado o mascote some: quem está com ele na mão pode não ser o dono. */
     private val bloqueio = object : BroadcastReceiver() {
         override fun onReceive(contexto: Context, aviso: Intent) {
             val bloqueado = aviso.action == Intent.ACTION_SCREEN_OFF || (aviso.action == Intent.ACTION_SCREEN_ON && celular.bloqueado())
             if (bloqueado) calarEFechar()
-            painel.mascote.visibility = if (bloqueado) View.GONE else View.VISIBLE
+            painel.bloqueado = bloqueado
             acordado = !bloqueado
             esperarOClaude()
             cuidarDaEscuta()
@@ -92,6 +91,7 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
         ligado = true
         config.ligar = true
         VoltaServico.voltei(servico)
+        mostrarBoneco()
         painel.abrir()
         lerIcones()
         val avisos = IntentFilter(Intent.ACTION_SCREEN_OFF).apply {
@@ -100,6 +100,7 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
         }
         servico.registerReceiver(bloqueio, avisos)
         acordado = !celular.bloqueado() && servico.getSystemService(PowerManager::class.java).isInteractive
+        painel.bloqueado = !acordado
         esperarOClaude()
         cuidarDaEscuta()
         if (BuildConfig.DEBUG) principal.postDelayed({ Espiao.ligado(painel.mascote) }, 800)
@@ -124,10 +125,15 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
 
     fun girou() = painel.girou()
 
+    /** A pessoa escolheu ver o mascote sempre, ou só enquanto eu trabalho. */
+    fun mostrarBoneco() {
+        painel.fica = config.boneco
+    }
+
     /** Um aplicativo veio para a frente: pelo ícone, por uma notificação ou por um link. */
     fun abriram(pacote: String) {
         darLugar(App(celular.nomes.de(pacote), pacote))
-        if (pacote != CLAUDE_DO_CELULAR && !conversa.conector.aberto) return
+        if (pacote != CLAUDE_DO_CELULAR && !conversa.conector.aberto && !painel.naConversa) return
         principal.removeCallbacks(vejaQuem)
         principal.postDelayed(vejaQuem, 400)
     }
@@ -135,6 +141,7 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
     /** A pessoa foi para a conversa com o Claude, ou saiu dela? Lá, quem digita é ela. */
     private val vejaQuem = Runnable {
         val noClaude = servico.frente() == CLAUDE_DO_CELULAR
+        painel.naConversa = noClaude
         if (noClaude) conversa.conector.voltaram()
         if (conversa.conector.aberto && espera == null && !naMao) mostrarTeclado(noClaude)
     }
@@ -169,6 +176,7 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
     }
 
     fun trocarCerebro() {
+        mostrarBoneco()
         conversa.trocarCerebro()
         esperarOClaude()
     }
@@ -253,6 +261,7 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
     // --- a pessoa chama ---
 
     private fun tocaram() {
+        espera?.takeIf { it.aviso }?.let { responder(it, Resposta.NAO) } // quem me chama agora quer mudar alguma coisa
         when {
             naMao -> recebeu("")
             voz.ouvindo -> voz.pararDeOuvir()
@@ -278,10 +287,7 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
                     recebeu("")
                     abrirAjustes()
                 },
-                "Desligar o Piko" to {
-                    config.ligar = false
-                    servico.disableSelf()
-                },
+                "Desligar o Piko" to servico::desligar,
                 "Fechar" to { recebeu("") },
             ),
         )
@@ -499,9 +505,39 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
         voz.calar()
         painel.mascote.estado = Mascote.Estado.OUVINDO
         val falando = podeResponderFalando(cartao)
-        painel.perguntar(cartao, if (falando) "Toque, ou diga “${cartao.senhaFalada}”" else "") { responder(nova, it) }
+        painel.perguntar(cartao, if (falando) "Toque, ou diga “${cartao.senhaFalada}”" else "") {
+            responder(nova, it)
+            if (it == Resposta.SEMPRE) Toast.makeText(servico, "Anotado. Para eu voltar a perguntar, abra o Piko.", Toast.LENGTH_LONG).show()
+        }
         if (config.fala) voz.falar(cartao.falado() + if (cartao.soToque) " Se estiver certo, toque no botão." else "")
         voz.quandoCalar { if (espera === nova && falando) ouvir() }
+    }
+
+    /** O tempo só corre com o aviso na tela: se ela está falando comigo, ele espera a vez. */
+    override fun avisar(cartao: Cartao, segundos: Long): Boolean {
+        if (!ligado) return false
+        val tempo = if (BuildConfig.DEBUG) config.guardado.getLong("aviso", segundos) else segundos
+        val nova = Espera(cartao, aviso = true)
+        naTela {
+            espera = nova
+            mostrar {
+                if (espera !== nova) return@mostrar
+                principal.removeCallbacks(fecha)
+                voz.calar()
+                painel.mascote.estado = Mascote.Estado.FALANDO
+                contagem(nova, tempo, painel.avisar(cartao) { responder(nova, Resposta.NAO) })
+            }
+        }
+        val resposta = nova.resposta.poll(tempo + 60, TimeUnit.SECONDS)
+        naTela { fecharEspera(nova) }
+        return resposta == Resposta.SIM
+    }
+
+    private fun contagem(qual: Espera, faltam: Long, conta: (Long) -> Unit) {
+        if (espera !== qual) return
+        if (faltam == 0L) return responder(qual, Resposta.SIM)
+        conta(faltam)
+        principal.postDelayed({ contagem(qual, faltam - 1, conta) }, 1000)
     }
 
     private fun responder(qual: Espera, resposta: Resposta) {

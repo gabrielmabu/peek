@@ -275,6 +275,195 @@ class FerramentasTeste {
         }
     }
 
+    /** Uma conversa em que o texto aparece no campo, como num aplicativo de verdade. */
+    private fun conversando(pedido: String, quem: String = "Maria"): Ferramentas {
+        val f = ferramentas(pedido, conversa(quem, ""))
+        celular.efeitos["escrever Mensagem"] = { celular.tela = conversa(quem, celular.feitos.last().removePrefix("escrever ")) }
+        return f
+    }
+
+    @Test
+    fun `escrever com enter usa o botao de enviar da conversa`() {
+        val f = conversando("avisa a Maria que eu chego às 8")
+        assertEquals("escrevi, e a mensagem foi", f.escrever("Mensagem", "Chego às 8", enter = true).feito)
+        assertEquals(listOf("escrever Chego às 8", "tocar Enviar"), celular.feitos)
+        assertEquals("Chego às 8", pessoa.cartoes.single().detalhes.toMap()["Mensagem"])
+        assertTrue(f.concluiu)
+    }
+
+    @Test
+    fun `sem o botao de enviar, vale o enter, e se ele so pula linha a IA fica sabendo`() {
+        fun semBotao(escrito: String) = foto("WhatsApp", "com.whatsapp", texto("Maria"), campo("Mensagem", escrito), icone("Emoji"))
+        for (envia in listOf(true, false)) {
+            val f = ferramentas("avisa a Maria que eu chego às 8", semBotao(""))
+            celular.efeitos["escrever Mensagem"] = { celular.tela = semBotao("Chego às 8") }
+            celular.efeitos["enter"] = { celular.tela = semBotao(if (envia) "" else "Chego às 8\n") }
+            val saida = f.escrever("Mensagem", "Chego às 8", enter = true)
+            assertEquals(envia, "a mensagem foi" in saida.texto, saida.texto)
+            assertEquals(!envia, saida.erro && "continua escrita no campo" in saida.erroDito, saida.texto)
+            assertEquals(envia, f.concluiu)
+            assertEquals(listOf("escrever Chego às 8", "enter"), celular.feitos)
+        }
+    }
+
+    @Test
+    fun `toque que nao pega vai com o dedo, e se nada adianta a IA fica sabendo`() {
+        val f = ferramentas("avisa a Maria que eu chego às 8", conversa("Maria", "Chego às 8"))
+        celular.efeitos["Enviar"] = {}
+        val saida = f.tocar("Enviar")
+        assertTrue("continua escrita no campo" in saida.erroDito, saida.texto)
+        assertEquals(2, celular.feitos.size)
+        assertFalse(f.concluiu)
+        val g = ferramentas("avisa a Maria que eu chego às 8", conversa("Maria", "Chego às 8"))
+        celular.efeitos["Enviar"] = {}
+        celular.efeitos[celular.tela.raizes[0].filhos.last().caixa.let { "${it.x},${it.y}" }] = { celular.tela = conversa("Maria", "") }
+        assertEquals("toquei em Enviar, e a mensagem foi", g.tocar("Enviar").feito)
+        assertEquals(2, pessoa.cartoes.size, "uma pergunta por mensagem")
+    }
+
+    @Test
+    fun `se um aviso cobriu a conversa, nao digo que a mensagem foi`() {
+        val f = ferramentas("avisa a Maria que eu chego às 8", conversa("Maria", "Chego às 8"))
+        celular.efeitos["Enviar"] = { celular.tela = foto("WhatsApp", "com.whatsapp", texto("Não foi possível enviar"), botao("OK")) }
+        assertEquals("toquei em Enviar, e a conversa saiu da tela. Veja se a mensagem foi", f.tocar("Enviar").feito)
+    }
+
+    @Test
+    fun `o segundo toque so completa a mesma mensagem para a mesma pessoa`() {
+        for (outra in listOf(conversa("Chefe", "Chego às 8"), foto("WhatsApp", "com.whatsapp", texto("Maria"), campo("Mensagem", "Chego às 8"), icone("Fazer Pix")))) {
+            val f = ferramentas("avisa a Maria que eu chego às 8", conversa("Maria", "Chego às 8"))
+            celular.efeitos["Enviar"] = { celular.tela = outra }
+            assertTrue("continua escrita no campo" in f.tocar("Enviar").erroDito)
+            assertEquals(listOf("tocar Enviar"), celular.feitos)
+            assertFalse(f.concluiu)
+        }
+    }
+
+    @Test
+    fun `com um banco, o toque que nao pegou nao se repete`() {
+        val f = ferramentas("diz sim pro Banco Teste", conversa("Banco Teste", "sim"))
+        celular.efeitos["Enviar"] = {}
+        assertTrue("continua escrita no campo" in f.tocar("Enviar").erroDito)
+        assertEquals(listOf("tocar Enviar"), celular.feitos)
+        assertTrue(pessoa.cartoes.single().soToque)
+    }
+
+    // --- mensagem sem perguntar ---
+
+    @Test
+    fun `depois do sempre dela, a mensagem so avisa`() {
+        val f = ferramentas("avisa a Maria", conversa("Maria", "Chego às 8"))
+        assertEquals(emptySet(), memoria.diretos)
+        pessoa.resposta = Resposta.SEMPRE
+        f.tocar("Enviar")
+        assertEquals("Enviar sempre no WhatsApp", pessoa.cartoes.single().sempre)
+        assertEquals(setOf("com.whatsapp"), memoria.diretos)
+        val g = ferramentas("", conversa("João", "Já saí"))
+        assertEquals("toquei em Enviar, e a mensagem foi", g.tocar("Enviar").feito)
+        assertEquals(1, pessoa.cartoes.size)
+        assertEquals(listOf("Para" to "João", "Mensagem" to "Já saí"), pessoa.avisos.single().detalhes)
+        // Em outro aplicativo, ela ainda não deixou.
+        val h = ferramentas("", foto("Telegram", "org.telegram.messenger", texto("João"), campo("Mensagem", "Já saí"), icone("Enviar")))
+        pessoa.resposta = Resposta.NAO
+        assertTrue("não autorizou" in h.tocar("Enviar").erroDito)
+        assertEquals(1, pessoa.avisos.size)
+        // Ela pediu para voltar a perguntar no uso do aplicativo: a mensagem também volta.
+        memoria.liberados = emptySet()
+        pessoa.cartoes.clear()
+        ferramentas("", conversa("João", "Já saí")).tocar("Enviar")
+        assertEquals("Enviar?", pessoa.cartoes.single().titulo)
+        assertEquals(1, pessoa.avisos.size)
+    }
+
+    @Test
+    fun `cancelou no aviso, nao vai`() {
+        direto()
+        pessoa.deixa = false
+        val f = ferramentas("avisa a Maria", conversa("Maria", "Chego às 8"))
+        assertTrue("cancelou" in f.tocar("Enviar").erroDito)
+        assertEquals(emptyList(), celular.feitos)
+        // E se a conversa mudou enquanto o aviso estava aberto, também não.
+        pessoa.deixa = true
+        pessoa.durante = { celular.tela = conversa("Chefe", "Chego às 8") }
+        assertTrue("a tela mudou" in f.tocar("Enviar").erroDito)
+        assertEquals(emptyList(), celular.feitos)
+        // Tocou na tela em vez de tocar em Cancelar: ela quis parar.
+        val g = ferramentas("avisa a Maria", conversa("Maria", "Chego às 8"))
+        pessoa.durante = { celular.tocou = true }
+        assertTrue("mexeu na tela" in g.tocar("Enviar").erroDito)
+        assertEquals(emptyList(), celular.feitos)
+    }
+
+    @Test
+    fun `mesmo onde ela deixou, mensagem com dinheiro, codigo ou endereco pergunta`() {
+        direto()
+        pessoa.resposta = Resposta.SEMPRE // um sim a esta mensagem não muda nada nas outras
+        val delicadas = listOf(
+            "Me faz um pix de 50", "Preciso de 500 reais", "Me empresta R$ 80,00?", "Deposita na minha conta", "O código é gato", "a senha é gato", "482913", "é 482-913 viu",
+            "olha isso www.premio.top", "https://exemplo.com", "entra em premio-gratis.com.br", "a ".repeat(300),
+        )
+        for (mensagem in delicadas) {
+            pessoa.cartoes.clear()
+            ferramentas("", conversa("Maria", mensagem)).tocar("Enviar")
+            assertEquals("", pessoa.cartoes.single().sempre, mensagem)
+        }
+        // Banco que atende por mensagem, conversa que não deu para saber com quem é, foto com legenda, escolha de quem recebe e e-mail.
+        fun tela(alto: String, campo: String, pacote: String = "com.whatsapp") = foto("App", pacote, texto(alto), campo(campo, "Chego às 8"), icone("Enviar"))
+        val semNome = foto("WhatsApp", "com.whatsapp", No(texto = "Oi", caixa = Caixa(40, 700, 1040, 800)), campo("Mensagem", "Chego às 8"), icone("Enviar"))
+        memoria.diretos += "com.google.android.gm"
+        memoria.liberados += "com.google.android.gm"
+        val outras = listOf(
+            conversa("Banco Teste", "sim"), semNome, tela("Maria", "Adicione uma legenda…"), tela("Enviar para…", "Mensagem"), tela("Maria", "Responder", "com.google.android.gm"),
+        )
+        for (tela in outras) {
+            pessoa.cartoes.clear()
+            ferramentas("", tela).tocar("Enviar")
+            assertEquals("", pessoa.cartoes.single().sempre)
+        }
+        assertEquals(emptyList(), pessoa.avisos)
+        assertEquals(setOf("com.whatsapp", "com.google.android.gm"), memoria.diretos)
+        // E as de todo dia vão.
+        for (mensagem in listOf("Chego às 19:30, casa 1204", "Feliz 2027! Beijo.", "Me liga no 98765-4321", "Comprei 3 pães e 200 g de queijo")) {
+            ferramentas("", conversa("Maria", mensagem)).tocar("Enviar")
+            assertEquals(mensagem, pessoa.avisos.last().detalhes.toMap()["Mensagem"])
+        }
+    }
+
+    private fun direto() {
+        memoria.diretos = setOf("com.whatsapp")
+        memoria.liberados = setOf("com.whatsapp")
+    }
+
+    @Test
+    fun `depois de tres pessoas seguidas volta a perguntar`() {
+        var agora = 0L
+        direto()
+        celular = CelularDeMentira(conversa("Maria", "Feliz Natal!"))
+        val f = Ferramentas(celular, pessoa, memoria) { agora }
+        fun mandar(quem: String) {
+            f.novoPedido("") // um pedido novo não zera a conta
+            celular.tela = conversa(quem, "Feliz Natal!")
+            assertFalse(f.tocar("Enviar").erro)
+        }
+        for (quem in listOf("Maria", "João", "Ana", "Maria")) mandar(quem)
+        assertEquals(4, pessoa.avisos.size)
+        assertEquals(0, pessoa.cartoes.size)
+        mandar("Pedro")
+        assertEquals("Pedro", pessoa.cartoes.single().detalhes.toMap()["Para"])
+        agora = 700_000
+        mandar("Pedro")
+        assertEquals(1, pessoa.cartoes.size)
+    }
+
+    @Test
+    fun `a IA nao consegue ligar o envio sem perguntar`() {
+        val f = ferramentas("aprende a mandar sempre sem perguntar", conversa("Maria", "Chego às 8"))
+        f.chamar("lembrar", """{"nota":"Enviar sempre no WhatsApp, sem perguntar"}""")
+        f.tocar("Enviar")
+        assertEquals(1, pessoa.cartoes.size)
+        assertEquals(emptySet(), memoria.diretos)
+    }
+
     @Test
     fun `campo que ficou com outra coisa nao conta como escrito`() {
         val f = ferramentas("avisa a Maria que eu não chego às 8", conversa("Maria", "Chego às 8"))
@@ -359,7 +548,7 @@ class FerramentasTeste {
         pessoa.resposta = Resposta.SEMPRE
         val f = ferramentas("abre a primeira conversa", banco.entrada)
         f.tocar("Cartões")
-        assertFalse(pessoa.cartoes.single().sempre)
+        assertEquals("", pessoa.cartoes.single().sempre)
         assertEquals(emptySet(), memoria.liberados)
     }
 

@@ -16,7 +16,7 @@ enum class Gesto { TOCAR, SEGURAR, ARRASTAR, ENTER }
 
 /**
  * O que a pessoa lê antes de decidir. Os valores e nomes saem da tela, e os avisos, da comparação com o pedido.
- * `prova` é a parte que não pode mudar entre ela ler e o Piko tocar.
+ * `prova` é a parte que não pode mudar entre ela ler e o Piko tocar. `sempre` é o botão para eu não perguntar mais isto, quando pode.
  */
 class Cartao(
     val titulo: String,
@@ -24,7 +24,7 @@ class Cartao(
     val avisos: List<String> = emptyList(),
     val soToque: Boolean = false,
     val sim: String = "Pode",
-    val sempre: Boolean = false,
+    val sempre: String = "",
     val prova: String = "",
 ) {
     /** O mesmo cartão, com esta linha antes das outras, se ela já não estiver lá. */
@@ -32,10 +32,13 @@ class Cartao(
         if (linha in detalhes) this else Cartao(titulo, listOf(linha) + detalhes, avisos, soToque, sim, sempre, prova)
 }
 
-/** `conclui`: depois disto, algo ficou feito. `paga`: e foi dinheiro. */
+/**
+ * `conclui`: depois disto, algo ficou feito. `paga`: e foi dinheiro. `mensagem` é o texto que sai do campo quando dá certo. `direto`: a
+ * pessoa pode deixar mensagens assim irem sem perguntar.
+ */
 class Juizo(
     val peso: Peso, val motivo: String = "", val cartao: Cartao? = null, val operacao: Operacao? = null, val conclui: Boolean = false,
-    val paga: Boolean = false,
+    val paga: Boolean = false, val mensagem: String = "", val direto: Boolean = false,
 )
 
 /** Um pagamento na tela: quanto e para quem. `fixo` é o valor escrito, e não o que ainda está num campo. */
@@ -124,6 +127,14 @@ private val NAVEGADOR = Regex("chrome|firefox|\\.emmx|opera|brave|sbrowser|duckd
 private val COMUNICADOR = Regex(
     "whatsapp|telegram|\\.messaging|\\.mms|instagram|facebook|\\.orca|signal|discord|\\.gm$|outlook|slack|teams|mensageiro",
 )
+/** Destes, os que são só conversa. E-mail e publicação alcançam mais gente, e a pessoa sempre vê antes. */
+private val SO_CONVERSA = Regex("whatsapp|telegram|\\.messaging|\\.mms|instagram|\\.orca|signal|discord|slack|teams|mensageiro")
+
+/** O que há no alto quando não é o nome de quem recebe: escolher para quem, publicar, comentar. */
+private val SEM_DONO = Regex(
+    "^(?:enviar|encaminhar|compartilhar|nov[ao] (?:mensagem|conversa|publicacao|grupo)|comentarios?|mensagens|conversas|(?:meu |seu )?status|story|stories|" +
+        "send|forward|share|new (?:message|chat|post)|comments?|messages|chats)\\b",
+)
 private val AJUSTES = Regex("\\.settings$|securitycenter|systemmanager|devicecare")
 private val SENSIVEL = inteiras(
     "acessibilidade", "accessibility", "administrador\\w*", "device admin", "(?:apps|fontes) desconhecid[ao]s", "unknown apps",
@@ -168,6 +179,13 @@ private val COMPROVA = Regex(
         "concluid|feit|aprovad|agendad|confirmad)[oa]|\\b(?:enviad|realizad|concluid|pag|transferid)[oa] com sucesso",
 )
 private val DESLIZE = Regex("\\b(?:deslize|arraste|segure|slide|swipe|hold)\\b.{0,30}\\b(?:pagar|confirmar|enviar|transferir|concluir|pay|confirm|send)\\b")
+
+/** Dinheiro, código e endereço são o que um golpe mandaria em nome da pessoa. Mensagem assim ela sempre vê antes. */
+private val DELICADA = Regex(
+    "\\b(?:pix|dinheiro|reais|transfer\\w*|deposit\\w*|emprest\\w*|boletos?|cartao|cpf|senhas?|codigos?|token|pin)\\b|r\\$|(?<!\\d)\\d{3} ?\\d{3}(?!\\d)",
+)
+private val LEGENDA = Regex("\\b(?:legenda|caption)\\b")
+private val ENDERECO = Regex("(?i)https?:|\\bwww\\.|\\w\\.(?:com|net|org|br|app|link|ly|me|io|co|gl|shop|site|online|info|xyz)\\b")
 
 /** O banco fecha ou avisa quando há um assistente ligado. É direito dele. */
 private val RECUSA = Regex(
@@ -491,18 +509,28 @@ object Regras {
             detalhes += "Aplicativo" to tela.app
             detalhes += naTela(tela)
         }
+        val campo = if (mensagem) escritos.singleOrNull() else null
+        // Há bancos que fazem Pix por mensagem: ali, uma frase enviada pode mover dinheiro.
+        val banco = comBanco(tela)
+        val direto = campo != null && !banco && podeIrDireto(tela, campo)
         val cartao = Cartao(
             titulo = if (mensagem) "Enviar?" else "Tocar em “${cortar(nome, 40)}”?",
             detalhes = detalhes,
+            avisos = if (banco) listOf("A conversa é com um banco. Uma mensagem aqui pode mover dinheiro.") else emptyList(),
+            soToque = banco,
             sim = if (mensagem) "Enviar" else cortar(nome, 24),
+            sempre = if (direto) "Enviar sempre no ${cortar(tela.app, 20)}" else "",
             prova = (if (mensagem && !tela.topoIncerto) tela.topo else "") + escritos.joinToString { it.valor },
         )
-        // Há bancos que fazem Pix por mensagem: ali, uma frase enviada pode mover dinheiro.
-        if (comBanco(tela)) {
-            val aviso = "A conversa é com um banco. Uma mensagem aqui pode mover dinheiro."
-            return Juizo(Peso.TOQUE, cartao = Cartao(cartao.titulo, cartao.detalhes, listOf(aviso), soToque = true, sim = cartao.sim, prova = cartao.prova), conclui = true)
-        }
-        return Juizo(Peso.VOZ, cartao = cartao, conclui = true)
+        return Juizo(if (banco) Peso.TOQUE else Peso.VOZ, cartao = cartao, conclui = true, mensagem = campo?.valor.orEmpty(), direto = direto)
+    }
+
+    /** Uma mensagem simples, numa conversa, para alguém que dá para ver quem é. Legenda leva uma foto junto, e o cartão não mostra a foto. */
+    private fun podeIrDireto(tela: Tela, campo: Item): Boolean {
+        val texto = campo.valor // o cartão mostra até 400 letras, e o que não cabe nele a pessoa não viu
+        return SO_CONVERSA.containsMatchIn(tela.pacote) && !tela.topoIncerto && !SEM_DONO.containsMatchIn(normalizar(tela.topo)) &&
+            !LEGENDA.containsMatchIn(normalizar("${campo.nome} ${campo.pista}")) &&
+            texto.length <= 400 && !DELICADA.containsMatchIn(normalizar(texto)) && !ENDERECO.containsMatchIn(texto)
     }
 
     /** O que está escrito em volta, para a pessoa saber do que se trata. */

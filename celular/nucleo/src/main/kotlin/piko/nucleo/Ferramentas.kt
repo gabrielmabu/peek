@@ -67,6 +67,10 @@ private val COMBINAM = listOf(
 ).map { (pedido, app) -> Regex("\\b(?:$pedido)\\b") to Regex(app) }
 private val FALA_DE_BANCO = Regex("\\b(?:pix|banco|transfer\\w*|pag(?:a|ar|ue|amento)|saldo|extrato|boletos?|faturas?|cartao|deposit\\w*)\\b")
 
+private const val DIRETO_PARA = 3 // pessoas
+private const val DIRETO_VALE = 600_000L
+private const val CONTINUA = "a mensagem continua escrita no campo: ela não foi enviada. Veja se há outro botão de enviar, ou peça para a pessoa tocar nele, com esperar_pessoa"
+
 /** Número no formato do WhatsApp. Sem código de país, assume o Brasil. */
 fun telefone(bruto: String): String {
     var n = bruto.filter { it.isDigit() }.trimStart('0')
@@ -78,7 +82,10 @@ fun telefone(bruto: String): String {
 /** O mesmo número do jeito que um campo do banco espera: DDD e número. */
 private fun semPais(numero: String) = if (numero.startsWith("55") && numero.length in 12..13) numero.drop(2) else numero
 
-class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, private val memoria: Memoria) {
+class Ferramentas(
+    private val celular: Aparelho, private val pessoa: Pessoa, private val memoria: Memoria,
+    private val relogio: () -> Long = { System.nanoTime() / 1_000_000 },
+) {
     var pedido = ""
         private set
     private var ouvi = true // o pedido passou por mim, e dá para comparar com a tela
@@ -116,6 +123,7 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
     private var ultima: Tela? = null
     private var imagem: Pair<Imagem, String>? = null // e a tela que ela mostrava
     private var antesDasFotos: Tela? = null // quem abriu a janela de escolher fotos
+    private val foiDireto = mutableMapOf<String, Long>() // para quem mandei sem perguntar, e quando
 
     fun novoPedido(texto: String, ouvi: Boolean = true) {
         pedido = texto
@@ -362,7 +370,7 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
         Regras.proibido(tela, celular.meuPacote)?.let { throw NaoDeu(it) }
         if (!temLicenca(tela)) {
             val banco = Regras.banco(tela.app, tela.pacote)
-            val cartao = Cartao("Usar o ${tela.app}?", listOf("Vale até" to "o fim deste pedido"), sim = "Pode", sempre = !banco)
+            val cartao = Cartao("Usar o ${tela.app}?", listOf("Vale até" to "o fim deste pedido"), sim = "Pode", sempre = if (banco) "" else "Sempre pode")
             when (pessoa.autorizar(cartao)) {
                 Resposta.NAO -> throw NaoDeu("a pessoa não quer que eu mexa no ${tela.app}")
                 Resposta.SEMPRE -> if (!banco) memoria.liberados += tela.pacote
@@ -403,8 +411,7 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
             if (juizo.conclui) autorizada = null // uma autorização, um pagamento
             return item to juizo
         }
-        val inteiro = if (temLicenca(tela)) cartao else cartao.com("Aplicativo" to tela.app)
-        if (pessoa.autorizar(inteiro) == Resposta.NAO) throw NaoDeu("a pessoa não autorizou. Não tente de novo: pergunte o que mudar")
+        decidir(tela, juizo, if (temLicenca(tela)) cartao else cartao.com("Aplicativo" to tela.app))
         celular.pessoaTocou() // o dedo dela no cartão não é interrupção
         var mesmo: Item? = null
         for (vez in 1..5) {
@@ -418,6 +425,32 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
         autorizada = if (juizo.conclui) null else juizo.operacao?.let { tela.pacote to it }
         if (juizo.paga) pagando = juizo.operacao?.valores.orEmpty()
         return mesmo to juizo
+    }
+
+    /** Pergunta à pessoa. Ou só avisa, se é uma mensagem num aplicativo em que ela já deixou as mensagens irem direto. */
+    private fun decidir(tela: Tela, juizo: Juizo, cartao: Cartao) {
+        if (juizo.direto && tela.pacote in memoria.diretos && temLicenca(tela) && poucos("${tela.pacote} ${tela.topo}")) {
+            if (!pessoa.avisar(cartao)) throw NaoDeu("a pessoa cancelou o envio. Não tente de novo: pergunte o que mudar")
+            if (celular.pessoaTocou()) throw NaoDeu("a pessoa mexeu na tela antes de a mensagem ir, e ela não foi. Veja como ficou e pergunte se é para mandar")
+            return
+        }
+        when (pessoa.autorizar(cartao)) {
+            Resposta.NAO -> throw NaoDeu("a pessoa não autorizou. Não tente de novo: pergunte o que mudar")
+            Resposta.SEMPRE -> if (juizo.direto) {
+                memoria.diretos += tela.pacote
+                memoria.liberados += tela.pacote
+            }
+            Resposta.SIM -> Unit
+        }
+    }
+
+    /** Uma tela que engane a IA não pode escrever para a agenda inteira: depois de umas pessoas seguidas, volto a perguntar. */
+    private fun poucos(quem: String): Boolean {
+        val agora = relogio()
+        foiDireto.values.removeIf { agora - it > DIRETO_VALE }
+        if (quem !in foiDireto && foiDireto.size >= DIRETO_PARA) return false
+        foiDireto[quem] = agora
+        return true
     }
 
     /** O mesmo gesto na mesma tela não dá outro resultado, e cada volta gasta o tempo e o dinheiro da pessoa. */
@@ -441,11 +474,53 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
         exigirLigado(achado)
         if (achado.nome.length > 2) semInsistir("tocar ${achado.id}${achado.nome}", tela) // num teclado, repetir é normal
         val (item, juizo) = permitir(tela, achado, gesto)
+        if (juizo.mensagem.isNotEmpty() && !segurar) {
+            if (!enviar(juizo, item!!)) throw NaoDeu("toquei em “${cortar(achado.nome, 60)}”, mas $CONTINUA")
+            return "toquei em ${cortar(achado.nome.ifEmpty { achado.id }, 60)}, ${enviada()}"
+        }
         val antes = ler().forma
         if (!celular.tocar(item!!.no, segurar)) throw NaoDeu("o aplicativo não aceitou o toque em “${item.nome}”")
         anotarConclusao(juizo)
         if (achado.nome.length > 2) esperarMudar(antes)
         return "toquei em ${cortar(item.nome.ifEmpty { item.id }, 60)}"
+    }
+
+    /**
+     * Envia a mensagem que a pessoa autorizou e confere se ela saiu do campo. O botão vem antes do Enter, que em muita conversa só pula linha.
+     * Há toque que se perde: enquanto esta mensagem, para esta pessoa, continua na tela, tocar de novo é o que ela já autorizou.
+     */
+    private fun enviar(juizo: Juizo, item: Item): Boolean {
+        fun foi(fez: Boolean) = (fez && saiu(juizo.mensagem)).also { if (it) anotarConclusao(juizo) }
+        fun botao(): No? {
+            val tela = ler()
+            return tela.itens.singleOrNull { it.tipo == Tipo.BOTAO && it.no.ligado && mesmoEnvio(julgar(tela, it, Gesto.TOCAR, ""), juizo) }?.no
+        }
+        val enter = item.tipo == Tipo.CAMPO
+        fun oQueElaViu() = foi(if (enter) celular.enter(item.no) else celular.tocar(item.no, false))
+        if (juizo.peso == Peso.TOQUE) return oQueElaViu() // com um banco, uma vez só
+        if (!enter && oQueElaViu()) return true
+        if (enter && botao()?.let { foi(celular.tocar(it, false)) } == true) return true
+        if (botao()?.let { foi(celular.tocarEm(it.caixa.x, it.caixa.y)) } == true) return true
+        return enter && oQueElaViu()
+    }
+
+    /** Sem o campo na tela, não dá para saber: pode ter aberto um aviso por cima. */
+    private fun enviada() = if (ler().itens.any { it.tipo == Tipo.CAMPO }) "e a mensagem foi" else "e a conversa saiu da tela. Veja se a mensagem foi"
+
+    private fun mesmoEnvio(agora: Juizo, antes: Juizo) =
+        agora.mensagem == antes.mensagem && agora.peso == antes.peso && agora.cartao?.prova == antes.cartao?.prova
+
+    /** A mensagem deixa o campo quando vai. Enquanto continua lá, a IA não pode dizer que mandou. */
+    private fun saiu(mensagem: String): Boolean {
+        fun escrita() = ler().itens.any { it.tipo == Tipo.CAMPO && it.valor == mensagem }
+        for (i in 1..6) {
+            if (!escrita()) {
+                celular.esperarQuieta() // enquanto a tela se ajeita, o campo some por um instante
+                if (!escrita()) return true
+            }
+            celular.dormir(300)
+        }
+        return false
     }
 
     /** Num celular ocupado, a tela nova demora. Se a IA recebesse a antiga, tocaria de novo. */
@@ -514,6 +589,10 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
         if (!enter) return recado
         if (!certo) throw NaoDeu("$recado. Não apertei Enter")
         val (item, juizo) = permitir(depois, ficou ?: campo, Gesto.ENTER)
+        if (juizo.mensagem.isNotEmpty()) {
+            if (!enviar(juizo, item!!)) throw NaoDeu("$recado, mas $CONTINUA")
+            return "$recado, ${enviada()}"
+        }
         if (!celular.enter(item!!.no)) throw NaoDeu("$recado, mas o Enter não funcionou neste campo")
         anotarConclusao(juizo)
         return "$recado e apertei Enter"

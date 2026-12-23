@@ -58,6 +58,12 @@ class PikoServico : AccessibilityService() {
         principal.postDelayed(fechaPagina, 500)
     }
 
+    /** A pessoa não me quer ligado: só volto quando ela pedir. */
+    fun desligar() {
+        atendimento?.config?.ligar = false
+        disableSelf()
+    }
+
     /** Quem está na frente agora. */
     fun frente() = windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isFocused }?.root?.packageName?.toString().orEmpty()
 
@@ -76,6 +82,7 @@ class PikoServico : AccessibilityService() {
         principal.removeCallbacksAndMessages(null)
         atendimento?.encerrar()
         atendimento = null
+        pagina?.refazer()
         return super.onUnbind(quem)
     }
 

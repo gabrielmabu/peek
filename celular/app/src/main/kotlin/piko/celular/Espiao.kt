@@ -1,5 +1,7 @@
 package piko.celular
 
+import android.app.Activity
+import android.graphics.Rect
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
@@ -17,11 +19,13 @@ object Espiao {
         return JSONArray(listOf(canto[0] + vista.width / 2, canto[1] + vista.height / 2))
     }
 
-    fun ligado(mascote: View) = contar("ligado", JSONObject().put("mascote", centro(mascote)))
+    private fun JSONObject.com(mascote: View) = put("mascote", centro(mascote)).put("visivel", mascote.visibility == View.VISIBLE)
+
+    fun ligado(mascote: View) = contar("ligado", JSONObject().com(mascote))
 
     fun tela(acesa: Boolean) = contar("tela", JSONObject().put("acesa", acesa))
 
-    fun fechou(mascote: View) = contar("fechou", JSONObject().put("mascote", centro(mascote)))
+    fun fechou(mascote: View) = contar("fechou", JSONObject().com(mascote))
 
     /** O que está escrito no painel, onde fica cada botão e onde o mascote pousou. */
     fun painel(quadro: ViewGroup, mascote: View) {
@@ -34,7 +38,19 @@ object Espiao {
             }
         }
         olhar(quadro)
-        contar("painel", JSONObject().put("textos", textos).put("botoes", botoes).put("mascote", centro(mascote)))
+        contar("painel", JSONObject().put("textos", textos).put("botoes", botoes).com(mascote))
+    }
+
+    /** Rola a tela do Piko até o botão com este nome e conta onde ele ficou. Quem toca nele é o teste. */
+    fun achar(tela: Activity, nome: String) {
+        fun procurar(vista: View): View? = when (vista) {
+            is ViewGroup -> (0 until vista.childCount).firstNotNullOfOrNull { procurar(vista.getChildAt(it)) }
+            is TextView -> vista.takeIf { it.isClickable && it.text.toString() == nome }
+            else -> null
+        }
+        val botao = procurar(tela.window.decorView)
+        botao?.requestRectangleOnScreen(Rect(0, -3 * botao.height, botao.width, 4 * botao.height), true)
+        contar("achou", JSONObject().put("onde", botao?.let(::centro) ?: JSONObject.NULL))
     }
 
     fun cartao(cartao: Cartao) {

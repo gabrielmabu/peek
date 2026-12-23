@@ -46,6 +46,14 @@ class Config(contexto: Context) : Memoria, Gasto {
         get() = guardado.getStringSet("apelidos", emptySet())!!.toSet()
         set(valor) = guardado.edit().putStringSet("apelidos", valor).apply()
 
+    /**
+     * O mascote fica na tela o tempo todo? Escondido, ele só aparece junto do painel. Quem pede tudo na conversa com o Claude não precisa dele,
+     * até criar a tarefa que deixa falar direto com o Piko.
+     */
+    var boneco: Boolean
+        get() = guardado.getBoolean("boneco", ia != PLANO || tarefa.pronta)
+        set(valor) = guardado.edit().putBoolean("boneco", valor).apply()
+
     /** O Claude do plano já chegou aqui com a chave deste celular? */
     var claudeVeio: Boolean
         get() = guardado.getBoolean("claudeVeio", false)
@@ -82,6 +90,10 @@ class Config(contexto: Context) : Memoria, Gasto {
     override var liberados: Set<String>
         get() = guardado.getStringSet("liberados", emptySet())!!.toSet()
         set(valor) = guardado.edit().putStringSet("liberados", valor).apply()
+
+    override var diretos: Set<String>
+        get() = guardado.getStringSet("diretos", emptySet())!!.toSet()
+        set(valor) = guardado.edit().putStringSet("diretos", valor).apply()
 
     override var desligo: Map<String, Boolean>
         get() = JSONObject(guardado.getString("desligo", "{}")!!).let { lido -> lido.keys().asSequence().associateWith(lido::getBoolean) }

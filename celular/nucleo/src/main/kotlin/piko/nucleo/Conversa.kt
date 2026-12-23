@@ -40,6 +40,8 @@ class Conversa(
         override fun autorizar(cartao: Cartao, segundos: Long) =
             pessoa.autorizar(cartao, minOf(segundos, conector.resta())).also { relator.perguntou(cartao, it) }
 
+        override fun avisar(cartao: Cartao, segundos: Long) = pessoa.avisar(cartao, segundos).also { relator.avisou(cartao, it) }
+
         override fun esperar(recado: String, segundos: Long, pronto: () -> Boolean) = pessoa.esperar(recado, minOf(segundos, conector.resta()), pronto)
     }
     private val ferramentas = Ferramentas(celular, ouvida, memoria)

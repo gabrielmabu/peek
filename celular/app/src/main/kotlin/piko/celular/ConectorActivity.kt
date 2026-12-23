@@ -70,14 +70,15 @@ class ConectorActivity : Pagina() {
         )
         etapa(
             "3. Cole a chave",
-            "Quando ele perguntar como entrar, escolha a chave de API (API key) e cole. Se essa opção não aparecer, escolha entrar sem login (No sign-in) e " +
-                "ponha um cabeçalho (Request headers, às vezes dentro de Advanced) de nome x-api-key, com a chave no valor.",
+            "Em “Método de login” (Authentication), escolha “Chave de API” (API key) e cole. Deixe o “Enviar como” do jeito que está. Esta chave é uma senha " +
+                "que eu criei aqui para o Claude me achar, e não custa nada.\n\nSe essa opção não aparecer, escolha entrar sem login (No sign-in) e, em " +
+                "“Outras opções” (Advanced), adicione um cabeçalho extra (Request headers) de nome x-api-key, com a chave no valor.",
             true, "Copiar a chave" to { copiar("Chave copiada", chave, secreto = true) },
         )
         etapa(
             "4. Deixe sempre permitido",
-            "Na página do conector, em permissões das ferramentas (Tool permissions), escolha sempre permitir (Always allow). Sem isso, o Claude para a cada " +
-                "toque e espera você na outra tela. Antes de enviar, pagar ou apagar, quem pergunta sou eu, aqui.",
+            "Na página do conector, em “Permissões” (Tool permissions), escolha “Sempre permitir” (Always allow) em todos os grupos. Sem isso, o Claude para " +
+                "a cada toque e espera você na outra tela. Antes de enviar, pagar ou apagar, quem pergunta sou eu, aqui.",
             false,
         )
         etapa(
@@ -87,14 +88,16 @@ class ConectorActivity : Pagina() {
         )
     }
 
-    /** O pedido falado com o mascote, sem abrir o Claude. É outra coisa a ligar, e só faz sentido depois do conector. */
+    /** O pedido falado comigo, sem abrir o Claude. É outra coisa a ligar, e só faz sentido depois do conector. */
     private fun falando() {
         val tarefa = config.tarefa
         lista.addView(texto("Falar comigo, sem abrir o Claude", 20f, forte = true), embaixo(28))
         if (tarefa.pronta) {
             return etapa(
-                "Pode falar comigo", "Toque no mascote e fale: eu chamo o Claude, e ele faz por aqui. Ele leva um tempo para começar.",
-                false, "Esquecer" to { config.tarefa = Tarefa("", ""); refazer() }, pronta = true,
+                "Pode falar comigo",
+                (if (config.boneco) "Toque no boneco e fale" else "Mostre o boneco e toque nele, ou ligue “Chamar pelo nome”, na primeira tela") +
+                    ": eu chamo o Claude, e ele faz por aqui. Ele leva um tempo para começar.",
+                false, "Esquecer" to { guardar(Tarefa("", "")) }, pronta = true,
             )
         }
         etapa(
@@ -121,7 +124,12 @@ class ConectorActivity : Pagina() {
         if (nova.endereco == antes.endereco && nova.ficha == antes.ficha) {
             return Toast.makeText(this, "O que está copiado não é o endereço nem a ficha da tarefa.", Toast.LENGTH_LONG).show()
         }
-        config.tarefa = nova
+        guardar(nova)
+    }
+
+    private fun guardar(tarefa: Tarefa) {
+        config.tarefa = tarefa
+        PikoServico.vivo?.atendimento?.mostrarBoneco() // com a tarefa pronta, ele passa a servir para alguma coisa
         refazer()
     }
 

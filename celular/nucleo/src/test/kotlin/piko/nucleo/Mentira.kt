@@ -61,6 +61,15 @@ fun conversa(nome: String, escrito: String, vararg nos: No) = foto(
 fun conversaCom(nome: String, mensagens: List<No>, escrito: String = "") =
     conversa(nome, escrito, No(rolavel = true, lista = true, filhos = mensagens, caixa = Caixa(0, 210, 1080, 2100)))
 
+/** A mesma tela com os campos vazios: é como a conversa fica depois de a mensagem ir. */
+fun Foto.enviada(): Foto {
+    fun copia(no: No): No = No(
+        if (no.editavel) "" else no.texto, no.descricao, no.dica, no.recurso, no.caixa, no.clicavel, no.editavel, no.marcavel, no.marcado, no.rolavel,
+        no.senha, no.ligado, no.visivel, no.selecionado, no.focado, no.filhos.map(::copia), no.origem, no.abre, no.lista,
+    )
+    return Foto(pacote, app, raizes.map(::copia), altura, teclado, bloqueado)
+}
+
 open class CelularDeMentira(var tela: Foto) : Aparelho {
     override val meuPacote = "io.github.gabrielmabu.piko"
     val feitos = mutableListOf<String>()
@@ -83,7 +92,7 @@ open class CelularDeMentira(var tela: Foto) : Aparelho {
 
     private fun fazer(oque: String, chave: Any?): Boolean {
         feitos += oque
-        efeitos[chave]?.invoke()
+        efeitos[chave]?.invoke() ?: if (chave == "Enviar") tela = tela.enviada() else Unit
         return true
     }
 
@@ -153,7 +162,9 @@ open class CelularDeMentira(var tela: Foto) : Aparelho {
 class PessoaDeMentira(var resposta: Resposta = Resposta.SIM) : Pessoa {
     val cartoes = mutableListOf<Cartao>()
     val prazos = mutableListOf<Long>()
+    val avisos = mutableListOf<Cartao>()
     var durante: () -> Unit = {}
+    var deixa = true
     var termina = true
     var desistiu = 0
 
@@ -162,6 +173,12 @@ class PessoaDeMentira(var resposta: Resposta = Resposta.SIM) : Pessoa {
         prazos += segundos
         durante()
         return resposta
+    }
+
+    override fun avisar(cartao: Cartao, segundos: Long): Boolean {
+        avisos += cartao
+        durante()
+        return deixa
     }
 
     override fun esperar(recado: String, segundos: Long, pronto: () -> Boolean): Boolean {
@@ -209,6 +226,7 @@ class PresencaDeMentira : Presenca {
 }
 
 class MemoriaDeMentira(override var notas: List<String> = emptyList(), override var liberados: Set<String> = emptySet()) : Memoria {
+    override var diretos = emptySet<String>()
     override var desligo = mapOf("br.teste.banco" to false)
 }
 

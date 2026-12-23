@@ -69,9 +69,15 @@ class Relator(
 
     @Synchronized
     fun perguntou(cartao: Cartao, resposta: Resposta) {
-        val detalhes = cartao.detalhes.joinToString(", ") { (nome, valor) -> "$nome: ${cortar(valor, 80)}" }
-        linhas += "Cartão “${cartao.titulo}” ${discreto(detalhes)}. Resposta: ${resposta.name.lowercase()}"
+        linhas += "Cartão “${cartao.titulo}” ${detalhes(cartao)}. Resposta: ${resposta.name.lowercase()}"
     }
+
+    @Synchronized
+    fun avisou(cartao: Cartao, foi: Boolean) {
+        linhas += "${if (foi) "Mandei sem perguntar" else "Ia mandar sem perguntar, e não fui"}. ${detalhes(cartao)}"
+    }
+
+    private fun detalhes(cartao: Cartao) = discreto(cartao.detalhes.joinToString(", ") { (nome, valor) -> "$nome: ${cortar(valor, 80)}" })
 
     /** `tela` é o que ele via. Só entra quando algo não deu certo: é aí que ela explica. */
     @Synchronized

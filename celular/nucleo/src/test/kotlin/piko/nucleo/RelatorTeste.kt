@@ -57,10 +57,21 @@ class RelatorTeste {
         assertTrue(relato[2].startsWith("1. tocar Anexar → NÃO DEU: não achei “Anexar” na tela ("), relato[2])
         assertTrue(relato[3].startsWith("   Na tela: WhatsApp | Ana Moura | t1 campo Mensagem = Oi"), relato[3])
         assertEquals("Cartão “Enviar?” Para: Ana Moura, Mensagem: Oi. Resposta: sim", relato[4])
-        assertTrue(relato[5].startsWith("2. tocar Enviar → toquei em Enviar ("), relato[5])
+        assertTrue(relato[5].startsWith("2. tocar Enviar → toquei em Enviar, e a mensagem foi ("), relato[5])
         assertEquals("Piko: Mandei para a Ana.", relato[6])
-        assertEquals("IA: claude-sonnet-5-6, 3 chamadas, 30000 lidos (27000 repetidos), 300 escritos, cerca de R$ 0,07", relato[7])
+        assertEquals("   Na tela: WhatsApp | Ana Moura | t1 campo Mensagem (vazio) | t2 botão Enviar", relato[7])
+        assertEquals("IA: claude-sonnet-5-6, 3 chamadas, 30000 lidos (27000 repetidos), 300 escritos, cerca de R$ 0,07", relato[8])
         assertEquals(listOf(1000, 1000, 1000), somados)
+    }
+
+    @Test
+    fun `mensagem que foi sem perguntar tambem fica anotada`() {
+        val celular = CelularDeMentira(conversa("Ana Moura", "Chego já"))
+        val passos = Roteiro(chama("tocar", """{"alvo":"Enviar","segurar":false}"""), Cerebro.Resposta("Mandei para a Ana.", emptyList(), Cerebro.Fim.NORMAL))
+        val memoria = MemoriaDeMentira().apply { diretos = setOf("com.whatsapp") }.apply { liberados = diretos }
+        Conversa(celular, PessoaDeMentira(), memoria, presenca, relator) { passos }.ouvir("avisa a Ana que eu chego já")
+        assertTrue(presenca.fim.await(5, TimeUnit.SECONDS))
+        assertTrue("Mandei sem perguntar. Para: Ana Moura, Mensagem: Chego já" in guardados.single().lines(), guardados.single())
     }
 
     @Test

@@ -150,25 +150,38 @@ private fun mesmaLinha(a: No, b: No): Boolean {
     return juntos * 2 > minOf(a.caixa.altura, b.caixa.altura)
 }
 
+// “há 8 min”, “21 h”, “18:41”, “online”: numa lista de conversas, isto muda sozinho, e a linha continua a mesma.
+private val RELOGIO = Regex("(?i)\\b(?:h[áa] )?\\d+ ?(?:s|seg|segundos?|min|minutos?|h|horas?)\\b|\\b\\d{1,2}:\\d{2}\\b|\\b(?:agora|online)\\b")
+
 /** Transforma o que o Android conta em uma lista curta, com nomes que não mudam de uma leitura para outra. */
 class Leitor {
     private val conhecidos = mutableMapOf<String, String>()
+    private var antes = emptyMap<String, String>() // na última leitura, a linha sem as horas -> a marca dela
     private var proximo = 1
 
     fun ler(foto: Foto): Tela {
         val itens = mutableListOf<Item>()
         foto.raizes.forEach { percorrer(it, itens, Vizinhos(), false) }
+        val usaveis = itens.filter { it.tipo != Tipo.TEXTO }
         val vezes = mutableMapOf<String, Int>()
-        for (item in itens) {
-            if (item.tipo == Tipo.TEXTO) continue
-            val cara = "${foto.pacote} ${item.tipo} ${item.no.recurso} ${normalizar(item.nome)}"
-            item.marca = "$cara #${vezes.merge(cara, 1, Int::plus)}"
-            item.id = conhecidos.getOrPut(item.marca) { "t${proximo++}" }
+        fun cara(item: Item, nome: String) = "${foto.pacote} ${item.tipo} ${item.no.recurso} $nome"
+        for (item in usaveis) item.marca = cara(item, normalizar(item.nome)).let { "$it #${vezes.merge(it, 1, Int::plus)}" }
+        val marcas = usaveis.mapTo(mutableSetOf()) { it.marca }
+        val semHora = usaveis.groupBy { cara(it, normalizar(it.nome.replace(RELOGIO, ""))) }.filterValues { it.size == 1 }.mapValues { it.value.single() }
+        // Só mudou a hora? É a mesma linha, com o mesmo id: a IA ainda vai tocar nela pelo que viu há pouco.
+        for ((linha, item) in semHora) {
+            val velha = antes[linha] ?: continue
+            if (item.marca !in conhecidos && velha !in marcas) conhecidos.remove(velha)?.let { conhecidos[item.marca] = it }
         }
+        for (item in usaveis) item.id = conhecidos.getOrPut(item.marca) { "t${proximo++}" }
+        antes = semHora.mapValues { it.value.marca }
         return Tela(foto, itens)
     }
 
-    fun esquecer() = conhecidos.clear()
+    fun esquecer() {
+        conhecidos.clear()
+        antes = emptyMap()
+    }
 
     /** O que está escrito em volta de quem não traz nome: na mesma linha, ou no único irmão que tem texto. */
     private class Vizinhos(val naLinha: String = "", val unico: String = "")
@@ -191,8 +204,10 @@ class Leitor {
                 val emVolta = perto.naLinha.ifEmpty { rotulo?.nome.orEmpty() }.ifEmpty { perto.unico }
                 val descricao = if (tipo == Tipo.CAMPO) numaLinha(no.descricao) else ""
                 val nome = listOf(numaLinha(no.dica), descricao, emVolta, if (tipo == Tipo.CAMPO) "" else escrito).firstOrNull { it.isNotEmpty() }.orEmpty()
-                // O navegador às vezes devolve o nome do campo no lugar do valor, ou depois dele: “50, Quantidade”.
-                val valor = if (no.senha || escrito == nome || escrito == emVolta) "" else esconderCodigos(escrito.removeSuffix(", $nome"))
+                // O navegador às vezes devolve o nome do campo no lugar do valor, ou depois dele: “50, Quantidade”. E o WhatsApp diz que há
+                // “Mensagem” escrito no campo vazio, que se chama “Escrever mensagem”.
+                val vazio = escrito == nome || escrito == emVolta || (no.dica.isEmpty() && escrito.none(Char::isDigit) && contem(escrito, descricao))
+                val valor = if (no.senha || vazio) "" else esconderCodigos(escrito.removeSuffix(", $nome"))
                 por(tipo, nome, valor)
                 rotulo?.campo = saida.last()
                 return
@@ -234,7 +249,10 @@ class Leitor {
     private fun fundo(texto: No, campo: No) = texto.caixa.altura > campo.caixa.altura * 3
 
     private fun vizinhos(no: No, irmaos: List<No>): Vizinhos {
-        val textos = irmaos.filter { it !== no && (no.marcavel || !fundo(it, no)) }.map { it to textosDentro(it, comEle = true) }.filter { it.second.isNotEmpty() }
+        // Os botões ao lado do campo de uma conversa não são o nome dele. O que o programador lhe deu diz mais, e não muda.
+        val soTexto = no.editavel && ":id/" in no.recurso && pista(no.recurso).isNotEmpty()
+        val textos = irmaos.filter { it !== no && (no.marcavel || !fundo(it, no)) && !(soTexto && it.clicavel) }
+            .map { it to textosDentro(it, comEle = true) }.filter { it.second.isNotEmpty() }
         val naLinha = textos.filter { mesmaLinha(it.first, no) }.joinToString(" ") { it.second }
         return Vizinhos(cortar(naLinha, 80), cortar(textos.singleOrNull()?.second.orEmpty(), 80))
     }

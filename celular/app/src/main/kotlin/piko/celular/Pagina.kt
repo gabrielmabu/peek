@@ -22,16 +22,17 @@ abstract class Pagina : Activity() {
 
     override fun onCreate(guardado: Bundle?) {
         super.onCreate(guardado)
-        lista = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        lista = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(20), dp(20), dp(28))
+        }
         val rola = ScrollView(this).apply {
             isFillViewport = true
-            clipToPadding = false
             addView(lista)
             // Até o Android 14, quem desvia das barras é o sistema, e o ouvinte abaixo nem é chamado.
-            setPadding(dp(20), dp(20), dp(20), dp(28))
             setOnApplyWindowInsetsListener { v, bordas ->
                 val b = bordas.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime() or WindowInsets.Type.displayCutout())
-                v.setPadding(dp(20) + b.left, dp(20) + b.top, dp(20) + b.right, dp(28) + b.bottom)
+                v.setPadding(b.left, b.top, b.right, b.bottom)
                 bordas
             }
         }

@@ -112,6 +112,9 @@ interface Pessoa {
     /** Sem resposta em tantos `segundos`, é não. */
     fun autorizar(cartao: Cartao, segundos: Long = 180): Resposta
 
+    /** Mostra por uns `segundos` o que vai ser feito, sem perguntar. Devolve false se ela cancelou, ou se não dava para ela ver. */
+    fun avisar(cartao: Cartao, segundos: Long = 3): Boolean
+
     /** Mostra o recado e espera. Devolve false se ela desistiu ou se os `segundos` passaram. */
     fun esperar(recado: String, segundos: Long = 300, pronto: () -> Boolean): Boolean
 
@@ -125,6 +128,9 @@ enum class Resposta { NAO, SIM, SEMPRE }
 interface Memoria {
     var notas: List<String>
     var liberados: Set<String>
+
+    /** Em quais aplicativos a mensagem vai sem perguntar. Só o dedo da pessoa, no cartão, põe um aqui. */
+    var diretos: Set<String>
 
     /** O Piko se desliga quando este aplicativo abre? Vale a escolha da pessoa, ou a recusa que ele viu. O resto segue a regra. */
     var desligo: Map<String, Boolean>

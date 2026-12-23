@@ -89,13 +89,20 @@ class InicioActivity : Pagina() {
             )
         }
         val escuta = config.peloNome && Build.VERSION.SDK_INT >= Escuta.ANDROID
-        passo("Microfone", if (escuta) "Fica aberto com a tela acesa, esperando o meu nome." else "Só abre quando você toca no mascote ou quando ele faz uma pergunta.", tem(Manifest.permission.RECORD_AUDIO), "Permitir") { pedir(Manifest.permission.RECORD_AUDIO) }
-        val vivo = PikoServico.vivo != null
-        if (!vivo && PikoServico.permitido(this) && !Volta.liberada(this)) {
+        val abre = when {
+            escuta -> "Fica aberto com a tela acesa, esperando o meu nome."
+            config.boneco -> "Só abre quando você toca no boneco ou quando eu faço uma pergunta."
+            else -> "Só abre quando eu faço uma pergunta."
+        }
+        passo("Microfone", abre, tem(Manifest.permission.RECORD_AUDIO), "Permitir") { pedir(Manifest.permission.RECORD_AUDIO) }
+        val vivo = PikoServico.vivo
+        if (vivo != null) {
+            etapa("Ver e tocar na tela", "É o que deixa o Piko usar os aplicativos por você.", false, "Desligar" to vivo::desligar, pronta = true)
+        } else if (PikoServico.permitido(this) && !Volta.liberada(this)) {
             passo("Ver e tocar na tela", "O celular me parou, mas a chave ficou ligada. Na tela que vai abrir, desligue o Piko e ligue de novo.", false, "Abrir", ::abrirAcessibilidade)
         } else {
-            passo("Ver e tocar na tela", "É o que deixa o Piko usar os aplicativos por você.", vivo, "Ligar", ::explicarAcessibilidade)
-            if (!vivo && !Volta.liberada(this)) ajudaDaAcessibilidade()
+            passo("Ver e tocar na tela", "É o que deixa o Piko usar os aplicativos por você.", false, "Ligar", ::explicarAcessibilidade)
+            if (!Volta.liberada(this)) ajudaDaAcessibilidade()
         }
         partidaAutomatica()?.let { tela ->
             passo("Continuar ligado", "Este celular me desliga quando você fecha os aplicativos. Na lista que vai abrir, ligue o Piko.", null, "Abrir a lista") { abrir(tela) }
@@ -104,6 +111,16 @@ class InicioActivity : Pagina() {
         comOBanco()
 
         titulo("Se quiser")
+        passo(
+            "Boneco na tela",
+            if (config.boneco) "Ele fica por cima dos aplicativos, e é só tocar nele para falar comigo." else
+                "Está escondido, e eu continuo ligado. Ele só aparece enquanto eu trabalho, junto do botão de parar.",
+            null, if (config.boneco) "Esconder" else "Mostrar",
+        ) {
+            config.boneco = !config.boneco
+            PikoServico.vivo?.atendimento?.mostrarBoneco()
+            refazer()
+        }
         passo("Contatos", "Para achar “a Maria” pelo nome. O número não vai para a IA.", tem(Manifest.permission.READ_CONTACTS), "Permitir") { pedir(Manifest.permission.READ_CONTACTS) }
         passo("Arquivos", "Para achar, enviar e mandar para a lixeira fotos e documentos. Ele nunca apaga sem o seu dedo.", Environment.isExternalStorageManager(), "Permitir") {
             abrir(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
@@ -195,8 +212,10 @@ class InicioActivity : Pagina() {
         val pronto = PikoServico.vivo != null && config.temIa && tem(Manifest.permission.RECORD_AUDIO)
         val fala = when {
             !pronto -> "Oi! Eu sou o Piko. Vamos me ligar?"
-            config.ia == Config.PLANO && !config.tarefa.pronta -> "Tudo pronto. Peça na conversa com o Claude."
-            else -> "Tudo pronto. Toque no mascote e fale."
+            config.boneco && (config.ia != Config.PLANO || config.tarefa.pronta) -> "Tudo pronto. Toque no boneco e fale."
+            config.peloNome -> "Tudo pronto. Diga “Piko” e o que precisa."
+            config.ia == Config.PLANO -> "Tudo pronto. Peça na conversa com o Claude."
+            else -> "Tudo pronto. Para falar comigo, mostre o boneco."
         }
         topo.addView(texto(fala, 24f, forte = true), LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(12) })
         lista.addView(topo)
@@ -370,6 +389,7 @@ class InicioActivity : Pagina() {
     private fun guardadas() {
         val notas = config.notas
         val liberados = config.liberados
+        val diretos = config.diretos intersect liberados
         if (notas.isEmpty() && liberados.isEmpty()) return
         titulo("O que ele guardou")
         notas.forEach { nota ->
@@ -382,15 +402,36 @@ class InicioActivity : Pagina() {
         quadro {
             addView(texto("Aplicativos que ele usa sem perguntar", 17f, forte = true))
             addView(texto(liberados.joinToString("\n", transform = Nomes(context)::de), 16f, cor = Painel.CLARO).apply { setPadding(0, dp(4), 0, 0) })
-            addView(pilula("Voltar a perguntar", forte = false).apply { setOnClickListener { config.liberados = emptySet(); refazer() } }, embaixo(12))
+            addView(
+                pilula("Voltar a perguntar", forte = false).apply {
+                    setOnClickListener {
+                        config.liberados = emptySet()
+                        config.diretos = emptySet()
+                        refazer()
+                    }
+                },
+                embaixo(12),
+            )
         }
+        if (diretos.isEmpty()) return
+        etapa(
+            "Mensagens que vão sem perguntar",
+            "${diretos.joinToString(", ", transform = Nomes(this)::de)}. Antes de cada uma, mostro por três segundos para quem vai e o que diz, com o botão " +
+                "de cancelar. Se ela fala de dinheiro, leva código ou endereço de site, ou vai para um banco, eu pergunto.",
+            false, "Perguntar antes de enviar" to { config.diretos = emptySet(); refazer() },
+        )
     }
 
     private fun comoUsar() {
         titulo("Como falar com ele")
         quadro {
             addView(texto(EXEMPLOS, 17f).apply { setLineSpacing(dp(6).toFloat(), 1f) })
-            addView(texto("Toque no mascote para falar. Segure para escrever ou desligar. Arraste para mudar de lugar.", 16f, cor = Painel.CLARO).apply { setPadding(0, dp(12), 0, 0) })
+            val como = when {
+                config.boneco -> "Toque no boneco para falar. Segure para escrever ou desligar. Arraste para mudar de lugar."
+                config.ia == Config.PLANO -> "Peça assim na conversa com o Claude. Para falar direto comigo, mostre o boneco ou ligue “Chamar pelo nome”."
+                else -> "Para falar comigo, mostre o boneco ou ligue “Chamar pelo nome”."
+            }
+            addView(texto(como, 16f, cor = Painel.CLARO).apply { setPadding(0, dp(12), 0, 0) })
         }
         lista.addView(View(this), LinearLayout.LayoutParams(1, dp(8)))
     }

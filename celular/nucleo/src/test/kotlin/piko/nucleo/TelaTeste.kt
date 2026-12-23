@@ -73,6 +73,48 @@ class TelaTeste {
     }
 
     @Test
+    fun `a linha em que so a hora mudou continua com o mesmo id`() {
+        val leitor = Leitor()
+        fun ids(vararg nos: No) = leitor.ler(foto("Chat", "br.chat", *nos)).itens.associate { it.nome to it.id }
+        assertEquals(mapOf("Ana, Enviado há 7 min" to "t1", "João, Oi, 18:41" to "t2"), ids(linha("Ana", "Enviado há 7 min"), linha("João", "Oi", "18:41")))
+        assertEquals(mapOf("Ana, Enviado há 8 min" to "t1", "João, Oi, 18:42" to "t2"), ids(linha("Ana", "Enviado há 8 min"), linha("João", "Oi", "18:42")))
+        // Outra mensagem e outro valor são outra coisa, e a IA precisa ver.
+        assertEquals("t3", ids(linha("Ana", "Chegou?"), linha("João", "Oi", "18:42"))["Ana, Chegou?"])
+        assertEquals("t4", ids(linha("Pix", "R$ 10,00"))["Pix, R$ 10,00"])
+        assertEquals("t5", ids(linha("Pix", "R$ 20,00"))["Pix, R$ 20,00"])
+        // Duas linhas que só a hora separa: não dá para saber qual é qual.
+        assertEquals(listOf("t6", "t7"), ids(linha("Ana", "18:40"), linha("Ana", "18:41")).values.toList())
+        assertEquals(listOf("t7", "t8"), ids(linha("Ana", "18:41"), linha("Ana", "18:43")).values.toList())
+        // A antiga voltou junto da nova: cada uma com o seu.
+        assertEquals("t9", ids(linha("Rui", "18:40"))["Rui, 18:40"])
+        assertEquals("t9", ids(linha("Rui", "18:41"))["Rui, 18:41"])
+        assertEquals(mapOf("Rui, 18:40" to "t10", "Rui, 18:41" to "t9"), ids(linha("Rui", "18:40"), linha("Rui", "18:41")))
+    }
+
+    @Test
+    fun `os botoes ao lado nao dao nome ao campo da conversa`() {
+        fun nome(recurso: String, escrito: String = ""): String {
+            val campo = No(editavel = true, texto = escrito, recurso = recurso, caixa = Caixa(150, 2000, 900, 2130))
+            return escrito(icone("Câmera", caixa = Caixa(20, 2000, 140, 2130)), campo, icone("Galeria", caixa = Caixa(910, 2000, 1060, 2130))).single { "campo" in it }
+        }
+        assertEquals("t2 campo (sem nome: row thread composer) (vazio)", nome("com.app:id/row_thread_composer"))
+        assertEquals("t2 campo (sem nome: row thread composer) = Oi", nome("com.app:id/row_thread_composer", "Oi"))
+        // Sem um nome do programador, o que há em volta ainda ajuda. Numa página, o rótulo do campo pode ser tocável.
+        assertEquals("t2 campo Câmera Galeria (vazio)", nome(""))
+        assertEquals("t2 campo Câmera Galeria (vazio)", nome("campo_1"))
+    }
+
+    @Test
+    fun `campo vazio que diz o proprio nome continua vazio`() {
+        val vazio = No(editavel = true, descricao = "Escrever mensagem", texto = "Mensagem")
+        assertEquals(listOf("t1 campo Escrever mensagem (vazio)"), escrito(No(filhos = listOf(vazio), caixa = Caixa(0, 0, 1080, 900))))
+        val exemplo = No(editavel = true, dica = "Ex.: 100,00", texto = "100")
+        assertEquals(listOf("t1 campo Ex.: 100,00 = 100"), escrito(No(filhos = listOf(exemplo), caixa = Caixa(0, 0, 1080, 900))))
+        val cheio = No(editavel = true, descricao = "Escrever mensagem", texto = "Recebi a mensagem")
+        assertEquals(listOf("t1 campo Escrever mensagem = Recebi a mensagem"), escrito(No(filhos = listOf(cheio), caixa = Caixa(0, 0, 1080, 900))))
+    }
+
+    @Test
     fun `nome da conversa sai do alto da tela`() {
         assertEquals("Maria Silva", ler(conversa("Maria Silva", "Oi", linha("Bom dia", "10:00"))).topo)
     }

@@ -69,10 +69,35 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
         windowAnimations = android.R.style.Animation_Toast
     }
     private var aberto = false
-    private var emCima = false
+    private var noAlto = false // o painel de agora pede: o teclado fica embaixo
+    private val emCima get() = noAlto || naConversa
     private var fala: Pair<TextView, TextView>? = null // o texto e o botão, enquanto o painel é uma fala
     private var vez = 0
     private var voo: ValueAnimator? = null
+
+    /** O mascote fica na tela mesmo sem o painel? */
+    var fica = true
+        set(sim) {
+            field = sim
+            mostrarMascote()
+        }
+
+    /** Com o celular bloqueado o mascote some: quem está com ele na mão pode não ser o dono. */
+    var bloqueado = false
+        set(sim) {
+            field = sim
+            mostrarMascote()
+        }
+
+    /** A pessoa está na conversa com o Claude. Embaixo, o painel taparia o campo onde ela escreve. */
+    var naConversa = false
+        set(sim) {
+            if (field == sim) return
+            field = sim
+            if (!aberto) return
+            girou()
+            pousarNoQuadro()
+        }
 
     /** A pessoa tocou em algum lugar fora do Piko. */
     val tocaramFora = AtomicBoolean(false)
@@ -96,6 +121,7 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
         mascote.systemGestureExclusionRects = listOf(Rect(0, 0, lado, lado))
         medida = inteira()
         voltarParaCasa(voando = false)
+        mostrarMascote()
         janelas.addView(mascote, lugarDoMascote)
         telas.registerDisplayListener(aoGirar, principal)
         quadro.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> if (aberto) pousarNoQuadro() }
@@ -214,17 +240,28 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
                 *cartao.avisos.map(::aviso).toTypedArray(),
             )
             linha(botao("Não", forte = false, decidir(Resposta.NAO)), botao(cartao.sim, forte = true, decidir(Resposta.SIM)))
-            if (cartao.sempre) addView(botao("Sempre pode", forte = false, decidir(Resposta.SEMPRE)), margem(8))
+            if (cartao.sempre.isNotEmpty()) addView(botao(cartao.sempre, forte = false, decidir(Resposta.SEMPRE)), margem(8))
             if (dica.isNotEmpty()) addView(texto(dica, 14f, cor = CLARO).apply { gravity = Gravity.CENTER }, margem(10))
         }
         if (BuildConfig.DEBUG) Espiao.cartao(cartao)
+    }
+
+    /** Uma mensagem que vai sem perguntar. Devolve como contar os segundos: refazer o painel perderia um toque em “Cancelar”. */
+    fun avisar(cartao: Cartao, cancelar: () -> Unit): (Long) -> Unit {
+        val titulo = texto("", 21f, forte = true)
+        mostrar {
+            addView(titulo)
+            rolagem(*cartao.detalhes.map { (rotulo, valor) -> detalhe(rotulo, valor, grande = false) }.toTypedArray())
+            linha(botao("Cancelar", forte = false, cancelar))
+        }
+        return { faltam -> titulo.text = "Envio em $faltam…" }
     }
 
     private fun mostrar(emCima: Boolean = false, comTeclado: Boolean = false, montar: LinearLayout.() -> Unit) {
         fala = null
         quadro.removeAllViews()
         quadro.montar()
-        this.emCima = emCima
+        noAlto = emCima
         posicionar()
         lugarDoQuadro.flags = if (comTeclado) lugarDoQuadro.flags and LayoutParams.FLAG_NOT_FOCUSABLE.inv() else lugarDoQuadro.flags or LayoutParams.FLAG_NOT_FOCUSABLE
         lugarDoQuadro.softInputMode = if (comTeclado) LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE else LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED
@@ -245,11 +282,16 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
         fala = null
         janelas.removeView(quadro)
         quadro.removeAllViews()
-        voltarParaCasa()
+        mostrarMascote()
+        voltarParaCasa(voando = fica)
         if (BuildConfig.DEBUG) principal.postDelayed({ if (!aberto) Espiao.fechou(mascote) }, 800)
     }
 
     // --- o mascote e o lugar dele ---
+
+    private fun mostrarMascote() {
+        mascote.visibility = if (!bloqueado && (fica || aberto)) View.VISIBLE else View.GONE
+    }
 
     private fun voltarParaCasa(voando: Boolean = true) {
         val livre = livre()
@@ -261,7 +303,8 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
     private fun pousarNoQuadro() {
         val onde = ondeEstaOQuadro()
         val y = if (emCima) onde.bottom - servico.dp(10) else onde.top - lado + servico.dp(12)
-        voar(onde.right - lado - servico.dp(12), maxOf(y, livre().top), voando = true)
+        voar(onde.right - lado - servico.dp(12), maxOf(y, livre().top), voando = mascote.isShown)
+        mostrarMascote() // só agora, já no lugar
     }
 
     private fun voar(x: Int, y: Int, voando: Boolean) {

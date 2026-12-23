@@ -70,6 +70,7 @@ sealed interface Chamado {
  * a engoliu. O pedido começa onde começava.
  */
 fun semONome(texto: String, antes: String): String {
+    if (normalizar(antes).endsWith(" ${normalizar(texto)}")) return antes // engoliu também o começo do pedido
     val palavras = texto.trim().split(ESPACO)
     val primeira = normalizar(antes).substringBefore(' ')
     val onde = if (primeira.isEmpty()) 0 else palavras.take(3).indexOfFirst { normalizar(it) == primeira }
