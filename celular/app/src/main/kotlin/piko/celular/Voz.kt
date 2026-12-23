@@ -155,11 +155,11 @@ class Voz(private val contexto: Context) {
                 override fun onError(codigo: Int) = terminar("", problema(codigo))
             },
         )
+        // Sem pedir uma pausa maior no fim da frase: o Google a conta também antes da fala, e fecha na cara de quem ainda pensa.
         novo.startListening(
             Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR").putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, contexto.packageName)
-                .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500), // como Long, o Google ignora
+                .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, contexto.packageName),
         )
     }
 

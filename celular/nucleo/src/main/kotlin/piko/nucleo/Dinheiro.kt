@@ -15,6 +15,7 @@ private val POR_EXTENSO: Map<String, Int> = UNIDADES + mapOf("cem" to 100) +
 private val NA_TELA = Regex("(?:R\\$|US\\$|BRL|USD|€|\\$)\\s*(\\d[\\d.,]*)|(?<![\\d.,/])(\\d{1,3}(?:\\.\\d{3})*,\\d{2})(?![\\d.,%])")
 private val PALAVRA = Regex("r\\$|\\d[\\d.,]*|[a-z]+")
 private val MILHAR = Regex("\\d{1,3}(\\.\\d{3})+(,\\d+)?")
+private val CHAVE = Regex("\\(?\\b\\d{2}\\)?[ -]?9?\\d{4}[ -]?\\d{4}\\b|\\b\\d{3}\\.\\d{3}\\.\\d{3}-\\d{2}\\b|\\b\\d{11,14}\\b") // telefone, CPF ou CNPJ
 private val REAIS = setOf("real", "reais", "conto", "contos", "pila", "pilas", "pau", "paus")
 
 /** "1.234,56" vira 1234.56. Ponto sozinho com três casas é milhar, do jeito brasileiro. */
@@ -44,17 +45,22 @@ fun dinheiroFalado(texto: String): Set<Long> {
 private class Quantia(val centavos: Long, val dinheiro: Boolean)
 
 private fun quantias(texto: String): List<Quantia> {
-    val semAcento = java.text.Normalizer.normalize(texto, java.text.Normalizer.Form.NFKD).replace(Regex("\\p{M}+"), "")
+    val semChave = texto.replace(CHAVE, " chave ")
+    val semAcento = java.text.Normalizer.normalize(semChave, java.text.Normalizer.Form.NFKD).replace(Regex("\\p{M}+"), "")
     val palavras = PALAVRA.findAll(semAcento.lowercase()).map { it.value }.toList() + ""
     val achadas = mutableListOf<Quantia>()
     var total = 0.0
     var parte = 0.0
     var contando = false
     var cifrao = false
+    var artigo = false // o "um" de "um Pix" não é R$ 1
+    var ultimo = 0.0
+    var inteiro: Double? = null // em "dois e cinquenta", já ouvi o dois
     var reais: Double? = null // já ouvi "25 reais", e pode vir "e 50 centavos"
 
     fun fechar(unidade: String) {
-        val n = total + parte
+        val n = inteiro?.plus(parte / 100) ?: (total + parte)
+        inteiro = null
         val antes = reais
         reais = null
         when {
@@ -66,7 +72,7 @@ private fun quantias(texto: String): List<Quantia> {
             antes != null && n < 100 -> achadas += Quantia(((antes + n / 100) * 100).roundToLong(), true)
             else -> {
                 antes?.let { achadas += Quantia((it * 100).roundToLong(), true) }
-                achadas += Quantia((n * 100).roundToLong(), false)
+                if (!artigo) achadas += Quantia((n * 100).roundToLong(), false)
             }
         }
         total = 0.0
@@ -75,7 +81,7 @@ private fun quantias(texto: String): List<Quantia> {
         cifrao = false
     }
 
-    for (p in palavras) {
+    for ((n, p) in palavras.withIndex()) {
         val valor = if (p.firstOrNull()?.isDigit() == true) numero(p) else POR_EXTENSO[p]?.toDouble()
         when {
             p == "r$" -> {
@@ -83,13 +89,26 @@ private fun quantias(texto: String): List<Quantia> {
                 cifrao = true
             }
             valor != null -> {
-                if (contando && p[0].isDigit() && parte > 0) fechar("")
+                // "Vinte e dois" é um número só. Em "dois e vinte", que não desce, o segundo são os centavos.
+                if (contando && (p[0].isDigit() && parte > 0 || valor >= ultimo)) {
+                    if (palavras[n - 1] == "e" && valor < 100 && inteiro == null) {
+                        inteiro = total + parte
+                        total = 0.0
+                        parte = 0.0
+                    } else {
+                        fechar("")
+                    }
+                }
+                artigo = !contando && p in setOf("um", "uma")
                 parte += valor
+                ultimo = valor
                 contando = true
             }
             p == "mil" -> {
                 total += (if (parte > 0) parte else 1.0) * 1000
                 parte = 0.0
+                ultimo = 1000.0
+                artigo = false
                 contando = true
             }
             p == "e" -> Unit

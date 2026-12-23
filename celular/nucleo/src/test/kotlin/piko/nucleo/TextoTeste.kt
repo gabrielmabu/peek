@@ -52,10 +52,19 @@ class TextoTeste {
             "manda dez conto pro Zé" to setOf(1000L),
             "manda 50 centavos" to setOf(50L),
             "manda cinquenta" to setOf(5000L),
-            "manda um pix pra Maria" to setOf(100L), // só o "um": sem outra pista, é o que dá para saber
+            "manda dois e cinquenta pra Ana" to setOf(250L),
+            "manda 2 e 50 pra Ana" to setOf(250L),
+            "manda vinte e dois e noventa pra Ana" to setOf(2290L),
+            "manda vinte e dois pra Ana" to setOf(2200L),
+            "paga dois mil quinhentos e cinquenta e um" to setOf(255100L),
+            "manda um real pra Ana" to setOf(100L),
+            "manda 50 pro 11 98765-4321" to setOf(5000L),
+            "manda trinta pro (11) 987654321 e avisa a Ana" to setOf(3000L),
         )
         for ((frase, valores) in casos) assertEquals(valores, dinheiroFalado(frase), frase)
-        assertEquals(emptySet(), dinheiroFalado("manda pix pra Maria"))
+        for (semValor in listOf("manda um pix pra Maria", "manda uma mensagem", "faz um pix pro CPF 123.456.789-09", "faz o pix pro 11987654321")) {
+            assertEquals(emptySet(), dinheiroFalado(semValor), semValor)
+        }
     }
 
     @Test

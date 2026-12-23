@@ -417,9 +417,13 @@ def deitado(pessoa):
     def girar(vez, largura, altura):
         """Gira e diz se o cartão continua inteiro na tela."""
         celular("settings", "put", "system", "user_rotation", str(vez))
+        celular("cmd", "window", "user-rotation", "lock", str(vez))  # no Android 14, só o ajuste não gira
         painel = pessoa.painel("Não")
+        if not painel:
+            print("\n".join(t for t in celular("dumpsys", "window", "displays").splitlines() if "otation" in t)[:1500])
         cartao.update(painel or {})
         lugares = [*cartao["botoes"].values(), cartao["mascote"]]
+        time.sleep(1)  # a tela ainda está girando
         fotografar(f"girou-{vez}")
         return painel and all(0 < x < largura and 0 < y < altura for x, y in lugares)
 
@@ -621,11 +625,17 @@ def sair_de_cena(pessoa):
     conferir("deixou o banco aberto", BANCO in na_frente)
 
 
-def janelas():
-    """Onde estão o mascote e o painel, sem perguntar ao Piko."""
-    blocos = celular("dumpsys", "window", "windows").split("  Window #")
-    nossos = [b for b in blocos if " Piko}" in b.split("\n")[0] and "ACCESSIBILITY_OVERLAY" in b]
-    return [tuple(map(int, re.search(r"rame=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\] last", b).groups())) for b in nossos]
+def janelas(quantas):
+    """Onde estão o mascote e o painel, sem perguntar ao Piko. Espera até serem tantas quantas se quer."""
+    limite = time.monotonic() + 20
+    while True:
+        blocos = celular("dumpsys", "window", "windows").split("  Window #")
+        nossos = [b for b in blocos if " Piko}" in b.split("\n")[0]]
+        if len(nossos) == quantas or time.monotonic() > limite:
+            break
+        time.sleep(0.3)
+    lugar = r"rame=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\] last"
+    return [tuple(map(int, re.search(lugar, b).groups())) for b in nossos]
 
 
 def entregue(_):
@@ -642,15 +652,14 @@ def entregue(_):
     fotografar("entregue-inicio")
     celular("settings", "put", "secure", "enabled_accessibility_services", SERVICO)
     celular("settings", "put", "secure", "accessibility_enabled", "1")
-    time.sleep(6)
-    mascote = janelas()
+    mascote = janelas(1)
     print("   JANELAS:", mascote, flush=True)
     conferir("o mascote apareceu", len(mascote) == 1)
     esquerda, cima, direita, baixo = mascote[0]
+    time.sleep(1)
     toque(((esquerda + direita) // 2, (cima + baixo) // 2))
-    time.sleep(3)
+    conferir("o toque no mascote abre o painel", len(janelas(2)) == 2)
     fotografar("entregue-ouvindo")
-    conferir("o toque no mascote abre o painel", len(janelas()) == 2)
 
 
 # As duas partes não dependem uma da outra: no GitHub, cada uma roda num celular, ao mesmo tempo.
