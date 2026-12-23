@@ -323,6 +323,12 @@ def _trechos(trechos: list[tuple[int, int]], ate_quantos: int) -> str:
     return f"{ditos} e mais {sobra} trechos" if sobra > 0 else ditos
 
 
+def _recusadas(planilha: Excel) -> dict:
+    if not planilha.recusadas:
+        return {}
+    return {"aviso": f"virou texto, porque só aceito conta e função comum em inglês: {planilha.recusadas[:5]}"}
+
+
 @dataclass
 class Lancamento:
     """O que a IA fez numa tela de cadastro, para conferir antes de gravar."""
@@ -1523,43 +1529,77 @@ class Ferramentas(Mesa, Pastas, Ensino):
 
         return self._demorado("salvar a planilha", fazer)
 
+    def _pode_trocar(self, planilha: Excel, celula: str, linhas: int, colunas: int, de: str = "") -> None:
+        """Se já há algo no lugar, quem decide é a pessoa."""
+        ocupadas = planilha.ocupadas(celula, linhas, colunas)
+        detalhes = [
+            *([("De", de)] if de else []),
+            ("Para", f"{planilha.folha.Name}, a partir de {celula}"),
+            ("Tamanho", f"{linhas} linhas"),
+            ("Atenção", "o Excel não desfaz isso"),
+        ]
+        if ocupadas and not self.autorizar(f"Trocar {ocupadas} célula(s) que já têm conteúdo?", detalhes):
+            raise NaoDeu("a pessoa não autorizou trocar o que já estava lá")
+
     def _excel_copiar(self, aba: str, intervalo: str, para_aba: str, celula: str) -> dict:
         self._excel_livre()
-        origem = self.excel().na_aba(aba)
+        origem, destino = self.excel().na_aba(aba), self.excel().na_aba(para_aba)
         linhas, colunas = origem.tamanho(intervalo)
-        ocupadas = self.excel().na_aba(para_aba).ocupadas(celula, linhas, colunas)
-        if ocupadas and not self.autorizar(
-            f"Trocar {ocupadas} célula(s) que já têm conteúdo?",
-            [
-                ("De", f"{aba or 'aba aberta'}, {intervalo}"),
-                ("Para", f"{para_aba or 'aba aberta'}, a partir de {celula}"),
-                ("Tamanho", f"{linhas} linhas"),
-                ("Atenção", "o Excel não desfaz isso"),
-            ],
-        ):
-            raise NaoDeu("a pessoa não autorizou trocar o que já estava lá")
-        return {"colado_em": origem.copiar(intervalo, para_aba, celula), "linhas": linhas, "arquivo_salvo": False}
+        # Pelo nome: se a pessoa trocar de aba enquanto o cartão está aberto, continua sendo esta.
+        de, para = origem.folha.Name, destino.folha.Name
+        self._pode_trocar(destino, celula, linhas, colunas, f"{de}, {intervalo}")
+
+        def fazer(planilha: Excel) -> dict:
+            onde = planilha.na_aba(de).copiar(intervalo, para, celula)
+            return {"colado_em": onde, "linhas": linhas, "arquivo_salvo": False}
+
+        return self._demorado(f"copiar para {para}", fazer)
+
+    def _excel_trazer(self, planilha: str, aba: str, celula: str) -> dict:
+        if planilha not in self.planilhas:
+            raise NaoDeu("use ver_planilha antes")
+        self._excel_livre()
+        dados = self.planilhas[planilha]
+        if len(dados.linhas) * len(dados.colunas) > MAX_COPIA:
+            raise NaoDeu("o arquivo é grande demais para colar de uma vez")
+        linhas = [[como_texto(linha.get(c)) for c in dados.colunas] for linha in dados.linhas]
+        destino = self.excel().na_aba(aba)
+        para = destino.folha.Name
+        self._pode_trocar(destino, celula, len(linhas), len(dados.colunas), f"arquivo {planilha}")
+
+        def fazer(aberta: Excel) -> dict:
+            onde = aberta.na_aba(para).acrescentar(celula, linhas)
+            return {"colado_em": onde, "linhas": len(linhas), "arquivo_salvo": False} | _recusadas(aberta)
+
+        return self._demorado(f"colar o arquivo em {para}", fazer)
 
     def _excel_apagar_linhas(self, aba: str, coluna: str, valor: str) -> dict:
         self._excel_livre()
         planilha = self.excel().na_aba(aba)
-        trechos = planilha.linhas_com(coluna, valor)
+        nome, trechos = planilha.folha.Name, planilha.linhas_com(coluna, valor)
         quantas = sum(ate - de + 1 for de, ate in trechos)
         if not quantas:
             return {"apagadas": 0, "aviso": "nenhuma linha tem esse valor"}
         onde = _trechos(trechos, 5)
         detalhes = [
-            ("Aba", planilha.folha.Name),
+            ("Aba", nome),
             ("Onde", f"{coluna} = {valor}"),
             ("Linhas", onde),
             ("Atenção", "o Excel não desfaz isso"),
         ]
         if not self.autorizar(f"Excluir {quantas} linha(s) da planilha?", detalhes):
             raise NaoDeu("a pessoa não autorizou excluir")
-        if planilha.linhas_com(coluna, valor) != trechos:  # alguém mexeu na planilha com o cartão aberto
-            raise NaoDeu("a planilha mudou depois do cartão, e não excluí. Tente de novo")
-        planilha.apagar_linhas(list(trechos))
-        return {"apagadas": quantas, "linhas": onde, "arquivo_salvo": False}
+
+        def fazer(aberta: Excel) -> dict:
+            aberta.na_aba(nome)
+            if aberta.linhas_com(coluna, valor) != trechos:  # alguém mexeu na planilha com o cartão aberto
+                raise NaoDeu("a planilha mudou depois do cartão, e não excluí. Tente de novo")
+            aberta.apagar_linhas(list(trechos))
+            if sobraram := sum(ate - de + 1 for de, ate in aberta.linhas_com(coluna, valor)):
+                raise NaoDeu(f"{sobraram} de {quantas} linhas continuam lá. Pode haver um filtro ligado nesta aba")
+            return {"apagadas": quantas, "linhas": onde, "arquivo_salvo": False}
+
+        return self._demorado(f"excluir linhas de {nome}", fazer)
 
     def _excel_ler(self, intervalo: str, aba: str = "") -> dict:
         lido = self.excel().na_aba(aba).ler(intervalo)
@@ -1581,30 +1621,12 @@ class Ferramentas(Mesa, Pastas, Ensino):
         }
         return saida | ({"aviso": "não estão todas juntas"} if len(trechos) > 1 else {})
 
-    def _excel_trazer(self, planilha: str, aba: str, celula: str) -> dict:
-        if planilha not in self.planilhas:
-            raise NaoDeu("use ver_planilha antes")
-        dados = self.planilhas[planilha]
-        if len(dados.linhas) * len(dados.colunas) > MAX_COPIA:
-            raise NaoDeu("o arquivo é grande demais para colar de uma vez")
-        linhas = [[como_texto(linha.get(c)) for c in dados.colunas] for linha in dados.linhas]
-        return self._excel_escrever(celula, linhas, aba, continua=True) | {"linhas": len(linhas)}
-
-    def _excel_escrever(self, celula: str, linhas: list, aba: str = "", continua: bool = False) -> dict:
+    def _excel_escrever(self, celula: str, linhas: list, aba: str = "") -> dict:
         if not linhas or not any(linhas):
             raise NaoDeu("não há nada para escrever")
         planilha = self.excel().na_aba(aba)
-        ocupadas = planilha.ocupadas(celula, len(linhas), max(len(x) for x in linhas))
-        if ocupadas and not self.autorizar(
-            f"Trocar {ocupadas} célula(s) que já têm conteúdo?",
-            [("A partir de", celula), ("Tamanho", f"{len(linhas)} linhas"), ("Atenção", "o Excel não desfaz isso")],
-        ):
-            raise NaoDeu("a pessoa não autorizou trocar o que já estava lá")
-        escrever = planilha.acrescentar if continua else planilha.escrever
-        saida = {"escrito_em": escrever(celula, linhas), "arquivo_salvo": False}
-        if planilha.recusadas:
-            saida["aviso"] = f"virou texto, porque só aceito conta e função comum em inglês: {planilha.recusadas[:5]}"
-        return saida
+        self._pode_trocar(planilha, celula, len(linhas), max(len(x) for x in linhas))
+        return {"escrito_em": planilha.escrever(celula, linhas), "arquivo_salvo": False} | _recusadas(planilha)
 
     def _excel_grafico(self, intervalo: str, tipo: str, titulo: str) -> dict:
         return {"grafico": self.excel().grafico(intervalo, tipo, titulo)}

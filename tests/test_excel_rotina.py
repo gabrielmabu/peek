@@ -37,6 +37,8 @@ class ExcelFalso:
         return self.d.get("ocupadas", 0)
 
     def copiar(self, *args):
+        if self.d.get("espera"):
+            self.d["pode"].wait(5)
         self.d["feito"].append(("copiar", *args))
         return "A500:X1199"
 
@@ -45,6 +47,7 @@ class ExcelFalso:
 
     def apagar_linhas(self, trechos):
         self.d["feito"].append(("apagar", trechos))
+        self.d["trechos"] = self.d.get("sobra", [])
 
     def atualizar(self):
         self.d["pode"].wait(5)
@@ -124,7 +127,7 @@ def test_trazer_cola_o_arquivo_inteiro_sem_passar_pela_conversa(rotina, tmp_path
     arquivo.write_text("LIQ;Nota;Cliente\n101672;374517-002;Água & Cia\n101673;374518-002;\n", encoding="utf-8")
     d["f"].planilhas["p1"] = ler_planilha(str(arquivo))
     saida, erro = usar("excel_trazer", planilha="p1", aba="DE PARA", celula="A500")
-    assert not erro and saida["linhas"] == 2 and saida["escrito_em"] == "A500:C501"
+    assert not erro and saida["linhas"] == 2 and saida["colado_em"] == "A500:C501"
     linhas = [["101672", "374517-002", "Água & Cia"], ["101673", "374518-002", ""]]
     assert ("acrescentar", "A500", linhas) in d["feito"]
     assert usar("excel_trazer", planilha="p9", aba="", celula="A1")[1]
@@ -133,10 +136,12 @@ def test_trazer_cola_o_arquivo_inteiro_sem_passar_pela_conversa(rotina, tmp_path
     assert not [x for x in d["feito"] if x[0] == "acrescentar"]
 
 
-def test_a_ia_nao_escolhe_como_escrever_por_fora_do_esquema(rotina):
+def test_se_a_pessoa_troca_de_aba_com_o_cartao_aberto_vale_a_do_cartao(rotina):
     usar, d = rotina
-    usar("excel_escrever", celula="A1", linhas=[["1"]], aba="", continua=True)
-    assert ("escrever", "A1", [["1"]]) in d["feito"]
+    d["ocupadas"] = 5
+    usar("excel_copiar", aba="", intervalo="A1:B2", para_aba="", celula="C1")
+    assert "BASE" in d["cartoes"][0][1]["Para"] and d["feito"][-1] == ("copiar", "A1:B2", "BASE", "C1")
+    assert d["feito"][-2] == ("aba", "BASE")
 
 
 def test_apagar_linhas_sempre_pergunta_e_confere_de_novo(rotina):
@@ -145,6 +150,9 @@ def test_apagar_linhas_sempre_pergunta_e_confere_de_novo(rotina):
     saida, erro = usar("excel_apagar_linhas", **pedido)
     titulo, detalhes = d["cartoes"][0]
     assert not erro and saida["apagadas"] == 4 and "Excluir 4" in titulo and detalhes["Linhas"] == "3 a 5, 9"
+    d["trechos"], d["sobra"] = [(3, 5), (9, 9)], [(3, 3)]
+    assert "1 de 4 linhas continuam" in usar("excel_apagar_linhas", **pedido)[0]["erro"]
+    d["trechos"], d["sobra"] = [(3, 5), (9, 9)], []
     d["feito"].clear()
     d["sim"] = False
     assert usar("excel_apagar_linhas", **pedido)[1]
@@ -153,6 +161,17 @@ def test_apagar_linhas_sempre_pergunta_e_confere_de_novo(rotina):
     assert not [x for x in d["feito"] if x[0] == "apagar"]
     d["trechos"] = []
     assert usar("excel_apagar_linhas", **pedido)[0]["apagadas"] == 0
+
+
+def test_colagem_pesada_nao_segura_a_conversa(rotina):
+    usar, d = rotina
+    d["pode"].clear()
+    d["espera"] = True
+    pedido = {"aba": "ETL", "intervalo": "A2:X701", "para_aba": "BASE", "celula": "A500"}
+    saida, erro = usar("excel_copiar", **pedido)
+    assert not erro and saida["situacao"] == "continua" and saida["agora"] == "excel_andamento"
+    d["pode"].set()
+    assert usar("excel_andamento")[0]["linhas"] == 700
 
 
 def test_atualizacao_longa_continua_e_avisa_quando_termina(rotina):

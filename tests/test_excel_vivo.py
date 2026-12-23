@@ -6,7 +6,7 @@ from decimal import Decimal
 import pytest
 
 from piko import excel_vivo
-from piko.excel_vivo import Excel, ExcelIndisponivel, _formula, _para_excel, como_texto
+from piko.excel_vivo import Excel, ExcelIndisponivel, _formula, _para_excel, _sem_reler, como_texto
 
 
 def test_formula_perigosa_vira_texto():
@@ -48,6 +48,14 @@ def test_valor_lido_vira_texto_sem_perder_algarismo():
     }  # fmt: skip
     for valor, texto in casos.items():
         assert como_texto(valor) == texto
+
+
+def test_valor_copiado_entra_igual_ao_que_saiu():
+    for valor in (12.5, None, True, "Água 20L", "", 46378.0):
+        assert _sem_reler(valor) == valor and type(_sem_reler(valor)) is type(valor)
+    for texto in ("0012", "374517-002", "3875", "=A1", "1/2", "TRUE", "-abc"):
+        assert _sem_reler(texto) == f"'{texto}"
+    assert _sem_reler(-2146826246) == "#N/A" and _sem_reler(-2146826281) == "#DIV/0!"
 
 
 # --- daqui para baixo, só com o pywin32 ---
@@ -254,9 +262,12 @@ def test_copia_so_os_valores_e_a_tabela_de_destino_cresce(excel):
     assert x.tamanho("A2:B3") == (2, 2)
     assert x.copiar("A2:B3", "Metas", "A3") == "A3:B4"
     assert [metas.valores.get((y, 1)) for y in range(1, 5)] == ["Mês", "Set", "Out", "Nov"]
-    assert metas.tabelas[0].cantos == (1, 1, 4, 3) and app.copiado is None and app.aberta == 0
+    assert metas.tabelas[0].cantos == (1, 1, 4, 3) and app.aberta == 0
     x.copiar("A2:B2", "Metas", "A2")
     assert metas.tabelas[0].cantos == (1, 1, 4, 3)  # dentro dela, não encolhe
+    app.folha.valores[2, 1], app.folha.valores[3, 1] = "0012", -2146826246
+    x.copiar("A2:A3", "Metas", "E1")
+    assert metas.valores[1, 5] == "0012" and metas.valores[2, 5] == "#N/A"
     with pytest.raises(ValueError, match="demais"):
         x.copiar("A:B", "Metas", "A1")
 

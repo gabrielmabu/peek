@@ -149,11 +149,11 @@ class Faixa(Objeto):
         ("NumberFormat", membro(GRAVAR, EXIGIDO)),
         ("Value", membro(LER, OPC)),
         ("Value", membro(GRAVAR, OPC, EXIGIDO)),
+        ("Value2", membro(LER)),
+        ("Value2", membro(GRAVAR, EXIGIDO)),
         *((n, membro(LER)) for n in ("Formula", "FormulaR1C1")),
         ("AutoFit", membro(CHAMAR)),
         ("Select", membro(CHAMAR)),
-        ("Copy", membro(CHAMAR, OPC)),
-        ("PasteSpecial", membro(CHAMAR, OPC, OPC, OPC, OPC)),
         ("Delete", membro(CHAMAR, OPC)),
         ("EntireRow", membro(LER, retorno=OBJETO)),
     )
@@ -226,6 +226,12 @@ class Faixa(Objeto):
         valores = tuple(tuple(self.folha.valores.get(p) for p in linha) for linha in self.celulas())
         return valores[0][0] if len(valores) == len(valores[0]) == 1 else valores
 
+    def ler_Value2(self):
+        return self.ler_Value()
+
+    def gravar_Value2(self, novo):
+        self.gravar_Value(novo)
+
     def ler_Formula(self):
         """Fórmula como foi escrita, e o valor onde não há nenhuma. Célula vazia vem como texto vazio."""
         textos = tuple(
@@ -289,15 +295,6 @@ class Faixa(Objeto):
         if self.folha is not self.folha.app.folha:
             raise recusa()  # só na aba que está aberta
         self.folha.app.selecao = self
-
-    def chamar_Copy(self, *_):
-        self.folha.app.copiado = [[self.folha.valores.get(p) for p in linha] for linha in self.celulas()]
-
-    def chamar_PasteSpecial(self, tipo=None, *_):
-        assert tipo == -4163 and self.folha.app.copiado, "só valores, e depois de copiar"
-        l1, c1, *_ = self.cantos
-        for i, linha in enumerate(self.folha.app.copiado):
-            self.folha.valores.update({(l1 + i, c1 + j): v for j, v in enumerate(linha)})
 
     def ler_EntireRow(self):
         return self.nova(self.cantos[0], 1, self.cantos[2], 16384, conta="linhas")
@@ -623,8 +620,6 @@ class Aplicativo(Objeto):
     ) + (
         ("Calculation", membro(LER, retorno=NUMERO)),
         ("Calculation", membro(GRAVAR, (NUMERO, EXIGIDO))),
-        ("CutCopyMode", membro(LER, retorno=NUMERO)),
-        ("CutCopyMode", membro(GRAVAR, (NUMERO, EXIGIDO))),
     )
 
     def __init__(self, *linhas, codigos="ingles"):
@@ -632,7 +627,7 @@ class Aplicativo(Objeto):
         self.folhas = [Folha(self, "Vendas", linhas), Folha(self, "Metas")]
         self.selecao = Faixa(self.folhas[0], 1, 1, 1, 1)
         self.sem_planilha = False
-        self.aberta, self.copiado, self.calculo = 0, None, -4105
+        self.aberta, self.calculo = 0, -4105
         self.pasta, self.so_leitura, self.salvo = "R:\\Comercial", False, False
 
     def ler_Calculation(self):
@@ -640,12 +635,6 @@ class Aplicativo(Objeto):
 
     def gravar_Calculation(self, modo):
         self.calculo = modo
-
-    def ler_CutCopyMode(self):
-        return 1 if self.copiado else 0
-
-    def gravar_CutCopyMode(self, _):
-        self.copiado = None
 
     @property
     def folha(self):

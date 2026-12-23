@@ -27,7 +27,7 @@ MAX_COLUNAS = 100
 MAX_COPIA = 400_000  # células numa cópia entre abas
 ULTIMAS = 10  # linhas do fim da planilha
 CALCULO = {"manual": -4135, "automatico": -4105}
-SO_VALORES, PARA_CIMA = -4163, -4162
+PARA_CIMA = -4162
 LARGURA_MAXIMA = 60  # de coluna, para um texto longo não empurrar o resto para fora da tela
 
 # O código do formato é em inglês em qualquer Excel. O segundo é a reserva, se algum ler na língua dele.
@@ -47,6 +47,10 @@ ERROS = {
     -2146826265: "#REF!",
     -2146826273: "#VALOR!",
 }
+# Por automação, o Excel só reconhece os nomes em inglês.
+ERROS_AO_ESCREVER = dict(
+    zip(ERROS, ("#DIV/0!", "#N/A", "#NAME?", "#NULL!", "#NUM!", "#REF!", "#VALUE!"), strict=True),
+)
 OCUPADO = (-2147418111, -2147417846, -2146777998)  # chamada rejeitada, tente mais tarde, célula em edição
 
 SEM_PLANILHA = (
@@ -164,7 +168,8 @@ class Excel:
             nomes = self.abas()
             certas = [n for n in nomes if n == nome] or [n for n in nomes if normalizar(n) == normalizar(nome)]
             if len(certas) != 1:
-                raise ValueError(f"não há uma aba “{nome}”. As abas são: {', '.join(nomes)}")
+                pasta = self.app.ActiveWorkbook.Name
+                raise ValueError(f"não há uma aba “{nome}” em {pasta}, que está na frente. Há: {', '.join(nomes)}")
             self.folha = self.app.ActiveWorkbook.Sheets(nomes.index(certas[0]) + 1)
         return self
 
@@ -363,7 +368,10 @@ class Excel:
 
     @com_paciencia
     def copiar(self, intervalo: str, destino: str, celula: str) -> str:
-        """Cola só os valores em outra aba. A tabela de lá cresce, e as fórmulas dela acompanham."""
+        """Põe os mesmos valores em outra aba. A tabela de lá cresce, e as fórmulas dela acompanham.
+
+        Sem a área de transferência: a pessoa pode estar usando, e com um filtro ligado faltariam as linhas escondidas.
+        """
         origem = self._faixa(intervalo)
         l1, c1, l2, c2 = self._cantos(origem)
         linhas, colunas = l2 - l1 + 1, c2 - c1 + 1
@@ -371,10 +379,9 @@ class Excel:
             raise ValueError("é célula demais para copiar de uma vez. Diga o intervalo certo, como A2:X700")
         la = Excel(self.app).na_aba(destino)
         faixa = la._a_partir_de(celula, linhas, colunas)
+        valores = tuple(tuple(_sem_reler(v) for v in linha) for linha in _tabela(origem.Value2))
         la._crescer(faixa)
-        origem.Copy()
-        faixa.PasteSpecial(SO_VALORES)
-        self.app.CutCopyMode = False
+        faixa.Value2 = valores if linhas * colunas > 1 else valores[0][0]
         return _endereco(faixa)
 
     @com_paciencia
@@ -507,6 +514,13 @@ def _para_excel(texto) -> tuple[object, str]:
     if not isinstance(pronto, str):
         return pronto, "decimal" if re.search(r",\d\d$", limpo) else ""
     return f"'{limpo}" if _mudaria(limpo) else limpo, ""
+
+
+def _sem_reler(valor):
+    """O valor que saiu de uma célula, pronto para entrar igual em outra: o texto 0012 não vira número."""
+    if isinstance(valor, str):
+        return f"'{valor}" if valor and _mudaria(valor) else valor
+    return ERROS_AO_ESCREVER.get(valor, valor) if type(valor) is int else valor
 
 
 def _mudaria(texto: str) -> bool:
