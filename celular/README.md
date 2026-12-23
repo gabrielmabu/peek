@@ -29,7 +29,11 @@ arquivo. O caminho que funciona é por um computador, com um cabo:
 4. Desligue a **Depuração USB** e as **Opções do desenvolvedor**. Alguns bancos não abrem com elas ligadas.
 
 Depois, abra o Piko e siga a tela: escolher a IA e colar a chave, liberar o microfone e ligar **Ver e tocar na tela**. Se
-aparecer "configuração restrita", a própria tela explica como liberar.
+aparecer "configuração restrita", a própria tela explica como liberar. A **Proteção Avançada** do Android 17 não deixa
+ligar, e o Piko não tem como contornar isso.
+
+Se o mascote sumir sozinho, o celular pode ter desligado o Piko para poupar bateria. Na bateria do aplicativo, escolha
+**Sem restrições**.
 
 ## Usar
 
@@ -63,8 +67,9 @@ Ele não tenta enganar o banco nem se esconder dele.
 | A chave da IA, cifrada pelo chip do celular | A imagem da tela, quando o texto não basta. Nunca de banco nem de senha |
 
 Quem transforma a sua voz em texto é o reconhecimento de fala do celular, em geral o do Google, que pode usar a internet
-para isso. Sem um pedido seu, o Piko não lê a tela. No plano grátis do Gemini, o Google pode usar e ler o que recebe: para usar com o
-banco, prefira o plano pago ou o Claude. Gerenciador de senhas e aplicativo de código ficam fora do alcance.
+para isso. Sem um pedido seu, o Piko não lê a tela. No plano grátis do Gemini, o Google pode usar e ler o que recebe:
+para usar com o banco, prefira o plano pago ou o Claude. Gerenciador de senhas e aplicativo de código ficam fora do
+alcance.
 
 ## Desenvolver
 

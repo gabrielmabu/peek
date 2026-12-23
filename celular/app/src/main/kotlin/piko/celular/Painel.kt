@@ -163,7 +163,7 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
         aberto = true
         if (BuildConfig.DEBUG) {
             val este = ++vez
-            principal.postDelayed({ if (aberto && este == vez) Espiao.painel(quadro) }, 800)
+            principal.postDelayed({ if (aberto && este == vez) Espiao.painel(quadro, mascote) }, 800)
         }
     }
 
@@ -224,7 +224,7 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
 
         override fun onTouch(v: View, e: MotionEvent): Boolean {
             when (e.action) {
-                MotionEvent.ACTION_OUTSIDE -> if (SystemClock.uptimeMillis() > dedoDoPikoAte) tocaramFora.set(true)
+                MotionEvent.ACTION_OUTSIDE -> if (SystemClock.uptimeMillis() > dedoDoPikoAte && !noQuadro(e)) tocaramFora.set(true)
                 MotionEvent.ACTION_DOWN -> {
                     deX = e.rawX
                     deY = e.rawY
@@ -250,6 +250,12 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
                 }
             }
             return true
+        }
+
+        /** O Android só conta o lugar do toque quando ele foi numa janela do próprio Piko. */
+        private fun noQuadro(e: MotionEvent): Boolean {
+            val (x, y) = IntArray(2).also(quadro::getLocationOnScreen)
+            return aberto && Rect(x, y, x + quadro.width, y + quadro.height).contains(e.rawX.toInt(), e.rawY.toInt())
         }
 
         private fun morarAqui() {

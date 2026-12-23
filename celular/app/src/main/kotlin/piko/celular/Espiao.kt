@@ -19,8 +19,8 @@ object Espiao {
 
     fun ligado(mascote: View) = contar("ligado", JSONObject().put("mascote", centro(mascote)))
 
-    /** O que está escrito no painel e onde fica cada botão. */
-    fun painel(quadro: ViewGroup) {
+    /** O que está escrito no painel, onde fica cada botão e onde o mascote pousou. */
+    fun painel(quadro: ViewGroup, mascote: View) {
         val textos = JSONArray()
         val botoes = JSONObject()
         fun olhar(vista: View) {
@@ -30,7 +30,7 @@ object Espiao {
             }
         }
         olhar(quadro)
-        contar("painel", JSONObject().put("textos", textos).put("botoes", botoes))
+        contar("painel", JSONObject().put("textos", textos).put("botoes", botoes).put("mascote", centro(mascote)))
     }
 
     fun cartao(cartao: Cartao) {

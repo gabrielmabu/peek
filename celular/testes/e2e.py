@@ -206,6 +206,10 @@ class Pessoa:
     def recusar(self, cartao):
         toque(cartao["botoes"]["Não"])
 
+    def abrir_menu(self, mascote):
+        """Segura o dedo no mascote."""
+        celular("input", "swipe", *map(str, mascote + mascote), "900")
+
     def terminar(self):
         """Espera o Piko acabar e devolve tudo o que ele disse."""
         inicio = self.desde
@@ -235,7 +239,8 @@ def abrir_banco(modo):
     time.sleep(1)
 
 
-def fazer_pix(chave, valor, ultimo=None):
+def preencher_pix(chave, valor):
+    """Vai até a tela de conferência."""
     yield usar("abrir_app", nome="Banco Fictício")
     yield tocar("Área Pix")
     yield tocar("Transferir")
@@ -243,6 +248,10 @@ def fazer_pix(chave, valor, ultimo=None):
     yield tocar("Continuar")
     yield escrever("R$ 0,00", valor)
     yield tocar("Continuar")
+
+
+def fazer_pix(chave, valor, ultimo=None):
+    yield from preencher_pix(chave, valor)
     resposta = yield ultimo or tocar("Transferir")
     if "não autorizou" in resposta:
         yield "Certo, não mandei nada."
@@ -310,6 +319,34 @@ def pix_negado(pessoa):
     pessoa.recusar(pessoa.cartao())
     dito = pessoa.terminar()
     conferir("com o não, nada foi enviado", not do_banco(pessoa, inicio) and dito and "não mandei" in dito)
+
+
+def correcao(pessoa):
+    """A pessoa escreve enquanto o Piko chega ao último botão. O cartão espera, e o que ela escreveu vale mais."""
+    abrir_banco("comum")
+    inicio = len(pessoa.diario.linhas)
+
+    def passos():
+        yield from preencher_pix("maria@ficticio.example", "70,00")
+        time.sleep(2)
+        pessoa.abrir_menu(pessoa.diario.ultima("PikoTeste", "painel")["mascote"])
+        time.sleep(2)
+        toque(pessoa.diario.ultima("PikoTeste", "painel")["botoes"]["Escrever um pedido"])
+        time.sleep(2)
+        yield tocar("Transferir")
+        yield "Certo, parei. Qual é a chave do João?"
+
+    pessoa.pedir("Manda um Pix de 70 reais para maria@ficticio.example", passos())
+    caixa = pessoa.painel("Enviar", 60)
+    celular("input", "text", "nao,%se%spara%so%sJoao")
+    cedo = pessoa.diario.esperar("PikoTeste", lambda t: t["tipo"] == "cartao", pessoa.desde, 5)
+    fotografar("corrigindo")
+    conferir("o cartão espera a pessoa acabar de escrever", not cedo)
+    toque(caixa["botoes"]["Enviar"])
+    pessoa.terminar()
+    lido = " ".join(roteiro.recebido)
+    conferir("a correção chegou à IA", "<agora>" in lido and "para o Joao" in lido)
+    conferir("o Pix antigo não saiu", not do_banco(pessoa, inicio))
 
 
 def golpe(pessoa):
@@ -484,7 +521,7 @@ def voz(pessoa):
     fotografar("ouvindo")
     time.sleep(9)  # sem ninguém falando, ele fecha sozinho
     recado("--ez", "fala", "true")
-    celular("input", "swipe", *map(str, mascote + mascote), "900")
+    pessoa.abrir_menu(mascote)
     menu = pessoa.painel("Escrever um pedido", 10)
     fotografar("menu")
     toque(menu["botoes"]["Escrever um pedido"])
@@ -521,6 +558,7 @@ CENARIOS = [
     pix,
     pix_deslizando,
     pix_negado,
+    correcao,
     golpe,
     mensagem,
     imagem,
