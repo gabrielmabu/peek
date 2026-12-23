@@ -136,9 +136,14 @@ jobs:
           $env:PIKO_CONECTOR = "$casa\piko-terminal.exe conector".Replace('\', '/')
           $env:PIKO_RELATORIOS = "$env:RUNNER_TEMP\relatorios"
           python tests/e2e/conector.py; if ($LASTEXITCODE) { exit 1 }
+          mkdir "$env:APPDATA\piko" -Force | Out-Null
+          Set-Content "$env:APPDATA\piko\assistente.json" '{"celular": true, "apresentado": true}'
           $app = Start-Process "$casa\Piko.exe" -PassThru
           Start-Sleep 12
           if ($app.HasExited) { Write-Error "O Piko fechou sozinho"; exit 1 }
+          $pagina = (Invoke-WebRequest http://127.0.0.1:7456/ -UseBasicParsing).Content
+          if ($pagina -notmatch '<title>Piko</title>') { Write-Error "A página do celular não abriu"; exit 1 }
+          Write-Output "A página do celular abriu"
           Start-Process "$casa\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
           Start-Sleep 4
           if (Test-Path "$casa\Piko.exe") { Write-Error "A desinstalação deixou o programa"; exit 1 }
