@@ -23,6 +23,12 @@ jobs:
             ~/.gradle/caches
             ~/.gradle/wrapper
           key: gradle-${{ hashFiles('celular/**/*.gradle.kts', 'celular/gradle/wrapper/*') }}
+      # O .jar veio pronto e roda na máquina de quem monta: confere se é mesmo o do Gradle.
+      - name: O Gradle é o oficial
+        run: |
+          versao=$(grep -oP 'gradle-\K[\d.]+(?=-bin)' gradle/wrapper/gradle-wrapper.properties)
+          certo=$(curl -sSfL --retry 3 "https://services.gradle.org/distributions/gradle-$versao-wrapper.jar.sha256")
+          echo "$certo  gradle/wrapper/gradle-wrapper.jar" | sha256sum -c
       - name: Testes, análise e APK
         run: |
           export JAVA_HOME=$JAVA_HOME_21_X64

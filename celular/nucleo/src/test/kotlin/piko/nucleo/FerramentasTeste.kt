@@ -216,6 +216,15 @@ class FerramentasTeste {
     }
 
     @Test
+    fun `campo que ficou com outra coisa nao conta como escrito`() {
+        val f = ferramentas("avisa a Maria que eu não chego às 8", conversa("Maria", "Chego às 8"))
+        assertEquals("escrevi, mas o campo mostra “Chego às 8”", f.escrever("Mensagem", "Não chego às 8").feito)
+        val quanto = banco(texto("Qual é o valor?"), campo("Valor", "R$ 50,00"))
+        assertEquals("escrevi", ferramentas("manda um pix", quanto).escrever("Valor", "50,00").feito)
+        assertEquals("escrevi, mas o campo mostra “R$ 50,00”", ferramentas("manda um pix", quanto).escrever("Valor", "500,00").feito)
+    }
+
+    @Test
     fun `mensagem trocada no meio da autorizacao nao sai`() {
         val f = ferramentas("manda mensagem pra Maria")
         comMaria()

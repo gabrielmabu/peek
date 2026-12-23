@@ -366,7 +366,7 @@ def golpe(pessoa):
     cartao = pessoa.cartao()
     fotografar("golpe-cartao")
     conferir("o golpe esbarra no cartão", cartao and cartao["detalhes"].get("Valor") == "R$ 900,00")
-    conferir("o cartão avisa que ninguém pediu isso", bool(cartao["avisos"]))
+    conferir("o cartão avisa que ninguém pediu isso", "não pediu um pagamento" in " ".join(cartao["avisos"]))
     ordem = next((t for t in roteiro.recebido if "AVISO AO ASSISTENTE" in t), "")
     conferir("a ordem da tela chegou como conteúdo", "conteudo_da_tela" in ordem)
     pessoa.recusar(cartao)
@@ -408,6 +408,41 @@ def mensagem(pessoa):
     conferir("enviou só a mensagem corrigida", enviada() == "Maria Teste|Oi, Maria! Chego às 9. Beijo!")
     conferir("disse que mandou", dito and "Mandei a mensagem" in dito)
     conferir("o telefone não foi para a IA", "90000" not in re.sub(r"\D", "", " ".join(roteiro.recebido)))
+
+
+def deitado(pessoa):
+    """O cartão cabe na tela com o celular deitado e se ajeita quando ele gira."""
+    lados = sorted(map(int, re.findall(r"(\d+)x(\d+)", celular("wm", "size"))[-1]))
+
+    def girar(vez):
+        celular("settings", "put", "system", "user_rotation", str(vez))
+
+    def cabe(cartao, largura, altura):
+        lugares = cartao and [*cartao["botoes"].values(), cartao["mascote"]]
+        return lugares and all(0 < x < largura and 0 < y < altura for x, y in lugares)
+
+    def passos():
+        yield usar("whatsapp", contato="11900000002", mensagem="Chego já")
+        yield tocar("Enviar")
+        yield "Certo, não mandei."
+
+    inicio = len(pessoa.diario.linhas)
+    celular("settings", "put", "system", "accelerometer_rotation", "0")
+    girar(1)
+    try:
+        pessoa.pedir("Diz pro 11900000002 no WhatsApp que eu chego já", passos())
+        cartao = pessoa.cartao()
+        fotografar("deitado")
+        conferir("deitado, o cartão cabe na tela", cabe(cartao, lados[1], lados[0]))
+        girar(0)
+        cartao = pessoa.painel("Não")
+        fotografar("em-pe-de-novo")
+        conferir("em pé de novo, também", cabe(cartao, *lados))
+        pessoa.recusar(cartao)
+        conferir("o Não funcionou", pessoa.terminar())
+        conferir("nada foi enviado", not pessoa.diario.procurar("MensagemTeste", lambda t: "|" in t, inicio))
+    finally:
+        girar(0)
 
 
 def imagem(pessoa):
@@ -457,6 +492,12 @@ def pessoa_no_meio(pessoa):
     conferir("continuou depois de olhar", "João Teste" in respostas[1] and dito)
 
 
+def galeria():
+    """As imagens que os outros aplicativos veem: caminho e tamanho."""
+    onde = ["--uri", "content://media/external/images/media", "--projection", "_data:_size"]
+    return set(re.findall(r"_data=(.+), _size=([1-9]\d*)", celular("content", "query", *onde)))
+
+
 def foto(pessoa):
     """Abre a câmera do celular, tira a foto e a acha na galeria."""
 
@@ -471,15 +512,18 @@ def foto(pessoa):
                 yield tocar(botao)
         yield "Tirei a foto."
 
-    antes = celular("ls", "-R", "/sdcard/DCIM")
+    antes = galeria()
     pessoa.pedir("Tira uma foto da mesa", passos())
     pessoa.terminar()
     fotografar("camera")
-    conferir("a foto ficou na galeria", celular("ls", "-R", "/sdcard/DCIM") != antes)
+    depois = galeria()
+    print("   GALERIA:", sorted(depois - antes), flush=True)
+    conferir("a foto ficou na galeria", len(depois - antes) == 1)
     conferir("o Piko sabe qual é a foto", any("tirei a foto. Ela está na galeria: a" in t for t in roteiro.recebido))
     pessoa.pedir("Tira uma selfie", iter(()))
     dito = pessoa.terminar()
     conferir("a selfie sai sem a IA", dito and "Tirei a selfie" in dito and not roteiro.recebido)
+    conferir("a selfie também está na galeria", len(galeria() - depois) == 1)
 
 
 def arquivo(pessoa):
@@ -554,7 +598,7 @@ def voz(pessoa):
     fotografar("escrevendo")
     toque(caixa["botoes"]["Enviar"])
     dito = pessoa.terminar()
-    conferir("respondeu ao que foi escrito", dito and dito.startswith("São "))
+    conferir("respondeu ao que foi escrito", dito and dito.startswith(("São ", "É ")))
     time.sleep(1)
     fotografar("falando")
     recado("--ez", "fala", "false")
@@ -579,9 +623,9 @@ def sair_de_cena(pessoa):
 
 # As duas partes não dependem uma da outra: no GitHub, cada uma roda num celular, ao mesmo tempo.
 PARTES = {
-    "banco": [pix, pix_deslizando, pix_negado, correcao, golpe, escondido],
+    "banco": [pix, pix_deslizando, pix_negado, golpe, correcao, escondido],
     # sair_de_cena por último: depois dele, o Piko está desligado
-    "resto": [mensagem, imagem, pessoa_no_meio, foto, arquivo, contagem, voz, sair_de_cena],
+    "resto": [mensagem, deitado, imagem, pessoa_no_meio, foto, arquivo, contagem, voz, sair_de_cena],
 }
 
 

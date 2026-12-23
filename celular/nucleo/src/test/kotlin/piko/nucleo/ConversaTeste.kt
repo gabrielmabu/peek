@@ -32,6 +32,9 @@ class ConversaTeste {
             assertNull(FERRAMENTAS.getValue(r!!.ferramenta).problema(r.dados), frase)
         }
         assertEquals("São 9 horas e 5.", rapido("que horas são?")!!.fala)
+        for ((hora, dita) in listOf(0 to "É meia-noite.", 1 to "É 1 hora.", 12 to "É meio-dia.", 13 to "São 13 horas.")) {
+            assertEquals(dita, interpretar("que horas são", emptyList(), LocalDateTime.of(2026, 12, 23, hora, 0))!!.fala)
+        }
         assertEquals("Hoje é quarta-feira, 23 de dezembro.", rapido("que dia é hoje?")!!.fala)
     }
 

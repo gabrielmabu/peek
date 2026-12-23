@@ -55,7 +55,8 @@ fun interpretar(texto: String, aplicativos: List<App>, agora: LocalDateTime = Lo
     var limpo = normalizar(texto)
     while (true) limpo = limpo.replace(ENFEITE, "").trim().takeIf { it != limpo } ?: break
     if (Regex("que horas sao|que hora e|me diz as horas").matches(limpo)) {
-        return Rapido("São ${agora.hour} horas" + if (agora.minute == 0) "." else " e ${agora.minute}.")
+        val hora = mapOf(0 to "É meia-noite", 1 to "É 1 hora", 12 to "É meio-dia")[agora.hour] ?: "São ${agora.hour} horas"
+        return Rapido(hora + if (agora.minute == 0) "." else " e ${agora.minute}.")
     }
     if (Regex("que dia (?:e|e hoje|e que e hoje)|qual a data(?: de hoje)?").matches(limpo)) {
         return Rapido("Hoje é ${agora.format(DateTimeFormatter.ofPattern("EEEE, d 'de' MMMM", PORTUGUES))}.")

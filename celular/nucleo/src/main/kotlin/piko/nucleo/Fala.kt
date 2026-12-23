@@ -29,11 +29,6 @@ fun corrige(texto: String) = semNome(texto).let { it.startsWith("nao ") && it !i
 
 fun mandouParar(texto: String) = semNome(texto) in PARAR
 
-/** Como o nome soa. A transcrição não sabe se é Vitor ou Victor, Luis ou Luiz. */
-private fun som(nome: String) = listOf(
-    "ph" to "f", "th" to "t", "ct" to "t", "ck" to "c", "k" to "c", "y" to "i", "w" to "v", "z\\b" to "s", "([a-z])\\1" to "$1", "\\bh" to "",
-).fold(normalizar(nome)) { texto, (de, para) -> texto.replace(Regex(de), para) }
-
 /** Quem combina com o nome falado, com o mais parecido primeiro. */
 fun acharContatos(nome: String, agenda: List<Contato>): List<Contato> {
     for (jeito in listOf<(String) -> String>({ normalizar(it) }, ::som)) {

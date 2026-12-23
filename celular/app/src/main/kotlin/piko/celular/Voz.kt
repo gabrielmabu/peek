@@ -115,21 +115,38 @@ class Voz(private val contexto: Context) {
             pararDeOuvir()
             fim(texto, problema)
         }
+        // O reconhecedor às vezes emperra e não chama mais ninguém. Sem um limite, o microfone ficaria aberto.
+        var falou = false
+        val desiste = Runnable { terminar("", if (falou) problema(SpeechRecognizer.ERROR_CLIENT) else "") }
+        fun esperar(ms: Long) {
+            principal.removeCallbacks(desiste)
+            principal.postDelayed(desiste, ms)
+        }
+        fun aindaFala() {
+            falou = true
+            esperar(30_000)
+        }
+        esperar(12_000)
         novo.setRecognitionListener(
             object : RecognitionListener {
                 override fun onReadyForSpeech(dados: Bundle?) = Unit
 
-                override fun onBeginningOfSpeech() = Unit
+                override fun onBeginningOfSpeech() = aindaFala()
 
                 override fun onRmsChanged(db: Float) = volume((db / 10f).coerceIn(0f, 1f))
 
                 override fun onBufferReceived(som: ByteArray?) = Unit
 
-                override fun onEndOfSpeech() = Unit
+                override fun onEndOfSpeech() = esperar(15_000)
 
                 override fun onEvent(tipo: Int, dados: Bundle?) = Unit
 
-                override fun onPartialResults(dados: Bundle?) = frase(dados).let { if (it.isNotEmpty()) parcial(it) }
+                override fun onPartialResults(dados: Bundle?) {
+                    val texto = frase(dados)
+                    if (texto.isEmpty() || ouvido !== novo) return
+                    aindaFala()
+                    parcial(texto)
+                }
 
                 override fun onResults(dados: Bundle?) = terminar(frase(dados))
 

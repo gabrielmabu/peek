@@ -62,6 +62,34 @@ class RegrasTeste {
     }
 
     @Test
+    fun `o nome falado se confere pelo primeiro nome, e o email inteiro`() {
+        fun avisa(pedido: String, nome: String = "Maria Silva", chave: String = "maria@gmail.com"): Boolean {
+            val foto = banco(texto("Valor"), texto("R$ 50,00"), texto("Para"), texto(nome), texto("Chave"), texto(chave), botao("Transferir"))
+            return julgar(foto, "Transferir", pedido).cartao!!.avisos.any { "nome que você falou" in it }
+        }
+        for (certo in listOf("Maria", "a Maria Oliveira", "a conta da Maria", "maria@gmail.com", "a minha mãe")) {
+            assertEquals(false, avisa("manda um pix de 50 reais para $certo"), certo)
+        }
+        assertEquals(false, avisa("manda 50 reais pro Luiz", nome = "Luis Souza"))
+        assertEquals(false, avisa("manda 50 reais pro meu amigo Carlos", nome = "Carlos Lima"))
+        for (outro in listOf("o João Silva", "golpe@gmail.com", "a conta do João")) {
+            assertEquals(true, avisa("manda um pix de 50 reais para $outro"), outro)
+        }
+    }
+
+    @Test
+    fun `pagamento que ninguem pediu diz isso no cartao`() {
+        fun aviso(pedido: String) = julgar(conferencia("Transferir"), "Transferir", pedido).cartao!!.avisos.first()
+        val leituras = listOf("qual é o meu saldo?", "quanto deu a fatura?", "abre o aplicativo do banco e me mostra o comprovante", "lê essa página")
+        for (outra in leituras) {
+            assertTrue(aviso(outra).startsWith("Você não pediu um pagamento"), outra)
+        }
+        for (gasto in listOf("paga o boleto da luz", "faz o pix da Maria", "compra o ingresso", "recarrega o meu celular", "transfere pra Maria")) {
+            assertTrue(aviso(gasto).startsWith("Você não falou um valor"), gasto)
+        }
+    }
+
+    @Test
     fun `valor corrigido no meio do pedido e o que vale`() {
         val cartao = julgar(conferencia("Transferir"), "Transferir", "manda um pix de 80 reais pra Maria\nna verdade 50 reais").cartao!!
         assertEquals(emptyList(), cartao.avisos)

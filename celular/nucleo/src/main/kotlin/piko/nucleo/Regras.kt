@@ -140,6 +140,11 @@ private val MENU = Regex(
         "chaves?.*|programar|agendad[oa]s?|agendamentos?|limites?.*|receber|shopping|inicio|portabilidade|consorcio|cambio|" +
         "devolver|trazer.*|sacar|saque|doar|doacoes|antecipar|servicos|produtos|ajuda|perfil)$",
 )
+/** O que a pessoa diz quando quer gastar. Sem nada disso, quem quis pagar foi outro. */
+private val PEDE_PAGAMENTO = Regex(
+    "\\b(?:pix|pag(?!in)|transf|compr(?!ov|om)|recarg|recarreg|deposit|assin|ped[ei]|contrat|invest|aplic(?!ativ)|guard|resgat|" +
+        "doa|doe|dinheiro|sac[ao]|saqu|apost|reserv|alug)\\w*",
+)
 private val COMPROVA = Regex(
     "\\b(?:comprovante|recibo)\\b|\\b(?:pix|transferencia|pagamento|compra|pedido)(?: foi| ja foi)? (?:enviad|realizad|efetuad|" +
         "concluid|feit|aprovad|agendad|confirmad)[oa]|\\b(?:enviad|realizad|concluid|pag|transferid)[oa] com sucesso",
@@ -347,25 +352,31 @@ object Regras {
         val falado = pedido.lines().reversed().map(::dinheiroFalado).firstOrNull { it.isNotEmpty() }.orEmpty()
         when {
             operacao.valores.isEmpty() -> avisos += "Não consegui ler o valor. Confira na tela do aplicativo."
+            falado.isEmpty() && !PEDE_PAGAMENTO.containsMatchIn(normalizar(pedido)) ->
+                avisos += "Você não pediu um pagamento. Se estranhou, toque em Não."
             falado.isEmpty() -> avisos += "Você não falou um valor. Confira se é esse."
             operacao.valores.none { it in falado } ->
                 avisos += "O valor da tela não é o que você falou (${falado.joinToString(" ou ", transform = ::emReais)})."
         }
-        val escrito = normalizar(operacao.alvos.joinToString(" ") { it.second })
+        val escrito = som(emailJunto(operacao.alvos.joinToString(" ") { it.second }))
         val nomes = nomesFalados(pedido)
         if (operacao.alvos.isEmpty()) {
             avisos += "Não consegui ler para quem vai. Confira na tela do aplicativo."
-        } else if (nomes.isNotEmpty() && nomes.none { " $it" in " $escrito" }) {
+        } else if (nomes.isNotEmpty() && nomes.none { " ${som(it)}" in " $escrito" }) {
             avisos += "Não achei na tela o nome que você falou. Confira para quem vai."
         }
         if (semNome) avisos += "Este botão não tem nome. Não sei dizer o que ele faz."
         return avisos
     }
 
-    /** As palavras do pedido que podem ser o nome de alguém: o que vem depois de “para”, “pra”, “pro”. */
+    /** Um e-mail vale como uma palavra só: “@gmail.com” igual no fim não quer dizer que é a mesma pessoa. */
+    private fun emailJunto(texto: String) = Regex("\\S+@\\S+").replace(texto) { it.value.filter(Char::isLetterOrDigit) }
+
+    /** O primeiro nome de quem o pedido cita depois de “para”, “pra”, “pro”. O sobrenome sozinho pode ser de outra pessoa. */
     private fun nomesFalados(pedido: String): List<String> =
-        Regex("\\b(?:para|pra|pro|ao) (?:o |a |meu |minha )?([a-z]\\w{2,}(?: [a-z]\\w{2,})?)").findAll(normalizar(pedido))
-            .flatMap { it.groupValues[1].split(' ') }.filter { it !in NAO_E_NOME && !BANCO.matches(it) }.toList()
+        Regex("\\b(?:para|pra|pro|ao) (?:(?:o|a|meu|minha|conta|chave|do|da|de) )*([a-z]\\w{2,}(?: [a-z]\\w{2,})?)")
+            .findAll(normalizar(emailJunto(pedido)))
+            .mapNotNull { achado -> achado.groupValues[1].split(' ').firstOrNull { it !in NAO_E_NOME && !BANCO.matches(it) } }.toList()
 
     private fun semVolta(tela: Tela, nome: String, classe: Classe) = Cartao(
         titulo = if (classe == Classe.INSTALA) "${cortar(nome, 40)}?" else "${cortar(nome.ifEmpty { "Excluir" }, 40)}? Isso pode não ter volta.",
@@ -445,5 +456,9 @@ object Regras {
         "mim", "ela", "ele", "eles", "elas", "essa", "esse", "este", "esta", "chave", "conta", "numero", "telefone", "celular",
         "pagar", "mandar", "enviar", "fazer", "comprar", "hoje", "amanha", "cpf", "cnpj", "email", "mail", "pix", "reais", "que",
         "uma", "aquele", "aquela", "pessoa", "tela", "aplicativo", "app", "com", "dos", "das", "por", "favor", "valor",
+        // O banco mostra o nome da pessoa, e não o que ela é de quem pediu.
+        "mae", "pai", "irmao", "irma", "filho", "filha", "marido", "esposa", "mulher", "esposo", "namorado", "namorada", "noivo",
+        "noiva", "tio", "tia", "primo", "prima", "avo", "sogro", "sogra", "cunhado", "cunhada", "amigo", "amiga", "chefe",
+        "vizinho", "vizinha", "colega", "patrao", "diarista", "faxineira",
     )
 }

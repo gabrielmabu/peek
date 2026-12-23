@@ -19,6 +19,11 @@ fun contem(trecho: String, texto: String): Boolean {
     return procurado.isNotEmpty() && " $procurado " in " ${normalizar(texto)} "
 }
 
+/** Como o nome soa. A transcrição não sabe se é Vitor ou Victor, Luis ou Luiz. */
+internal fun som(nome: String) = listOf(
+    "ph" to "f", "th" to "t", "ct" to "t", "ck" to "c", "k" to "c", "y" to "i", "w" to "v", "z\\b" to "s", "([a-z])\\1" to "$1", "\\bh" to "",
+).fold(normalizar(nome)) { texto, (de, para) -> texto.replace(Regex(de), para) }
+
 /** Tudo numa linha só. Uma quebra de linha escondida num texto poderia se passar por outro item da tela. */
 fun numaLinha(texto: CharSequence?): String = texto?.toString().orEmpty().replace(BRANCOS, " ").trim()
 

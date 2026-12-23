@@ -88,7 +88,9 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
     }
 
     fun girou() {
-        if (aberto) janelas.updateViewLayout(quadro, posicionar()) else voltarParaCasa(voando = false)
+        if (!aberto) return voltarParaCasa(voando = false)
+        janelas.updateViewLayout(quadro, posicionar())
+        contarAoTeste()
     }
 
     /** Cada Android afasta as janelas das barras do seu jeito. Aqui elas contam a partir da tela inteira, e a folga é nossa. */
@@ -190,10 +192,13 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
         lugarDoQuadro.softInputMode = if (comTeclado) LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE else LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED
         if (aberto) janelas.updateViewLayout(quadro, lugarDoQuadro) else janelas.addView(quadro, lugarDoQuadro)
         aberto = true
-        if (BuildConfig.DEBUG) {
-            val este = ++vez
-            principal.postDelayed({ if (aberto && este == vez) Espiao.painel(quadro, mascote) }, 800)
-        }
+        contarAoTeste()
+    }
+
+    private fun contarAoTeste() {
+        if (!BuildConfig.DEBUG) return
+        val este = ++vez
+        principal.postDelayed({ if (aberto && este == vez) Espiao.painel(quadro, mascote) }, 800)
     }
 
     fun fechar() {
@@ -357,9 +362,8 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
         fun rolagem(vararg vistas: View) {
             val dentro = LinearLayout(context).apply { orientation = VERTICAL }
             vistas.forEach { dentro.addView(it) }
-            val maximo = livre().height() / 2
             val rola = object : ScrollView(context) {
-                override fun onMeasure(largura: Int, altura: Int) = super.onMeasure(largura, MeasureSpec.makeMeasureSpec(maximo, MeasureSpec.AT_MOST))
+                override fun onMeasure(largura: Int, altura: Int) = super.onMeasure(largura, MeasureSpec.makeMeasureSpec(livre().height() / 2, MeasureSpec.AT_MOST))
             }
             addView(rola.apply { addView(dentro) }, LayoutParams(-1, -2))
         }

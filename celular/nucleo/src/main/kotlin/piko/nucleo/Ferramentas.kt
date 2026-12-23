@@ -366,8 +366,10 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
         val depois = ler()
         val ficou = depois.itens.firstOrNull { it.id == campo.id } ?: depois.itens.firstOrNull { it.tipo == Tipo.CAMPO && it.no.focado }
         val mostra = ficou?.valor.orEmpty()
-        val certo = ficou == null || normalizar(mostra).replace(" ", "") == normalizar(completo).replace(" ", "") ||
-            mostra.filter { it.isDigit() }.trimStart('0').let { it.isNotEmpty() && it == completo.filter { c -> c.isDigit() }.trimStart('0') }
+        fun algarismos(t: String) = t.filter { it.isDigit() }.trimStart('0')
+        // “50,00” vira “R$ 50,00” em muitos campos. Só vale para número: numa frase, os algarismos não são o que importa.
+        val formatou = completo.none { it.isLetter() } && algarismos(completo).isNotEmpty() && algarismos(mostra) == algarismos(completo)
+        val certo = ficou == null || formatou || normalizar(mostra).replace(" ", "") == normalizar(completo).replace(" ", "")
         val recado = if (certo) "escrevi" else "escrevi, mas o campo mostra “${cortar(mostra, 100)}”"
         if (!enter) return recado
         if (!certo) throw NaoDeu("$recado. Não apertei Enter")
