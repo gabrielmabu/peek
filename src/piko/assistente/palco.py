@@ -3,8 +3,7 @@
 O aplicativo do Claude abre um Piko para cada conversa, e o programa também pode estar aberto. Todos funcionam, mas só
 aparece o que está trabalhando.
 
-O recado fica na memória do Windows, e não num arquivo: o Claude guarda à parte os arquivos de quem ele abre, e o Piko
-aberto pela pessoa não os veria.
+O recado fica na memória do Windows, e não num arquivo: some sozinho com o último Piko, mesmo se ele fechar no susto.
 """
 
 from __future__ import annotations

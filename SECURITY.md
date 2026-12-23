@@ -10,6 +10,7 @@ Interessa saber, principalmente:
 
 - texto numa tela, e-mail ou página que leve o Piko a agir sem o pedido da pessoa;
 - salvar, enviar, comprar ou apagar sem o cartão, ou cartão que mostre algo diferente do que será feito;
+- um "sempre" que passe do que foi liberado: outro arquivo, outra aba, outra data, ou que valha depois de tirado;
 - leitura de senha ou de gerenciador de senha e, no computador, de site de banco;
 - arquivo lido, movido, anexado ou executado sem autorização, ou uma arrumação que perca um arquivo;
 - microfone aberto quando a pessoa não chamou, com o Gemini ouvindo;

@@ -19,6 +19,8 @@ from ..executor import NaoDeu
 from ..perfil import pasta_de_dados
 from ..relatorio import criar
 from ..texto import normalizar
+from . import combinados
+from .combinados import Sempre
 
 CONHECIDOS = set().union(*arquivos.TIPOS.values())  # só mostram conteúdo. O resto abre depois de um sim
 PROGRAMAS = {".exe", ".msi", ".msix", ".msixbundle", ".appx", ".com", ".scr"}
@@ -328,9 +330,13 @@ class Pastas:
         plano = [(de, para) for de, para in plano if str(de) != str(para)]
         if not plano:
             return {"mudaram": 0, "aviso": "já está tudo no lugar"}
+        saem = {de for de, _ in plano}
+        plano.sort(key=lambda m: m[1] in saem)  # o velho sai antes: senão o novo viraria “Script (2).xlsx”
         quantos = f"{len(plano)} arquivos" if len(plano) > 1 else "este arquivo"
         verbo = "Mover" if any(de.parent != para.parent for de, para in plano) else "Renomear"
-        if not self.autorizar(f"{verbo} {quantos}?", self._resumo_do_plano(plano, pastas)):
+        titulo, detalhes, troca = f"{verbo} {quantos}?", self._resumo_do_plano(plano, pastas), self._troca(plano)
+        pode = self.autorizar_na_rotina(titulo, detalhes, troca) if troca else self.autorizar(titulo, detalhes)
+        if not pode:
             raise NaoDeu("a pessoa não autorizou. Pergunte como ela prefere organizar")
         mudaram, problemas = arquivos.mover(plano, diario)
         for de, para in plano:  # os códigos continuam valendo no lugar novo
@@ -342,6 +348,22 @@ class Pastas:
             "problemas": problemas[:20],
             "para_desfazer": "organizar_arquivos com desfazer=true, ou a pessoa diz “desfaz a arrumação”",
         }
+
+    def _troca(self, plano: list[tuple[Path, Path]]) -> Sempre | None:
+        """O “Script.xlsx” de ontem ganha outro nome, e o que acabou de baixar entra no lugar dele. É o que uma rotina
+        faz todo dia, só com nomes que começam igual. Sem o de ontem, vale para quem já liberou."""
+        novo = plano[-1][1]
+        velhos = [para for de, para in plano[:-1] if de == novo]
+        vizinhos = [plano[-1][0], *velhos]
+        mesma = all(p.parent == novo.parent and p.stem.lower().startswith(novo.stem.lower()) for p in vizinhos)
+        if len(plano) > 2 or len(velhos) != len(plano) - 1 or not mesma:
+            return None
+        chave = combinados.chave("renomear", novo.parent, novo.name)
+        if not velhos and chave not in self.liberados:
+            return None
+        if not velhos and novo.exists():
+            raise NaoDeu(f"já há um {novo.name} nessa pasta. Mande junto um nome novo para ele")
+        return Sempre(chave, f"ponho o arquivo novo no lugar do {novo.name} desta pasta, e o velho fica com outro nome")
 
     def _mudanca(self, m: dict, pastas: dict[str, Path]) -> tuple[Path, Path]:
         origem, pasta, nome = self._achado(m["arquivo"]), m["pasta"].strip(), m["nome"]

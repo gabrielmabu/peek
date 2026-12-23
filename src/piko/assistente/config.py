@@ -7,6 +7,7 @@ import json
 import os
 import re
 import sys
+import time
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
@@ -42,13 +43,21 @@ class Config:
     celular: bool = False  # atende pelo celular, na mesma rede. A chave fica no cofre
     limite_diario: float = 1.0  # dólares com a IA. Passou disso, pergunta antes de continuar. Zero: sem limite
 
+    def __post_init__(self) -> None:
+        self._lido = asdict(self)  # como estava no disco, para saber o que mudou aqui
+
     @classmethod
     def ler(cls) -> Config:
-        try:
-            dados = json.loads((pasta_de_dados() / "assistente.json").read_text(encoding="utf-8"))
-            return cls(**{f.name: dados[f.name] for f in fields(cls) if f.name in dados})
-        except (OSError, json.JSONDecodeError, TypeError):
-            return cls()
+        guardado = _guardado()
+        return cls(**{f.name: guardado[f.name] for f in fields(cls) if f.name in guardado})
+
+    def reler(self, *nomes: str) -> None:
+        """Estes, como estão no disco agora: o que a pessoa libera ou tira num Piko vale para todos os abertos."""
+        guardado, meus = _guardado(), asdict(self)
+        for nome in nomes:
+            if nome in guardado and meus[nome] == self._lido[nome]:
+                setattr(self, nome, guardado[nome])
+                self._lido[nome] = asdict(self)[nome]
 
     def pessoal(self) -> str:
         """O que vai junto no começo de cada conversa."""
@@ -61,8 +70,43 @@ class Config:
         return {m[1]: m[2] for m in achados if m}
 
     def salvar(self) -> None:
-        texto = json.dumps(asdict(self), indent=2, ensure_ascii=False)
+        """Só o que mudou aqui. O aplicativo do Claude abre um Piko para cada conversa, e todos usam este arquivo:
+        gravar tudo desfaria o “sempre” que a pessoa acabou de dar em outro."""
+        guardado = _guardado()
+        for nome, meu in asdict(self).items():
+            if nome in guardado:
+                setattr(self, nome, _juntar(self._lido[nome], meu, guardado[nome]))
+        self._lido = asdict(self)
+        texto = json.dumps(self._lido, indent=2, ensure_ascii=False)
         (pasta_de_dados() / "assistente.json").write_text(texto, encoding="utf-8")
+
+
+def _guardado() -> dict:
+    """O que está no disco. Se outro Piko estiver gravando neste instante, o arquivo vem pela metade: tenta de novo."""
+    for _ in range(5):
+        try:
+            dados = json.loads((pasta_de_dados() / "assistente.json").read_text(encoding="utf-8"))
+            return dados if isinstance(dados, dict) else {}
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError):
+            time.sleep(0.05)
+    return {}
+
+
+def _juntar(antes, meu, guardado):
+    """O que mudou aqui, por cima do que está no disco. Em lista e dicionário, item por item."""
+    if meu == antes:
+        return guardado
+    if guardado == antes:
+        return meu
+    if isinstance(meu, list) and isinstance(guardado, list):
+        ficam = [x for x in guardado if x in meu or x not in antes]
+        return ficam + [x for x in meu if x not in antes and x not in ficam]
+    if isinstance(meu, dict) and isinstance(guardado, dict):
+        mudaram = {k for k in {*antes, *meu} if antes.get(k) != meu.get(k)}
+        return {k: v for k, v in guardado.items() if k not in mudaram} | {k: v for k, v in meu.items() if k in mudaram}
+    return meu
 
 
 def ler_chave(conta: str = "anthropic") -> str:
@@ -127,6 +171,15 @@ def ligar_ao_claude(arquivos: list[Path] | None = None) -> list[Path]:
         dados.setdefault("mcpServers", {})["piko"] = comando
         arquivo.write_text(json.dumps(dados, ensure_ascii=False, indent=2), encoding="utf-8")
     return arquivos
+
+
+def ligado_ao_claude() -> bool:
+    """O aplicativo do Claude já sabe abrir o Piko? Se o programa mudou de lugar, não."""
+    for arquivo in configs_do_claude():
+        with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+            if Path(json.loads(arquivo.read_text(encoding="utf-8-sig"))["mcpServers"]["piko"]["command"]).exists():
+                return True
+    return False
 
 
 def desligar_do_claude(arquivos: list[Path] | None = None) -> bool:

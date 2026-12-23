@@ -226,6 +226,47 @@ def test_arruma_depois_do_sim_e_desfaz(bancada):
     assert not (casa / "Downloads/Notas").exists()
 
 
+def test_sempre_trocar_o_arquivo_do_dia_vale_so_para_ele(bancada):
+    casa, _, f, cartoes = bancada("sempre")
+    downloads = casa / "Downloads"
+
+    def baixar(*nomes):
+        for nome in nomes:
+            (downloads / nome).write_text(nome)
+        return procurar(f, onde="downloads")[1]
+
+    def trocar(*mudancas):
+        codigos = procurar(f, onde="downloads")[1]
+        plano = [{"arquivo": codigos[de], "pasta": pasta, "nome": para} for de, para, pasta in mudancas]
+        cartoes.clear()
+        return usar(f, "organizar_arquivos", mudancas=plano, desfazer=False)
+
+    baixar("Script.xlsx", "Script - 1.xlsx")
+    # Na ordem errada também dá certo: o velho sai antes, e o novo não vira “Script (2).xlsx”.
+    troca = ("Script - 1.xlsx", "Script", ""), ("Script.xlsx", "Script - antes 1", "")
+    assert not trocar(*troca)[1] and (downloads / "Script.xlsx").read_text() == "Script - 1.xlsx"
+    assert cartoes[0][2].startswith("renomear ") and "Script.xlsx" in cartoes[0][1]["Com “sempre”"]
+    baixar("Script - 2.xlsx")
+    assert not trocar(("Script.xlsx", "Script - antes 2", ""), ("Script - 2.xlsx", "Script", ""))[1] and not cartoes
+    assert (downloads / "Script.xlsx").read_text() == "Script - 2.xlsx"
+    baixar("Script - 3.xlsx", "Vendas.xlsx", "Vendas - 1.xlsx")
+    saida, erro = trocar(("Script - 3.xlsx", "Script", ""))
+    assert erro and "já há um Script.xlsx" in saida["erro"] and not cartoes
+    for outra in (
+        [("foto.jpg", "Script", ""), ("Script.xlsx", "Script - antes 3", "")],  # não é o mesmo tipo de arquivo
+        [("Vendas.xlsx", "Script", ""), ("Script.xlsx", "Script - antes 3", "")],
+        [("Script.xlsx", "velho", ""), ("Script - 3.xlsx", "Script", "")],
+        [("Script.xlsx", "Script - antes 3", "Velhos"), ("Script - 3.xlsx", "Script", "")],
+        [("Script.xlsx", "Script - antes 3", ""), ("Script - 3.xlsx", "Script", ""), ("foto.jpg", "praia", "")],
+        [("Vendas.xlsx", "Vendas - antes", ""), ("Vendas - 1.xlsx", "Vendas", "")],
+        [("Script - 3.xlsx", "Script - 4", "")],
+    ):
+        assert trocar(*outra)[1] and len(cartoes) == 1, outra
+    assert (downloads / "Script.xlsx").read_text() == "Script - 2.xlsx"
+    (downloads / "Script.xlsx").unlink()
+    assert not trocar(("Script - 3.xlsx", "Script", ""))[1] and not cartoes  # na primeira vez do mês não há velho
+
+
 def test_cartao_de_muitas_pastas_cabe_na_tela(bancada):
     casa, _, f, _ = bancada()
     plano = [(casa / f"foto {i}.jpg", casa / f"Pasta {i % 9}" / f"foto {i}.jpg") for i in range(90)]
