@@ -148,10 +148,32 @@ class Roteiro:
 roteiro = Roteiro()
 
 
+# Um formulário como os do Google Apps Script: o que se vê está num quadro, dentro de outro, e cada um é de um site.
+QUADRO = '<meta charset="utf-8"><iframe src="{}" style="border:0;width:100%;height:1500px"></iframe>'
+PAGINAS = {
+    "/": QUADRO.format(f"http://localhost:{PORTA}/meio"),
+    "/meio": QUADRO.format(f"http://127.0.0.1:{PORTA}/dentro"),
+    "/dentro": (Path(__file__).parent / "formulario.html").read_text(encoding="utf-8"),
+}
+enviados = []
+
+
 class Servidor(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
+    def do_GET(self):
+        corpo = PAGINAS.get(self.path, "").encode()
+        self.send_response(200 if corpo else 404)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(corpo)))
+        self.end_headers()
+        self.wfile.write(corpo)
+
     def do_POST(self):
+        if self.path == "/enviado":
+            enviados.append(self.rfile.read(int(self.headers["Content-Length"])).decode())
+            self.send_response(204)
+            return self.end_headers()
         corpo = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         resposta = json.dumps(roteiro.responder(corpo)).encode()
         self.send_response(200)
@@ -497,6 +519,56 @@ def pessoa_no_meio(pessoa):
     conferir("continuou depois de olhar", "João Teste" in respostas[1] and dito)
 
 
+def navegador():
+    """O navegador do celular de teste, sem as perguntas da primeira vez."""
+    pacote = (
+        "org.chromium.chrome" if "org.chromium.chrome" in celular("pm", "list", "packages") else "com.android.chrome"
+    )
+    opcoes = "_ --disable-fre --no-first-run --no-default-browser-check --site-per-process"
+    adb(
+        "shell", f"echo '{opcoes}' > /data/local/tmp/chrome-command-line; chmod 644 /data/local/tmp/chrome-command-line"
+    )
+    celular("am", "set-debug-app", "--persistent", pacote)
+    celular("pm", "grant", pacote, "android.permission.POST_NOTIFICATIONS")
+    adb("reverse", f"tcp:{PORTA}", f"tcp:{PORTA}")
+    return pacote
+
+
+def pagina(pessoa):
+    """Um formulário no navegador: escolhe numa lista suspensa, escreve e marca a data."""
+    celular(
+        "am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", f"http://10.0.2.2:{PORTA}/", "-p", navegador()
+    )
+    time.sleep(8)
+    fotografar("pagina-aberta")
+    dia = f"{time.localtime().tm_mday}"
+
+    def passos():
+        yield tocar("Alteração de tabela de preço")
+        yield tocar("Solicitação de Comodato")
+        yield escrever("Cliente", "MARCOS MONTEIRO")
+        yield escrever("Quantidade", "50")
+        yield tocar("Prazo (executar até)")
+        yield tocar(dia)
+        yield tocar("Definir")
+        yield usar("ver_tela")
+        yield tocar("Enviar demanda")
+        yield "Enviei a demanda."
+
+    pessoa.pedir(
+        "Na página do Chrome, faz uma solicitação de comodato para Marcos Monteiro, 50 unidades, pra hoje, e envia",
+        passos(),
+    )
+    cartao = pessoa.cartao()
+    fotografar("pagina-cartao")
+    pessoa.aprovar(cartao)
+    pessoa.terminar()
+    fotografar("pagina-fim")
+    certo = f"Solicitação de Comodato|MARCOS MONTEIRO|50|{time.strftime('%Y-%m-%d')}"
+    print("   ENVIADO:", enviados, flush=True)
+    conferir("a página recebeu o que foi pedido", enviados == [certo])
+
+
 def galeria():
     """As imagens que os outros aplicativos veem: caminho e tamanho."""
     onde = ["--uri", "content://media/external/images/media", "--projection", "_data:_size"]
@@ -697,7 +769,7 @@ def entregue(_):
 PARTES = {
     "banco": [pix, pix_deslizando, pix_negado, golpe, correcao, escondido],
     # os dois últimos no fim: um desliga o Piko, e o outro troca o aplicativo de teste pelo que a pessoa instala
-    "resto": [mensagem, deitado, imagem, pessoa_no_meio, foto, arquivo, contagem, voz, sair_de_cena, entregue],
+    "resto": [mensagem, deitado, imagem, pessoa_no_meio, pagina, foto, arquivo, contagem, voz, sair_de_cena, entregue],
 }
 
 

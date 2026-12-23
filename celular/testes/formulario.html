@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Movimentação de materiais</title>
+<style>
+  body { font: 16px sans-serif; margin: 8px }
+  label { display: block; margin: 14px 0 6px }
+  select, input, button {
+    width: 100%; box-sizing: border-box; padding: 14px; font-size: 17px;
+    border: 2px solid #cdd8e5; border-radius: 10px; background: #fff
+  }
+  button { margin-top: 18px; background: #0b63c5; color: #fff }
+</style>
+<h3>Movimentação de materiais</h3>
+<label for="tipo">Tipo</label>
+<select id="tipo">
+  <option>Alteração de tabela de preço</option>
+  <option>Solicitação de Comodato</option>
+  <option>Retirada</option>
+</select>
+<label>Cliente</label>
+<input id="cliente">
+<label for="quantidade">Quantidade</label>
+<input id="quantidade" type="number">
+<label for="prazo">Prazo (executar até)</label>
+<input id="prazo" type="date">
+<label for="observacao">Observação</label>
+<input id="observacao" placeholder="Opcional">
+<button onclick="enviar()">Enviar demanda</button>
+<p id="fim"></p>
+<script>
+  const valor = campo => document.getElementById(campo).value
+  function enviar() {
+    const dados = ["tipo", "cliente", "quantidade", "prazo"].map(valor).join("|")
+    fetch("/enviado", { method: "POST", body: dados })
+      .then(() => document.getElementById("fim").textContent = "Demanda registrada")
+  }
+</script>
+</html>
