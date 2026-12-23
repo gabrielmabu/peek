@@ -14,6 +14,7 @@ import piko.nucleo.Gasto
 import piko.nucleo.Memoria
 import piko.nucleo.PAGINA_DO_DOLAR
 import piko.nucleo.Servico
+import piko.nucleo.Tarefa
 import piko.nucleo.baixar
 import piko.nucleo.custo
 import piko.nucleo.lerDolar
@@ -52,6 +53,11 @@ class Config(contexto: Context) : Memoria, Gasto {
             sorteado.also { cofre.guardar("ponte", it) }
         }
     }
+
+    /** Por onde o Claude recebe o que a pessoa fala com o Piko. O endereço ou a ficha ficam vazios até ela colar os dois. */
+    var tarefa: Tarefa
+        get() = cofre.ler("tarefa").split(' ').let { Tarefa(it[0], it.getOrElse(1) { "" }) }
+        set(valor) = cofre.guardar("tarefa", "${valor.endereco} ${valor.ficha}".takeIf { it.isNotBlank() }.orEmpty())
 
     val ponte: String get() = (if (BuildConfig.DEBUG) guardado.getString("ponte", null) else null) ?: PONTE
 

@@ -1,6 +1,8 @@
 package piko.celular
 
 import android.content.BroadcastReceiver
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 
@@ -18,6 +20,8 @@ class TesteReceiver : BroadcastReceiver() {
         if (recado.hasExtra("fala")) config.fala = recado.getBooleanExtra("fala", true)
         recado.getStringExtra("ponte")?.let { config.guardado.edit().putString("ponte", it).commit() }
         recado.getStringExtra("segredo")?.let { Cofre(config.guardado).guardar("ponte", it) }
+        recado.getStringExtra("tarefa")?.let { Cofre(config.guardado).guardar("tarefa", it) }
+        recado.getStringExtra("copiado")?.let { contexto.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("", it)) }
         val atendimento = PikoServico.vivo?.atendimento
         if (recado.hasExtra("segredo")) atendimento?.trocarSegredo()
         if (recado.hasExtra("endereco") || recado.hasExtra("ia")) atendimento?.trocarCerebro()

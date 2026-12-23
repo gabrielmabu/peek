@@ -10,7 +10,9 @@ import android.os.Build
 import android.os.PersistableBundle
 import android.widget.Toast
 import piko.nucleo.CLAUDE_DO_CELULAR
+import piko.nucleo.INSTRUCOES_DA_TAREFA
 import piko.nucleo.Linha
+import piko.nucleo.Tarefa
 import piko.nucleo.chaveDoClaude
 
 /** Liga o Claude do plano da pessoa a este celular: se ele já chegou, o endereço, a chave e os passos. */
@@ -32,6 +34,7 @@ class ConectorActivity : Pagina() {
         )
         comoEsta()
         passos()
+        if (config.claudeVeio) falando()
         etapa(
             "Quem tem a chave usa o seu celular",
             "Só enquanto eu estiver ligado, com a tela acesa, e sempre com você vendo. Não mande a chave para ninguém. Se ela escapar, troque e ponha a " +
@@ -58,7 +61,7 @@ class ConectorActivity : Pagina() {
         etapa(
             "1. Abra os conectores do Claude",
             "É uma página do site claude.ai, e não do aplicativo. Entre com a conta do seu plano. Num computador é mais fácil, mas dá por aqui também.",
-            true, "Abrir a página" to ::abrirSite, "Mandar para o computador" to ::mandar,
+            true, "Abrir a página" to { abrirSite(CONECTORES) }, "Mandar para o computador" to ::mandar,
         )
         etapa(
             "2. Adicione um conector personalizado",
@@ -84,11 +87,48 @@ class ConectorActivity : Pagina() {
         )
     }
 
+    /** O pedido falado com o mascote, sem abrir o Claude. É outra coisa a ligar, e só faz sentido depois do conector. */
+    private fun falando() {
+        val tarefa = config.tarefa
+        lista.addView(texto("Falar comigo, sem abrir o Claude", 20f, forte = true), embaixo(28))
+        if (tarefa.pronta) {
+            return etapa(
+                "Pode falar comigo", "Toque no mascote e fale: eu chamo o Claude, e ele faz por aqui. Ele leva um tempo para começar.",
+                false, "Esquecer" to { config.tarefa = Tarefa("", ""); refazer() }, pronta = true,
+            )
+        }
+        etapa(
+            "1. Crie uma tarefa no Claude",
+            "Precisa do plano Pro ou de um maior. Na página, crie uma tarefa (New task) com o nome Piko e cole as instruções que eu copio. No gatilho " +
+                "(Trigger), escolha API. Se houver uma linha de repositório (Repository), escolha um seu: ele não é usado. Nos conectores (Connectors, " +
+                "dentro de Advanced settings), deixe só o Piko.",
+            false, "Copiar as instruções" to { copiar("Instruções copiadas", INSTRUCOES_DA_TAREFA) }, "Abrir as tarefas" to { abrirSite(TAREFAS) },
+        )
+        fun marca(tem: Boolean) = if (tem) "já tenho" else "falta"
+        etapa(
+            "2. Traga o endereço e a ficha",
+            "Ao criar, ele mostra um endereço (Fire URL) e uma ficha (Token), que aparece uma vez só. Copie um, volte aqui e toque em Colar. Depois, o outro.\n\n" +
+                "Endereço: ${marca(tarefa.endereco.isNotEmpty())}\nFicha: ${marca(tarefa.ficha.isNotEmpty())}",
+            false, "Colar" to ::colar,
+        )
+    }
+
+    private fun colar() {
+        val copiado = getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+        val antes = config.tarefa
+        val nova = antes.com(copiado)
+        if (nova.endereco == antes.endereco && nova.ficha == antes.ficha) {
+            return Toast.makeText(this, "O que está copiado não é o endereço nem a ficha da tarefa.", Toast.LENGTH_LONG).show()
+        }
+        config.tarefa = nova
+        refazer()
+    }
+
     /** O aplicativo do Claude pode pegar os endereços do site dele, e lá não há esta página. Por isso abro no navegador. */
-    private fun abrirSite() {
+    private fun abrirSite(pagina: String) {
         fun site(endereco: String) = Intent(Intent.ACTION_VIEW, Uri.parse(endereco)).addCategory(Intent.CATEGORY_BROWSABLE)
         val navegador = packageManager.resolveActivity(site("https://example.com"), PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
-        abrir(site(PAGINA).apply { if (navegador != null && navegador != "android") setPackage(navegador) })
+        abrir(site(pagina).apply { if (navegador != null && navegador != "android") setPackage(navegador) })
     }
 
     private fun abrirClaude() {
@@ -97,7 +137,7 @@ class ConectorActivity : Pagina() {
     }
 
     private fun mandar() {
-        val texto = "Conector do Piko\nPágina: $PAGINA\nNome: Piko\nEndereço: $endereco\nChave: $chave\nA chave é só sua: apague esta mensagem depois de usar."
+        val texto = "Conector do Piko\nPágina: $CONECTORES\nNome: Piko\nEndereço: $endereco\nChave: $chave\nA chave é só sua: apague esta mensagem depois de usar."
         abrir(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, texto), "Mandar para o seu computador"))
     }
 
@@ -119,6 +159,7 @@ class ConectorActivity : Pagina() {
     }
 
     private companion object {
-        const val PAGINA = "https://claude.ai/customize/connectors"
+        const val CONECTORES = "https://claude.ai/customize/connectors"
+        const val TAREFAS = "https://claude.ai/code/routines"
     }
 }

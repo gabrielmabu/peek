@@ -437,4 +437,110 @@ class ConectorTeste {
         assertEquals(listOf("ajustar ligar_lanterna"), celular.feitos)
         assertEquals(1, levados.size)
     }
+
+    // --- o pedido falado no celular, que o Claude do plano faz ---
+
+    /** Uma conversa em que quem pensa é o plano. `levar` responde vazio quando o Claude recebeu. */
+    private fun doPlano(chegada: Long = 60_000, levar: (String) -> String?): Conversa {
+        val zap = App("WhatsApp", "com.whatsapp")
+        celular = CelularDeMentira(foto(zap.nome, zap.pacote, texto("João"), campo("Mensagem"), botao("Enviar")))
+        return Conversa(celular, pessoa, memoria, presenca, Relator(guardar = relatos::add), levar, chegada = chegada) { null }
+    }
+
+    private fun esperar(oque: () -> Boolean) {
+        val ate = System.nanoTime() + 5_000_000_000
+        while (!oque() && System.nanoTime() < ate) Thread.sleep(5)
+        assertTrue(oque())
+    }
+
+    @Test
+    fun `o Claude ja chega sabendo o que ela pediu ao Piko`() {
+        val levados = mutableListOf<String>()
+        val conversa = doPlano { levados += it; "" }
+        conversa.ouvir("abre a conversa do João no WhatsApp")
+        esperar { levados.isNotEmpty() }
+        assertEquals(1, presenca.comecos)
+        val c = conversa.conector
+        val primeira = c.pedir("ver_tela")
+        assertEquals("abre a conversa do João no WhatsApp", primeira.campo("pedido_dela"))
+        assertNotNull(primeira.campo("guia"))
+        assertNull(c.tocar("João").campo("pedido_dela"), "uma vez basta")
+        assertEquals(emptyList(), pessoa.cartoes, "ela citou o WhatsApp, e eu ouvi")
+        assertTrue(conversa.trabalhando)
+        c.terminar("A conversa está aberta.")
+        assertTrue(presenca.fim.await(5, TimeUnit.SECONDS))
+        assertFalse(conversa.trabalhando)
+        assertEquals(1, presenca.comecos)
+        assertEquals(1, relatos.size)
+        assertTrue("abre a conversa do João" in relatos.single() && "A conversa está aberta." in relatos.single(), relatos.single())
+    }
+
+    @Test
+    fun `olhar o aplicativo do Claude nao encerra o que ela pediu ao Piko`() {
+        lateinit var conversa: Conversa
+        conversa = doPlano { conversa.conector.voltaram(); "Abri o Claude com o seu pedido." } // abrir a conversa já é voltar a ela
+        conversa.ouvir("abre a conversa do João no WhatsApp")
+        assertTrue(presenca.fim.await(5, TimeUnit.SECONDS))
+        assertEquals(listOf("Abri o Claude com o seu pedido."), presenca.falas)
+        val c = conector()
+        c.esperar("resolve isso pra mim")
+        c.voltaram()
+        assertEquals("resolve isso pra mim", c.pedir("ver_tela").campo("pedido_dela"))
+        c.voltaram()
+        assertTrue(c.aberto)
+    }
+
+    @Test
+    fun `se o Claude nao vem, ela fica sabendo`() {
+        val conversa = doPlano(chegada = 50) { "" }
+        conversa.ouvir("resolve isso pra mim")
+        assertTrue(presenca.fim.await(5, TimeUnit.SECONDS))
+        assertTrue("não começou" in presenca.falas.single())
+        assertFalse(conversa.trabalhando || conversa.conector.aberto)
+        assertEquals(1, relatos.size)
+    }
+
+    @Test
+    fun `o Claude que chega depois de ela desistir nao fica sabendo do pedido`() {
+        val c = conector()
+        c.esperar("resolve isso pra mim")
+        c.parar()
+        assertFalse(c.aberto)
+        agora += 119_000
+        assertTrue("mandou parar" in c.pedir("ver_tela").erroDito)
+        assertEquals(emptyList(), pessoa.cartoes, "ela já disse que não, e não pergunto de novo")
+        agora += 2_000
+        val tarde = c.pedir("ver_tela")
+        assertFalse(tarde.erro)
+        assertNull(tarde.campo("pedido_dela"))
+    }
+
+    @Test
+    fun `quem para antes de o Claude chegar nao precisa parar de novo`() {
+        val conversa = doPlano { "" }
+        conversa.ouvir("resolve isso pra mim")
+        esperar { conversa.conector.aberto }
+        conversa.ouvir("para")
+        assertTrue(presenca.fim.await(5, TimeUnit.SECONDS))
+        assertFalse(conversa.trabalhando)
+        assertTrue("mandou parar" in conversa.conector.pedir("ver_tela").erroDito)
+        assertEquals(emptyList(), pessoa.cartoes)
+        assertEquals(emptyList(), celular.feitos)
+        // Um pedido novo vale na hora.
+        conversa.ouvir("abre a conversa do João no WhatsApp")
+        esperar { conversa.conector.aberto }
+        assertFalse(conversa.conector.pedir("ver_tela").erro)
+    }
+
+    @Test
+    fun `quando nao da para chamar o Claude, ela ouve o motivo e pode pedir de novo`() {
+        for (levar in listOf<(String) -> String?>({ "O Claude não aceitou a ficha." }, { error("O Claude não aceitou a ficha.") })) {
+            val dela = PresencaDeMentira()
+            val conversa = Conversa(celular, pessoa, memoria, dela, levar = levar) { null }
+            conversa.ouvir("resolve isso pra mim")
+            assertTrue(dela.fim.await(5, TimeUnit.SECONDS))
+            assertTrue("não aceitou a ficha" in dela.falas.single(), dela.falas.toString())
+            assertFalse(conversa.trabalhando || conversa.conector.aberto)
+        }
+    }
 }

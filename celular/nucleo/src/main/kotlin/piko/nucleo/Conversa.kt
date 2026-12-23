@@ -23,7 +23,7 @@ interface Presenca {
 
 /**
  * Recebe o que a pessoa falou ou escreveu e escolhe o caminho: parar, comando pronto, recado no meio do trabalho ou IA. Quando quem pensa
- * é o Claude do plano dela, `levar` entrega o pedido a ele e devolve o que dizer; sem isso, devolve null.
+ * é o Claude do plano dela, `levar` entrega o pedido a ele: devolve vazio se ele vai fazer, ou o que dizer a ela. Sem o plano, devolve null.
  */
 class Conversa(
     private val celular: Aparelho,
@@ -33,6 +33,7 @@ class Conversa(
     private val relator: Relator = Relator(),
     private val levar: (pedido: String) -> String? = { null },
     parado: Long = 45_000,
+    chegada: Long = 120_000,
     private val criarCerebro: () -> Cerebro?,
 ) {
     private val ouvida = object : Pessoa by pessoa {
@@ -46,7 +47,7 @@ class Conversa(
 
     /** Por onde o Claude da pessoa usa o celular. */
     val conector: Conector = Conector(
-        this, ferramentas, memoria, ouvida, presenca, relator, parado = parado,
+        this, ferramentas, memoria, ouvida, presenca, relator, parado = parado, chegada = chegada,
         ocupar = { if (trabalhando) false else true.also { trabalhando = true } },
         liberar = { sobra ->
             trabalhando = false
@@ -73,13 +74,16 @@ class Conversa(
                 presenca.comecou()
                 relator.comecou(texto)
                 thread(name = "piko") {
-                    val resposta = try {
-                        atender(texto)
+                    var resposta: String? = ""
+                    try {
+                        resposta = atender(texto)
                     } finally {
-                        relator.acabou(ferramentas.vista())
-                        trabalhando = false
+                        if (resposta != null) {
+                            relator.acabou(ferramentas.vista())
+                            trabalhando = false
+                        }
                     }
-                    presenca.terminou(pergunta(resposta))
+                    resposta?.let { presenca.terminou(pergunta(it)) }
                 }
             }
             else -> {
@@ -100,14 +104,15 @@ class Conversa(
         agente = null
     }
 
-    private fun atender(texto: String): String = try {
+    /** Devolve o que foi dito, ou null se passou o pedido ao Claude: aí quem fecha é o conector. */
+    private fun atender(texto: String): String? = try {
         val pronto = interpretar(texto, celular.aplicativos())
         if (pronto != null) fazer(texto, pronto) else pensar(texto)
     } catch (erro: Exception) {
         dizer("Não consegui: ${erro.message ?: "algo deu errado"}.")
     }
 
-    private fun fazer(pedido: String, pronto: Rapido): String {
+    private fun fazer(pedido: String, pronto: Rapido): String? {
         if (pronto.ferramenta.isEmpty()) return dizer(pronto.fala)
         PASSOS[pronto.ferramenta]?.let(presenca::passo)
         if (pronto.ferramenta == "abrir_app" && ferramentas.darLugar((pronto.dados.getValue("nome") as JsonPrimitive).content)) {
@@ -124,10 +129,22 @@ class Conversa(
 
     private fun quemPensa(): Agente? = agente ?: criarCerebro()?.let { Agente(it, ferramentas, memoria, ::falar, presenca::passo) }?.also { agente = it }
 
-    private fun pensar(pedido: String): String {
-        val quem = quemPensa() ?: return dizer(levar(pedido) ?: "Falta a chave da inteligência artificial. Abra o Piko e cole a sua.")
+    private fun pensar(pedido: String): String? {
+        val quem = quemPensa() ?: return passarAdiante(pedido)
         presenca.passo("Pensando")
         return quem.conversar(pedido)
+    }
+
+    /** O conector abre antes, para o Claude já encontrar o pedido quando chegar. */
+    private fun passarAdiante(pedido: String): String? {
+        presenca.passo("Chamando o Claude")
+        conector.esperar(pedido)
+        val fala = try {
+            levar(pedido) ?: "Falta a chave da inteligência artificial. Abra o Piko e cole a sua."
+        } catch (erro: RuntimeException) {
+            "Não consegui chamar o Claude: ${erro.message ?: "algo deu errado"}."
+        }
+        return if (fala.isEmpty() || !conector.deixar()) null else dizer(fala)
     }
 
     private fun falar(frase: String) {

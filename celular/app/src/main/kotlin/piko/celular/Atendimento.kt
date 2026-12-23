@@ -198,11 +198,15 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
         esperarOClaude()
     }
 
-    /** Com o plano, o que a pessoa pede aqui vai para a conversa dela com o Claude. */
-    private fun levar(pedido: String): String? = when {
-        config.ia != Config.PLANO -> null
-        !config.claudeVeio -> "Falta ligar o Claude a mim. Abra o Piko, toque em Conector do Claude e siga os passos."
-        else -> celular.levarAoClaude(pedido)
+    /** Com o plano, o que a pessoa pede aqui começa a tarefa dela no Claude. Sem a tarefa, vai para a conversa, e quem envia é ela. */
+    private fun levar(pedido: String): String? {
+        val tarefa = config.tarefa
+        return when {
+            config.ia != Config.PLANO -> null
+            !config.claudeVeio -> "Falta ligar o Claude a mim. Abra o Piko, toque em Conector do Claude e siga os passos."
+            tarefa.pronta -> tarefa.comecar()
+            else -> celular.levarAoClaude(pedido)
+        }
     }
 
     /** O Piko só mexe no painel quando a pessoa não está falando, escrevendo ou escolhendo no menu. */

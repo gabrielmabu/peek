@@ -18,6 +18,7 @@ import java.util.concurrent.TimeUnit
 private const val FOLGA = 15_000L // para a resposta chegar antes de o Claude desistir dela
 private const val PARADO = 45_000L // tanto tempo sem uma chamada nova, e o pedido acabou
 private const val PERGUNTA = 120_000L
+private const val CHEGADA = 120_000L // para o Claude vir, depois de eu o chamar
 private const val PAUSA = 15_000L // depois de “parar”, nada roda
 private const val DESCONFIO = 120_000L // e ainda por este tempo, só com a pessoa deixando
 private const val NUNCA = Long.MIN_VALUE / 2
@@ -26,6 +27,7 @@ private const val PARE = "a pessoa mandou parar. Não chame mais nada agora: per
 private const val OCUPADO = "estou terminando outra coisa que a pessoa pediu direto no celular. Espere um pouco e chame de novo"
 private const val SEM_TEMPO = "não deu tempo: o celular estava ocupado ou foi bloqueado. Chame de novo"
 private const val CALOU = "O Claude não pediu mais nada. Veja a resposta na conversa com ele."
+private const val NAO_VEIO = "O Claude não começou. Veja na página de tarefas dele o que houve."
 private const val LEIA = "não executei: a pessoa acabou de falar. Leia o que ela disse antes de continuar"
 
 /** Vai junto da lista de ferramentas, antes de qualquer pedido. */
@@ -41,8 +43,9 @@ tira foto e acha arquivo, como ela faria com a mão.
 
 /** Vai junto da primeira resposta de cada pedido. */
 val GUIA = """
-Você está usando o celular Android da pessoa. O pedido é o que ela escreveu nesta conversa, mas enquanto você trabalha ela olha
-para o celular: o que você escrever aqui, ela só vê depois. No celular, quem fala com ela sou eu, o Piko, por você.
+Você está usando o celular Android da pessoa. O pedido é o que ela escreveu nesta conversa ou, se vier pedido_dela, o que ela acabou de
+falar no celular. Enquanto você trabalha ela olha para o celular: o que você escrever aqui, ela só vê depois. No celular, quem fala com
+ela sou eu, o Piko, por você.
 
 Como trabalhar
 - A tela vem em cada resposta. As linhas que começam com t1, t2… podem ser usadas; as outras são só texto. Não peça ver_tela
@@ -74,6 +77,7 @@ class Conector(
     private val ocupar: () -> Boolean,
     private val liberar: (sobra: String) -> Unit,
     private val parado: Long = PARADO,
+    private val chegada: Long = CHEGADA,
     private val relogio: () -> Long = { System.nanoTime() / 1_000_000 },
 ) {
     private val vigia = Executors.newSingleThreadScheduledExecutor { Thread(it, "conector-vigia").apply { isDaemon = true } }
@@ -87,6 +91,8 @@ class Conector(
     private var perdeu = false // a última resposta não chegou nele
     private var levou = "" // o que a pessoa disse e foi nela
     private var levouGuia = false
+    private var daqui = "" // o que ela pediu ao Piko, e ele passou ao Claude
+    private var desistiu = false // ela parou antes de ele chegar
 
     @Volatile
     private var parou = NUNCA
@@ -141,14 +147,9 @@ class Conector(
         rodando = true
         fim?.cancel(false)
         if (!aberto) {
-            aberto = true
-            novo = true
-            agiram = false
-            cobrado = false
-            mandouParar = false
+            abrir()
             // Só terminar, depois de muito pensar, ainda fala do que rodou no pedido que eu já tinha fechado.
             if (nome != TERMINAR) ferramentas.novoPedido("", ouvi = false)
-            ferramentas.enxerga = true
             relator.comecou()
             presenca.comecou()
         }
@@ -156,9 +157,45 @@ class Conector(
         perdeu = false
     }
 
+    private fun abrir() {
+        aberto = true
+        novo = true
+        agiram = false
+        cobrado = false
+        mandouParar = false
+        ferramentas.enxerga = true
+    }
+
+    /** A pessoa pediu ao Piko, e quem vai fazer é o Claude. O pedido já fica aberto, com o que ela disse, até ele chegar. */
+    fun esperar(pedido: String) = synchronized(trava) {
+        abrir()
+        parou = NUNCA
+        desistiu = false
+        daqui = pedido
+        ferramentas.novoPedido(pedido)
+        fim?.cancel(false)
+        fim = vigia.schedule(::naoVeio, chegada, TimeUnit.MILLISECONDS)
+    }
+
+    /** Não deu para chamar o Claude. Devolve se o pedido ainda estava aberto: se a pessoa já parou, não há mais o que dizer. */
+    fun deixar(): Boolean = synchronized(trava) {
+        aberto.also {
+            aberto = false
+            daqui = ""
+            fim?.cancel(false)
+        }
+    }
+
+    private fun naoVeio() = synchronized(trava) {
+        if (rodando || !aberto || agiram) return
+        relator.disse(NAO_VEIO)
+        presenca.dizer(NAO_VEIO)
+        fechar()
+    }
+
     private fun fazer(nome: String, dados: JsonObject): Saida {
         val desde = relogio() - parou
-        if (desde < PAUSA || desde < DESCONFIO && !deixa()) {
+        if (desde < PAUSA || desde < DESCONFIO && (desistiu || !deixa())) {
             synchronized(trava) { mandouParar = true }
             return erro(PARE)
         }
@@ -209,6 +246,7 @@ class Conector(
 
     private fun guia() = buildJsonObject {
         put("guia", GUIA)
+        if (daqui.isNotEmpty()) put("pedido_dela", daqui)
         if (memoria.notas.isNotEmpty()) putJsonArray("preferencias") { memoria.notas.forEach { add(it) } }
         putJsonArray("bancos") { ferramentas.bancos().forEach { add(it) } }
     }
@@ -254,6 +292,7 @@ class Conector(
     private fun fechar() {
         if (!aberto) return
         aberto = false
+        daqui = ""
         fim?.cancel(false)
         relator.acabou(ferramentas.vista())
         val sobra = if (mandouParar) "" else recados.joinToString("\n")
@@ -273,14 +312,18 @@ class Conector(
         if (!aberto) return
         mandouParar = true
         parou = relogio()
+        desistiu = daqui.isNotEmpty() && !agiram && !rodando
         (trava as Object).notifyAll()
         if (!rodando) fechar()
     }
 
-    /** A pessoa voltou para a conversa com o Claude: o que ela pedir agora é um pedido novo, e o painel ali só atrapalha. */
+    /**
+     * A pessoa voltou para a conversa com o Claude: o que ela pedir agora é um pedido novo, e o painel ali só atrapalha. Se foi a mim que
+     * ela pediu, o pedido não está naquela conversa, e continua.
+     */
     fun voltaram() = synchronized(trava) {
         if (!rodando) parou = NUNCA
-        if (aberto && !rodando && !ferramentas.noClaude) fechar()
+        if (aberto && !rodando && daqui.isEmpty() && !ferramentas.noClaude) fechar()
     }
 
     /** Ninguém recebeu a última resposta, ou ninguém espera mais a de agora. */

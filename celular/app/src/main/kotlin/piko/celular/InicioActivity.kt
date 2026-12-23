@@ -74,7 +74,12 @@ class InicioActivity : Pagina() {
         )
         if (plano) {
             passo(
-                "Conector do Claude", if (config.temIa) "O Claude já me achou. Peça na conversa com ele." else "Falta ligar o Claude a mim. São uns passos, uma vez só.",
+                "Conector do Claude",
+                when {
+                    !config.temIa -> "Falta ligar o Claude a mim. São uns passos, uma vez só."
+                    config.tarefa.pronta -> "O Claude já me achou. Fale comigo, ou peça na conversa com ele."
+                    else -> "O Claude já me achou. Peça na conversa com ele. Para falar direto comigo, faltam uns passos: toque em Ver."
+                },
                 if (config.temIa) null else false, if (config.temIa) "Ver" else "Ligar", ::abrirConector,
             )
         }
@@ -119,7 +124,7 @@ class InicioActivity : Pagina() {
         val pronto = PikoServico.vivo != null && config.temIa && tem(Manifest.permission.RECORD_AUDIO)
         val fala = when {
             !pronto -> "Oi! Eu sou o Piko. Vamos me ligar?"
-            config.ia == Config.PLANO -> "Tudo pronto. Peça na conversa com o Claude."
+            config.ia == Config.PLANO && !config.tarefa.pronta -> "Tudo pronto. Peça na conversa com o Claude."
             else -> "Tudo pronto. Toque no mascote e fale."
         }
         topo.addView(texto(fala, 24f, forte = true), LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(12) })

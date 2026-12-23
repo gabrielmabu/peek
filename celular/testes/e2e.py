@@ -203,6 +203,7 @@ PAGINAS = {
     "/dentro": (Path(__file__).parent / "formulario.html").read_text(encoding="utf-8"),
 }
 enviados = []
+chamados = []  # as vezes em que o Piko chamou o Claude do plano: a ficha, e o que foi junto
 
 
 class Servidor(BaseHTTPRequestHandler):
@@ -217,12 +218,16 @@ class Servidor(BaseHTTPRequestHandler):
         self.wfile.write(corpo)
 
     def do_POST(self):
+        corpo = self.rfile.read(int(self.headers["Content-Length"])).decode()
         if self.path == "/enviado":
-            enviados.append(self.rfile.read(int(self.headers["Content-Length"])).decode())
+            enviados.append(corpo)
             self.send_response(204)
             return self.end_headers()
-        corpo = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        resposta = json.dumps(roteiro.responder(corpo)).encode()
+        if self.path == "/tarefa":
+            chamados.append((self.headers["Authorization"], corpo))
+            resposta = json.dumps({"type": "routine_fire", "claude_code_session_id": "session_de_mentira"}).encode()
+        else:
+            resposta = json.dumps(roteiro.responder(json.loads(corpo))).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(resposta)))
@@ -525,7 +530,8 @@ def conector(pessoa):
         celular("input", "text", "diz%sque%seu%sja%svou")
         toque(caixa["botoes"]["Enviar"])
         volta = volta.result(60)
-        conferir("o Claude recebeu a resposta, e o guia", "diz que eu ja vou" in volta and '"guia"' in volta)
+        # o teclado do Android 16 põe a maiúscula sozinho
+        conferir("o Claude recebeu a resposta, e o guia", "diz que eu ja vou" in volta.lower() and '"guia"' in volta)
 
         codigo = re.search(r'"codigo":"(c\d+)"', claude.usar("procurar_contato", nome="João")).group(1)
         claude.usar("whatsapp", contato=codigo, mensagem="Oi, João! Já vou.")
@@ -569,6 +575,64 @@ def conector(pessoa):
         pessoa.pedir("Resolve uma coisa para mim", iter(()))
         dito = pessoa.terminar()
         conferir("sem o aplicativo do Claude, ele avisa", dito and "Não achei o aplicativo do Claude" in dito)
+
+
+def falado(pessoa):
+    """O que a pessoa fala com o Piko começa uma tarefa no Claude do plano dela, sem ela abrir o aplicativo dele."""
+    ficha = "sk-ant-oat01-" + "t" * 30
+    largura, altura = map(int, re.findall(r"(\d+)x(\d+)", celular("wm", "size"))[-1])
+    with ClaudeDoPlano() as claude:
+        claude.usar("terminar", fala="Oi, sou eu, o Claude.")  # a tela só oferece isto a quem já ligou o conector
+        desligar()
+        celular("am", "start", "-W", "-n", f"{PIKO}/piko.celular.ConectorActivity")
+        time.sleep(2)
+        for copiado in ("https://api.anthropic.com/v1/claude_code/routines/trig_01Teste/fire", ficha):
+            celular(
+                "input", "swipe", *map(str, (largura // 2, int(altura * 0.8), largura // 2, int(altura * 0.1))), "100"
+            )
+            time.sleep(2)
+            fotografar(f"falado-{'ficha' if copiado == ficha else 'endereco'}")
+            recado("--es", "copiado", copiado)
+            _, linha = na_tela("Colar")
+            toque((int(largura * 0.8), linha))  # do outro lado fica o aviso do Android de que algo foi copiado
+            time.sleep(1)
+        conferir("com o endereço e a ficha, já dá para falar", na_tela("Pode falar comigo"))
+        fotografar("falado-pronto")
+        celular("input", "keyevent", "KEYCODE_HOME")
+        ligar(pessoa.diario, ia="plano")
+        recado("--es", "tarefa", f"http://10.0.2.2:{PORTA}/tarefa {ficha}")
+
+        pedido = "Avisa o João pelo Mensageiro Fictício que eu já cheguei"
+        pessoa.pedir(pedido, iter(()))
+        parar = pessoa.painel("Parar")
+        fotografar("falado-chamando")
+        for _ in range(20):
+            if chamados:
+                break
+            time.sleep(0.5)
+        conferir("ele chamou o Claude só com a ficha", chamados == [(f"Bearer {ficha}", "{}")])
+        lido = claude.usar("procurar_contato", nome="João")
+        conferir("ele chega sabendo o que ela falou", f'"pedido_dela":"{pedido}"' in lido)
+        codigo = re.search(r'"codigo":"(c\d+)"', lido).group(1)
+        claude.usar("whatsapp", contato=codigo, mensagem="Oi, João! Já cheguei.")
+        volta = claude.usando("tocar", alvo="Enviar", segurar=False)
+        cartao = pessoa.cartao()
+        conferir(
+            "e o cartão continua sendo dela", cartao and cartao["detalhes"].get("Mensagem") == "Oi, João! Já cheguei."
+        )
+        pessoa.aprovar(cartao)
+        volta.result(60)
+        claude.usar("terminar", fala="Avisei o João que você chegou.")
+        dito = pessoa.terminar()
+        conferir("contou no celular como ficou", dito and "Avisei o João" in dito)
+
+        chamados.clear()
+        pessoa.pedir("Avisa o João que eu fui embora", iter(()))
+        parar = pessoa.painel("Parar")
+        toque(parar["botoes"]["Parar"])
+        conferir("parou antes de o Claude chegar", pessoa._proximo("fim", 20))
+        conferir("e quando ele chega, não faz", "mandou parar" in claude.usar("ver_tela"))
+        recado("--es", "tarefa", "")
 
 
 def deitado(pessoa):
@@ -1157,7 +1221,7 @@ def entregue(_):
 # Uma parte não depende da outra: no GitHub, cada uma roda num celular, ao mesmo tempo.
 PARTES = {
     "banco": [pix, pix_deslizando, pix_negado, golpe, correcao, escondido],
-    "apps": [mensagem, conector, deitado, imagem, pessoa_no_meio, fotos, pagina, foto, arquivo],
+    "apps": [mensagem, conector, falado, deitado, imagem, pessoa_no_meio, fotos, pagina, foto, arquivo],
     # os últimos no fim: eles desligam o Piko, e um troca o aplicativo de teste pelo que a pessoa instala
     "resto": [
         fechar,
