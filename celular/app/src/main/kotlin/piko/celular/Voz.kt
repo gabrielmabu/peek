@@ -31,6 +31,11 @@ class Voz(private val contexto: Context) {
     private var boca: TextToSpeech? = null
 
     val ouvindo get() = ouvido != null
+    val falando get() = aFalar.isNotEmpty()
+
+    /** Este celular está tocando algo, numa ligação, ou outro aplicativo está gravando: um áudio do WhatsApp não é para mim. */
+    fun ocupada(minha: Int) = som.isMusicActive || som.mode != AudioManager.MODE_NORMAL ||
+        som.activeRecordingConfigurations.any { it.clientAudioSessionId != minha && it.clientAudioSource != OK_GOOGLE }
 
     fun podeOuvir() = contexto.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
@@ -202,5 +207,6 @@ class Voz(private val contexto: Context) {
     private companion object {
         const val ERRO_IDIOMA = 12 // SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED, do Android 12
         const val ERRO_IDIOMA_AUSENTE = 13
+        const val OK_GOOGLE = 1999 // MediaRecorder.AudioSource.HOTWORD: em alguns celulares, ele grava o tempo todo
     }
 }

@@ -29,6 +29,26 @@ fun corrige(texto: String) = semNome(texto).let { it.startsWith("nao ") && it !i
 
 fun mandouParar(texto: String) = semNome(texto) in PARAR
 
+private val CHAMADO = Regex("^(?:(?:ei|oi|ola|o|e|ai|hey|ok|okay|alo|fala|escuta) )?(?:piko|pico|piku|picu|pikko|picco|pique|pica|piquo)(?: |$)")
+
+/**
+ * Alguém falou, sem tocar em mim. Se começou pelo meu nome, devolve o que veio depois dele. Null quer dizer que não é comigo; enquanto a
+ * frase não `acabou`, uma palavra só ainda pode mudar, e vem vazio.
+ */
+fun chamado(texto: String, acabou: Boolean): Chamado {
+    val achei = CHAMADO.find(normalizar(texto)) ?: return if (acabou || texto.trim().split(' ').size > 2) Chamado.Outro else Chamado.Talvez
+    val nome = achei.value.trim().split(' ').size
+    return Chamado.Comigo(texto.trim().split(Regex("\\s+")).drop(nome).joinToString(" "))
+}
+
+sealed interface Chamado {
+    data object Talvez : Chamado
+
+    data object Outro : Chamado
+
+    data class Comigo(val pedido: String) : Chamado
+}
+
 /** Quem combina com o nome falado, com o mais parecido primeiro. */
 fun acharContatos(nome: String, agenda: List<Contato>): List<Contato> {
     for (jeito in listOf<(String) -> String>({ normalizar(it) }, ::som)) {

@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import java.io.File
 
 /**
  * Só na versão de teste: o computador manda um pedido como se a pessoa tivesse falado, e aponta para uma IA de mentira.
@@ -17,6 +18,9 @@ class TesteReceiver : BroadcastReceiver() {
         recado.getStringExtra("chave")?.let { config.guardarChave(config.ia, it) }
         recado.getStringExtra("endereco")?.let { config.guardado.edit().putString("endereco", it).commit() }
         recado.getStringExtra("ficoLigadoEm")?.let { config.desligo = mapOf(it to false) }
+        if (recado.hasExtra("peloNome")) config.peloNome = recado.getBooleanExtra("peloNome", false)
+        recado.getStringExtra("gravacao")?.let { Escuta.fonte = { Gravacao(File(it)) } }
+        recado.getStringExtra("entende")?.let { Escuta.preferido = it }
         if (recado.hasExtra("fala")) config.fala = recado.getBooleanExtra("fala", true)
         recado.getStringExtra("ponte")?.let { config.guardado.edit().putString("ponte", it).commit() }
         recado.getStringExtra("segredo")?.let { Cofre(config.guardado).guardar("ponte", it) }
@@ -26,6 +30,7 @@ class TesteReceiver : BroadcastReceiver() {
         if (recado.hasExtra("segredo")) atendimento?.trocarSegredo()
         if (recado.hasExtra("endereco") || recado.hasExtra("ia")) atendimento?.trocarCerebro()
         if (recado.hasExtra("ficoLigadoEm")) atendimento?.lerIcones()
+        if (recado.hasExtra("peloNome")) atendimento?.cuidarDaEscuta()
         recado.getStringExtra("pedido")?.let { atendimento?.pedir(it) }
     }
 }

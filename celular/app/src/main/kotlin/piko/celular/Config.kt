@@ -36,6 +36,11 @@ class Config(contexto: Context) : Memoria, Gasto {
         get() = guardado.getBoolean("fala", true)
         set(valor) = guardado.edit().putBoolean("fala", valor).apply()
 
+    /** Atender quem diz o nome dele, sem ninguém tocar no mascote? */
+    var peloNome: Boolean
+        get() = guardado.getBoolean("peloNome", false)
+        set(valor) = guardado.edit().putBoolean("peloNome", valor).apply()
+
     /** O Claude do plano já chegou aqui com a chave deste celular? */
     var claudeVeio: Boolean
         get() = guardado.getBoolean("claudeVeio", false)

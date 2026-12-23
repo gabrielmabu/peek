@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       matrix: { android: [34, 36] }
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v5
       - uses: actions/cache/restore@v4
@@ -25,62 +25,34 @@ jobs:
         run: |
           export JAVA_HOME=$JAVA_HOME_21_X64
           python3 - <<'P'
-          arquivo = "app/src/main/kotlin/piko/celular/Voz.kt"
-          texto = open(arquivo, encoding="utf-8").read()
-          antes = ".putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, contexto.packageName),"
-          assert texto.count(antes) == 1
-          texto = texto.replace(antes, antes[:-1] + ".let(::microfoneDeMentira),")
-          for antes, depois in {
-              "onReadyForSpeech(dados: Bundle?) {": "onReadyForSpeech(dados: Bundle?) {\nconta(\"pronto\")",
-              "onBeginningOfSpeech() {": "onBeginningOfSpeech() { conta(\"comecou a fala\")",
-              "onEndOfSpeech() {": "onEndOfSpeech() { conta(\"acabou a fala\")",
-              "onError(codigo: Int) = terminar": "onError(codigo: Int) = conta(\"erro $codigo\") ?: terminar",
-              ".firstOrNull().orEmpty().trim()": ".firstOrNull().orEmpty().trim().also { conta(\"texto: $it\") }",
-          }.items():
+          def troca(arquivo, antes, depois):
+              texto = open(arquivo, encoding="utf-8").read()
               assert texto.count(antes) == 1, antes
-              texto = texto.replace(antes, depois)
-          open(arquivo, "w", encoding="utf-8").write(texto + """
-          /** Só neste teste: um microfone que fica mudo até alguém deixar uma gravação na pasta. */
-          private fun microfoneDeMentira(pedido: Intent): Intent {
-              val minha = VEZ.incrementAndGet()
-              val (le, escreve) = android.os.ParcelFileDescriptor.createPipe()
-              kotlin.concurrent.thread {
-                  val gravada = java.io.File("/sdcard/Download/fala.pcm")
-                  var som = ByteArray(0)
-                  var dito = 0
-                  var n = 0
-                  val comeco = System.nanoTime()
-                  try {
-                      android.os.ParcelFileDescriptor.AutoCloseOutputStream(escreve).use { saida ->
-                          while (VEZ.get() == minha && n < 2500) {
-                              if (dito >= som.size && gravada.exists()) {
-                                  som = gravada.readBytes()
-                                  dito = 0
-                                  gravada.delete()
-                                  android.util.Log.i("Gravada", "comecei a dizer")
-                              }
-                              saida.write(if (dito < som.size) java.util.Arrays.copyOfRange(som, dito, dito + 640) else ByteArray(640))
-                              dito += 640
-                              val falta = ++n * 20 - (System.nanoTime() - comeco) / 1_000_000
-                              if (falta > 0) Thread.sleep(falta)
-                          }
+              open(arquivo, "w", encoding="utf-8").write(texto.replace(antes, depois))
+
+          escuta = "app/src/main/kotlin/piko/celular/Escuta.kt"
+          troca(escuta, "                val novo = Trecho(antes)", """                android.util.Log.i("Gravada", "comecou uma fala")
+                          val novo = Trecho(antes)""")
+          troca(escuta, "override fun onReadyForSpeech(dados: Bundle?) = Unit", """override fun onReadyForSpeech(dados: Bundle?) { android.util.Log.i("Gravada", "pronto") }""")
+          troca(escuta, "        ligada = true\n", """        ligada = true
+                  saberIdiomas()
+          """)
+          troca(escuta, "    fun desligar() {", """    private fun saberIdiomas() {
+                  val quem = SpeechRecognizer.createSpeechRecognizer(contexto, entendedor())
+                  android.util.Log.i("Gravada", "quem entende: ${entendedor()}; no aparelho: ${SpeechRecognizer.isOnDeviceRecognitionAvailable(contexto)}")
+                  val pedido = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
+                  quem.checkRecognitionSupport(pedido, contexto.mainExecutor, object : android.speech.RecognitionSupportCallback {
+                      override fun onSupportResult(tem: android.speech.RecognitionSupport) {
+                          android.util.Log.i("Gravada", "instalados ${tem.installedOnDeviceLanguages} por instalar ${tem.supportedOnDeviceLanguages} online ${tem.onlineLanguages.size}")
                       }
-                  } catch (_: java.io.IOException) {
-                      android.util.Log.i("Gravada", "ninguem mais ouve")
-                  }
+
+                      override fun onError(codigo: Int) { android.util.Log.i("Gravada", "idiomas: erro $codigo") }
+                  })
               }
-              return pedido.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, le)
-                  .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
-                  .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, android.media.AudioFormat.ENCODING_PCM_16BIT)
-                  .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, 16000)
-          }
 
-          private val VEZ = java.util.concurrent.atomic.AtomicInteger()
-
-          private fun conta(texto: String): Unit? {
-              android.util.Log.i("Gravada", texto)
-              return null
-          }
+              fun desligar() {""")
+          troca("app/src/debug/kotlin/piko/celular/Gravacao.kt", "            arquivo.delete()\n", """            arquivo.delete()
+                      android.util.Log.i("Gravada", "comecei a dizer")
           """)
           P
           yes 2>/dev/null | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
@@ -88,184 +60,108 @@ jobs:
       - name: Prepara a voz
         run: |
           python3 -m venv ~/voz && ~/voz/bin/pip install -q piper-tts
-          cd ~/voz && bin/python -m piper.download_voices pt_BR-faber-medium && ls -la
+          cd ~/voz && for v in faber cadu jeff; do bin/python -m piper.download_voices pt_BR-$v-medium & done; wait; ls -la
       - name: Liga o celular com microfone
         run: |
           sudo chmod 666 /dev/kvm
-          sudo apt-get update -q && sudo apt-get install -yq libnss3 libxkbfile1 python3-pil >/dev/null
+          sudo apt-get update -q && sudo apt-get install -yq libnss3 libxkbfile1 >/dev/null
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           celular/testes/emulador.sh ${{ matrix.android }}
       - name: Fala
-        env: { FOTOS: fotos }
         run: |
           cat > fala.py <<'P'
           import io
-          import wave
-
           import sys
+          import wave
 
           sys.path.insert(0, "celular/testes")
           from e2e import *
 
           import numpy as np
-          from piper import PiperVoice
+          from piper import PiperVoice, SynthesisConfig
 
-          boca = PiperVoice.load(os.path.expanduser("~/voz/pt_BR-faber-medium.onnx"))
+          vozes = {v: PiperVoice.load(os.path.expanduser(f"~/voz/pt_BR-{v}-medium.onnx")) for v in ("faber", "cadu", "jeff")}
+          acaso = np.random.default_rng(5)
 
 
-          def gravar(frase):
+          def som(frase, quem):
+              """16 kHz. “cadu+” é o cadu mais agudo, como uma voz de mulher ou de criança."""
+              nome, agudo = quem.rstrip("+"), 1.28 if quem.endswith("+") else 1.0
               caixa = io.BytesIO()
               with wave.open(caixa, "wb") as w:
-                  boca.synthesize_wav(frase, w)
-              return caixa.getvalue()
+                  vozes[nome].synthesize_wav(frase, w, syn_config=SynthesisConfig(length_scale=agudo))
+              caixa.seek(0)
+              with wave.open(caixa) as w:
+                  taxa, dados = w.getframerate(), np.frombuffer(w.readframes(w.getnframes()), "<i2").astype(np.float32)
+              quando = np.arange(0, len(dados), taxa * agudo / 16000)
+              return np.interp(quando, np.arange(len(dados)), dados)
 
 
-          class Entregue:
-              """A gravação vai direto para quem reconhece a fala, no lugar do microfone. O Android deixa desde o 13."""
-
-              def __init__(self, som):
-                  with wave.open(io.BytesIO(som)) as w:
-                      taxa, dados = w.getframerate(), np.frombuffer(w.readframes(w.getnframes()), "<i2")
-                  quando = np.arange(0, len(dados), taxa / 16000)
-                  Path("fala.pcm").write_bytes(np.interp(quando, np.arange(len(dados)), dados).astype("<i2").tobytes())
-                  print("  ", adb("push", "fala.pcm", "/sdcard/Download/vem.pcm")[-90:])
-                  celular("mv", "/sdcard/Download/vem.pcm", "/sdcard/Download/fala.pcm")
-
-              def acabar(self):
-                  celular("rm", "-f", "/sdcard/Download/fala.pcm")
-
-
-          def registro(quantas=90):
-              marcas = ("Gravada:V", "NetworkSpeechRecognizer:V", "SodaSpeechRecognizer:V", "RecognitionClient:V", "RecognitionServiceImpl:V")
-              linhas = [t for t in celular("logcat", "-d", "-v", "time", "-s", *marcas).splitlines() if "\tat " not in t]
-              print("\n".join("      " + t[6:240] for t in linhas[-quantas:]), flush=True)
-
-
-          jeito = Entregue
-
-
-          def dizer(frase, demora=0.0, chama=False):
-              """Fala no microfone, abrindo antes se for o caso, e devolve o que o Piko entendeu."""
-              som = gravar(frase)
-              if chama:
-                  chamar()
-              time.sleep(demora)
-              print("   VOZ:", frase, flush=True)
-              fala = jeito(som)
-              time.sleep(1)
-              gravando = [t.strip()[:230] for t in celular("dumpsys", "audio").splitlines() if "silenced" in t]
-              print("   GRAVANDO:", gravando[-2:], flush=True)
-              ouviu = pessoa._proximo("ouviu", 50)
-              fala.acabar()
-              return ouviu and ouviu["texto"]
-
-
-          def chamar():
-              mascote = pessoa.esperar_fechar()
-              pessoa.desde = len(diario.linhas)
-              toque(mascote)
-              assert pessoa._proximo("microfone", 10)
+          def dizer(frase, quem, volume=1.0, chiado=0.0):
+              dados = np.concatenate([np.zeros(3200), som(frase, quem) * volume, np.zeros(8000)])
+              dados = np.clip(dados + acaso.normal(0, chiado, len(dados)), -32768, 32767)
+              Path("fala.pcm").write_bytes(dados.astype("<i2").tobytes())
+              celular("logcat", "-c")
+              roteiro.comecar(iter(("Certo.",)))
+              adb("push", "fala.pcm", "/sdcard/Download/vem.pcm")
+              celular("mv", "/sdcard/Download/vem.pcm", GRAVACAO)
+              time.sleep(len(dados) / 16000 + 3.5)
+              linhas = celular("logcat", "-d", "-v", "epoch", "-s", "Gravada:I", "PikoTeste:I").splitlines()
+              zero, vistos, atendeu = None, [], False
+              for linha in linhas:
+                  achado = re.match(r"\s*([\d.]+)\s.*?(Gravada|PikoTeste)\s*: (.*)", linha)
+                  if not achado:
+                      continue
+                  quando, de, texto = float(achado[1]), achado[2], achado[3]
+                  if texto == "comecei a dizer":
+                      zero = quando + 0.2
+                  if zero is None:
+                      continue
+                  if de == "PikoTeste":
+                      t = json.loads(texto)
+                      if t["tipo"] == "escutou":
+                          texto = ("FIM " if t["acabou"] else "") + repr(t["texto"])
+                      elif t["tipo"] in ("microfone", "ouviu", "fala"):
+                          atendeu, texto = True, t["tipo"]
+                      else:
+                          continue
+                  vistos.append(f"{quando - zero:.1f} {texto}")
+              print(f"{'ATENDEU' if atendeu else 'nao    '} [{quem} {volume} {chiado:.0f}] {frase}\n      " + " | ".join(vistos), flush=True)
+              if atendeu:
+                  celular("input", "keyevent", "KEYCODE_HOME")
+                  time.sleep(4)
+              return atendeu
 
 
           preparar("celular")
           threading.Thread(target=ThreadingHTTPServer(("127.0.0.1", PORTA), Servidor).serve_forever, daemon=True).start()
-          print("QUEM OUVE:", celular("settings", "get", "secure", "voice_recognition_service"))
           diario = Diario()
           ligar(diario)
-          pessoa = Pessoa(diario)
-
-          print("INTERNET:", [t.strip()[:200] for t in celular("dumpsys", "connectivity").splitlines() if "VALIDATED" in t][:2])
+          recado("--es", "gravacao", GRAVACAO)
+          recado("--ez", "peloNome", "true")
+          time.sleep(4)
+          print(celular("logcat", "-d", "-s", "Gravada:I"))
           for n in range(2):
-              print(f"\n=== tentativa {n + 1}", flush=True)
-              roteiro.comecar(iter(()))
-              if dizer("Que horas são?", chama=True):
+              if dizer("Piko, que horas são?", "faber"):
                   break
-              registro()
-          else:
-              registro(40)
-              conferir("o microfone ouviu alguma coisa", False)
-              sys.exit("sem som")
-          pessoa._proximo("fala", 15)
-          time.sleep(6)
-
-          for n, frase in enumerate((
-              "Liga a lanterna.",
-              "Me avisa em dez minutos.",
-              "Manda um Pix de cinquenta reais para Maria.",
-              "Faz um Pix de cento e vinte e três reais e quarenta e cinco centavos pro João.",
-              "Transfere mil e duzentos reais para o Luiz.",
-              "Manda dois e cinquenta pra Ana no Pix.",
-              "Apaga o boleto de maio dos downloads.",
-          )):
-              print("\n=== frase", flush=True)
-              roteiro.comecar(iter(("Certo.",)))
-              dizer(frase, demora=3 * (n % 2), chama=True)
-              pessoa._proximo("fim", 25)
-              celular("input", "keyevent", "KEYCODE_HOME")
-              time.sleep(5)
-
-          print("\n=== mensagem só com a voz, do pedido ao envio", flush=True)
-          recado("--ez", "fala", "true")
-
-
-          def passos():
-              achados = yield usar("procurar_contato", nome="Maria")
-              codigo = re.search(r'"codigo":"(c\d+)"', achados).group(1)
-              yield usar("whatsapp", contato=codigo, mensagem="Oi, Maria! Chego às 8. Beijo!")
-              resposta = yield tocar("Enviar")
-              if "9" in resposta or "nove" in resposta:
-                  yield escrever("Mensagem", "Oi, Maria! Chego às 9. Beijo!")
-                  yield tocar("Enviar")
-              yield "Mandei a mensagem para a Maria."
-
-
-          inicio = len(diario.linhas)
-          roteiro.comecar(passos())
-          dizer("Avisa a Maria no WhatsApp que eu chego às oito.", chama=True)
-          pessoa.cartao()
-          fotografar("voz-cartao")
-          conferir("o microfone abre depois de ler o cartão", pessoa._proximo("microfone", 40))
-          dizer("Não, é às nove.")
-          cartao = pessoa.cartao()
-          conferir("corrigiu falando", cartao and "Chego às 9" in cartao["detalhes"].get("Mensagem", ""))
-          pessoa._proximo("microfone", 40)
-          dizer("Pode enviar.")
-          pessoa.terminar()
-          enviada = diario.procurar("MensagemTeste", lambda t: "|" in t, inicio)
-          conferir("a mensagem saiu sem tocar na tela", enviada == "Maria Teste|Oi, Maria! Chego às 9. Beijo!")
-          fotografar("voz-fim")
-          time.sleep(8)
-
-          print("\n=== Pix pedido com a voz", flush=True)
-          recado("--ez", "fala", "false")
-          abrir_banco("comum")
-          inicio = len(diario.linhas)
-          roteiro.comecar(fazer_pix("maria@ficticio.example", "50,00"))
-          dizer("Manda um Pix de cinquenta reais para a Maria.", chama=True)
-          cartao = pessoa.cartao()
-          fotografar("voz-pix")
-          conferir("o valor e o nome falados batem com a tela", cartao and cartao["avisos"] == [])
-          pessoa.recusar(cartao)
-          pessoa.terminar()
-          conferir("com o não, nada saiu", not do_banco(pessoa, inicio))
-          sys.exit("Falhou: " + "; ".join(problemas) if problemas else None)
+          print("QUEM TOCA:", [t.strip()[:260] for t in celular("dumpsys", "audio").splitlines() if "piid" in t][-30:])
+          certos = {}
+          MEUS = ("Piko, liga a lanterna.", "Piko, abre o WhatsApp.", "Piko!", "Ei Piko, tira uma foto.", "Piko, manda um Pix de cinquenta reais pro João.",
+                  "Piko, avisa a Maria que eu chego às oito.")
+          for quem in ("faber", "cadu", "jeff", "cadu+", "faber+"):
+              for frase in MEUS:
+                  certos.setdefault(quem, []).append(dizer(frase, quem))
+          for volume, chiado in ((0.1, 15), (0.3, 400)):
+              for quem in ("faber", "cadu+"):
+                  for frase in MEUS[:3]:
+                      certos.setdefault(f"{quem} {volume} {chiado}", []).append(dizer(frase, quem, volume, chiado))
+          OUTROS = ("Você viu o jogo de ontem?", "Eu comprei um picolé de limão.", "O pico da montanha é bem alto.", "Fica quieto um pouco, por favor.",
+                    "Que típico dele, né?", "Pega o carro e vem pra cá.")
+          enganos = [dizer(frase, quem) for frase in OUTROS for quem in ("faber", "cadu+")]
+          print("RESUMO", {q: f"{sum(c)}/{len(c)}" for q, c in certos.items()}, "enganos", sum(enganos), "de", len(enganos))
           P
-          timeout 800 ~/voz/bin/python fala.py
+          timeout 1100 ~/voz/bin/python fala.py
       - if: always()
         run: |
           timeout 60 adb logcat -d > logcat.txt
-          grep -iE "Gravada|AUDIO_SOURCE|RecognitionServiceImpl|RecognitionClient|NetworkSpeech|SodaSpeech|SILENCE_LENGTH|GoogleRecognition" logcat.txt | tail -60 | cut -c1-230
-          /usr/bin/python3 - <<'P'
-          import base64, io, pathlib
-          from PIL import Image
-          for p in sorted(pathlib.Path("fotos").glob("*.png")):
-              try:
-                  im = Image.open(p).convert("RGB")
-              except Exception as erro:
-                  print("SEM FOTO", p.stem, erro)
-                  continue
-              im.thumbnail((460, 1000))
-              b = io.BytesIO()
-              im.save(b, "JPEG", quality=55)
-              print("FOTO", p.stem, base64.b64encode(b.getvalue()).decode())
-          P
+          grep -iE "AUDIO_SOURCE|RecognitionServiceImpl|RecognitionClient|NetworkSpeech|SodaSpeech|GoogleRecognition" logcat.txt | tail -40 | cut -c1-230

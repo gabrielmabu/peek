@@ -83,7 +83,8 @@ class InicioActivity : Pagina() {
                 if (config.temIa) null else false, if (config.temIa) "Ver" else "Ligar", ::abrirConector,
             )
         }
-        passo("Microfone", "Só abre quando você toca no mascote ou quando ele faz uma pergunta.", tem(Manifest.permission.RECORD_AUDIO), "Permitir") { pedir(Manifest.permission.RECORD_AUDIO) }
+        val escuta = config.peloNome && Build.VERSION.SDK_INT >= Escuta.ANDROID
+        passo("Microfone", if (escuta) "Fica aberto com a tela acesa, esperando o meu nome." else "Só abre quando você toca no mascote ou quando ele faz uma pergunta.", tem(Manifest.permission.RECORD_AUDIO), "Permitir") { pedir(Manifest.permission.RECORD_AUDIO) }
         val vivo = PikoServico.vivo != null
         if (!vivo && PikoServico.permitido(this) && !Volta.liberada(this)) {
             passo("Ver e tocar na tela", "O celular me parou, mas a chave ficou ligada. Na tela que vai abrir, desligue o Piko e ligue de novo.", false, "Abrir", ::abrirAcessibilidade)
@@ -105,6 +106,7 @@ class InicioActivity : Pagina() {
         if (Build.VERSION.SDK_INT >= 33) {
             passo("Avisos", "Para mostrar que estou desligado enquanto o banco está aberto, e como me ligar.", tem(Manifest.permission.POST_NOTIFICATIONS), "Permitir") { pedir(Manifest.permission.POST_NOTIFICATIONS) }
         }
+        chamarPeloNome()
         passo("Voz do Piko", if (config.fala) "Ele responde falando." else "Ele responde só por escrito.", null, if (config.fala) "Desligar" else "Ligar") {
             config.fala = !config.fala
             refazer()
@@ -116,6 +118,20 @@ class InicioActivity : Pagina() {
         ) { abrir(Intent(this, RegistroActivity::class.java)) }
         guardadas()
         comoUsar()
+    }
+
+    private fun chamarPeloNome() {
+        if (Build.VERSION.SDK_INT < Escuta.ANDROID) return etapa("Chamar pelo nome", "Precisa do Android 13 ou mais novo.", false)
+        val problema = PikoServico.vivo?.atendimento?.escuta?.problema.orEmpty()
+        val explica = if (config.peloNome) "Diga “Piko” e o que você quer, sem tocar em nada. $problema".trim() else
+            "Diga “Piko, abre o WhatsApp” sem tocar em nada. Só com a tela acesa, e gasta mais bateria. Para eu saber se é comigo, o começo do que for " +
+                "dito perto do celular passa pelo reconhecimento de fala do Google, que pode usar a internet."
+        passo("Chamar pelo nome", explica, null, if (config.peloNome) "Desligar" else "Ligar") {
+            config.peloNome = !config.peloNome
+            if (config.peloNome && !tem(Manifest.permission.RECORD_AUDIO)) pedir(Manifest.permission.RECORD_AUDIO)
+            PikoServico.vivo?.atendimento?.cuidarDaEscuta()
+            refazer()
+        }
     }
 
     private fun cabecalho() {

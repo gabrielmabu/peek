@@ -106,8 +106,9 @@ class ConectorActivity : Pagina() {
         )
         fun marca(tem: Boolean) = if (tem) "já tenho" else "falta"
         etapa(
-            "2. Traga o endereço e a ficha",
-            "Ao criar, ele mostra um endereço (Fire URL) e uma ficha (Token), que aparece uma vez só. Copie um, volte aqui e toque em Colar. Depois, o outro.\n\n" +
+            "2. Traga a ficha e o endereço",
+            "Ao criar (Create), ele mostra a ficha (API token) uma vez só: copie, volte aqui e toque em Colar. Depois, abra a tarefa para editar (Edit). O " +
+                "endereço (Fire URL) está no gatilho API: copie, volte e cole também.\n\n" +
                 "Endereço: ${marca(tarefa.endereco.isNotEmpty())}\nFicha: ${marca(tarefa.ficha.isNotEmpty())}",
             false, "Colar" to ::colar,
         )

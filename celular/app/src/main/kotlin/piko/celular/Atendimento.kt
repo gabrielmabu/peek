@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
@@ -46,6 +47,10 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
     private var fio: Fio? = null // até a ponte, por onde chega o Claude do plano
     private var acordado = false // a tela está acesa e desbloqueada
 
+    /** Quem espera o meu nome. Falta em Android antigo. */
+    val escuta = if (Build.VERSION.SDK_INT >= Escuta.ANDROID) Escuta(servico, ::chamaram) else null
+    private val cuidar = Runnable { cuidarDaEscuta() }
+
     /** Como está o caminho até a ponte. */
     var linha = Linha.DESLIGADA
         private set
@@ -78,6 +83,8 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
             painel.mascote.visibility = if (bloqueado) View.GONE else View.VISIBLE
             acordado = !bloqueado
             esperarOClaude()
+            cuidarDaEscuta()
+            if (BuildConfig.DEBUG) Espiao.tela(acordado)
         }
     }
 
@@ -94,6 +101,7 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
         servico.registerReceiver(bloqueio, avisos)
         acordado = !celular.bloqueado() && servico.getSystemService(PowerManager::class.java).isInteractive
         esperarOClaude()
+        cuidarDaEscuta()
         if (BuildConfig.DEBUG) principal.postDelayed({ Espiao.ligado(painel.mascote) }, 800)
     }
 
@@ -104,6 +112,7 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
         parar()
         principal.removeCallbacks(fecha)
         principal.removeCallbacks(vejaQuem)
+        cuidarDaEscuta()
         voz.encerrar()
         painel.encerrar()
     }
@@ -209,6 +218,33 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
         }
     }
 
+    // --- chamar pelo nome ---
+
+    /**
+     * Liga e desliga a escuta conforme o que está acontecendo, algumas vezes por segundo. Ela fica de fora enquanto o microfone é de outro,
+     * enquanto eu falo, com um cartão aberto e quando este celular está tocando algo: ela ouviria isso, e não a pessoa.
+     */
+    fun cuidarDaEscuta() {
+        principal.removeCallbacks(cuidar)
+        val escuta = escuta ?: return
+        val quer = ligado && acordado && config.peloNome && voz.podeOuvir()
+        val livre = !naMao && espera == null && duvida.isEmpty() && !voz.ouvindo && !voz.falando && !voz.ocupada(escuta.sessao)
+        if (quer && (livre || escuta.atendendo)) escuta.ligar() else escuta.desligar()
+        if (quer) principal.postDelayed(cuidar, 300)
+    }
+
+    /** Alguém disse o meu nome. O que veio depois dele é o pedido, como se a pessoa tivesse tocado em mim. */
+    private fun chamaram(pedido: String, acabou: Boolean) {
+        principal.removeCallbacks(fecha)
+        naMao = true
+        painel.mascote.estado = Mascote.Estado.OUVINDO
+        when {
+            !acabou -> painel.dizer(pedido.ifEmpty { "Estou ouvindo…" }, "Cancelar", ::tocaram)
+            pedido.isEmpty() -> ouvir() // só chamou, e agora vai falar
+            else -> recebeu(pedido)
+        }
+    }
+
     /** O Piko só mexe no painel quando a pessoa não está falando, escrevendo ou escolhendo no menu. */
     private fun mostrar(faz: () -> Unit) {
         if (naMao) depois = faz else faz()
@@ -275,6 +311,7 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
         painel.mascote.estado = Mascote.Estado.OUVINDO
         fun mostra(texto: String) = painel.dizer(if (duvida.isEmpty()) texto else "$duvida\n\n$texto", "Cancelar", ::tocaram)
         if (pergunta == null) mostra("Estou ouvindo…")
+        escuta?.desligar() // o microfone é um só
         if (BuildConfig.DEBUG) Espiao.abriuMicrofone()
         voz.ouvir(
             parcial = { if (pergunta == null) mostra(it) },
@@ -290,6 +327,7 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
     /** O que a pessoa falou ou escreveu. Vazio quando ela desistiu ou não deu para entender. */
     private fun recebeu(texto: String, problema: String = "") {
         voz.pararDeOuvir()
+        escuta?.desligar()
         painel.mascote.nivel = 0f
         naMao = false
         val perguntou = espera // chegou enquanto a pessoa falava, e ela ainda não viu

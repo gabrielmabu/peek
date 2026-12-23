@@ -19,6 +19,8 @@ object Espiao {
 
     fun ligado(mascote: View) = contar("ligado", JSONObject().put("mascote", centro(mascote)))
 
+    fun tela(acesa: Boolean) = contar("tela", JSONObject().put("acesa", acesa))
+
     fun fechou(mascote: View) = contar("fechou", JSONObject().put("mascote", centro(mascote)))
 
     /** O que está escrito no painel, onde fica cada botão e onde o mascote pousou. */
@@ -44,6 +46,8 @@ object Espiao {
     fun abriuMicrofone() = contar("microfone", JSONObject())
 
     fun ouviu(texto: String, problema: String) = contar("ouviu", JSONObject().put("texto", texto).put("problema", problema))
+
+    fun escutou(texto: String, acabou: Boolean) = contar("escutou", JSONObject().put("texto", texto).put("acabou", acabou))
 
     fun disse(frase: String) = contar("fala", JSONObject().put("texto", frase))
 

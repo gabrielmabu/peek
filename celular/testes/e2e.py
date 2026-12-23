@@ -7,10 +7,12 @@ no lugar do botão, como o dedo faria.
 import base64
 import hashlib
 import json
+import math
 import os
 import queue
 import re
 import shlex
+import struct
 import subprocess
 import sys
 import threading
@@ -25,6 +27,7 @@ PIKO = "io.github.gabrielmabu.piko"
 SERVICO = f"{PIKO}/piko.celular.PikoServico"
 BANCO, MENSAGEIRO = "br.ficticio.banco", "br.ficticio.mensageiro"
 PORTA, PONTE = 8765, 8766
+GRAVACAO = "/sdcard/Download/fala.pcm"
 FOTOS = Path(os.environ.get("FOTOS", "fotos"))
 FOTOS.mkdir(parents=True, exist_ok=True)
 problemas = []
@@ -555,7 +558,7 @@ def conector(pessoa):
         conferir("contou no celular como ficou", dito and "Mandei para o João" in dito)
 
         celular("input", "keyevent", "KEYCODE_SLEEP")
-        time.sleep(2)
+        pessoa._proximo("tela", 20, lambda t: not t["acesa"])  # o Android às vezes demora a avisar o Piko
         conferir("com a tela apagada, o Claude fica sabendo", "não respondeu" in claude.usar("ver_tela"))
         celular("input", "keyevent", "KEYCODE_WAKEUP")
         celular("wm", "dismiss-keyguard")
@@ -926,6 +929,77 @@ def voz(pessoa):
     recado("--ez", "fala", "false")
 
 
+def gravando():
+    """As gravações que o Piko tem abertas agora, como o Android conta."""
+    abertas = re.findall(r"active\? true\s*\n\s*(session:.*)", celular("dumpsys", "audio"))
+    return [t for t in abertas if PIKO in t]
+
+
+def pelo_nome(pessoa):
+    """Alguém fala perto do celular, sem tocar em nada. O Piko só atende quando a frase começa pelo nome dele."""
+
+    def dizer(frase):
+        """Um apito no lugar da voz. Quem entende é de mentira, e sabe a frase pelos ajustes do Android."""
+        celular("settings", "put", "global", "fala_de_mentira", frase)
+        pessoa.desde = len(pessoa.diario.linhas)
+        print("   VOZ:", frase, flush=True)
+        apito = [
+            int(8000 * math.sin(2 * math.pi * 130 * n / 16000)) for n in range(16000 * (1 + len(frase.split())) // 3)
+        ]
+        gravacao = Path("fala.pcm")
+        gravacao.write_bytes(struct.pack(f"<{len(apito)}h", *apito))
+        adb("push", str(gravacao), f"{GRAVACAO}.vem")
+        celular("mv", f"{GRAVACAO}.vem", GRAVACAO)  # chega inteira de uma vez
+
+    pessoa.esperar_fechar()
+    conferir("desligado, não ouve", not gravando())
+    recado("--ez", "peloNome", "true")
+    time.sleep(3)
+    print("   GRAVANDO:", gravando(), flush=True)
+    conferir("o Android deixa ele ouvir sem estar na frente", any("silenced:false" in t for t in gravando()))
+    recado("--ez", "peloNome", "false", "--es", "gravacao", GRAVACAO, "--es", "entende", MENSAGEIRO)
+    time.sleep(1)
+    conferir("desligou, soltou o microfone", not gravando())
+    recado("--ez", "peloNome", "true")
+    time.sleep(1)
+
+    roteiro.comecar(iter(("Não era comigo.",)))
+    dizer("Você viu o jogo de ontem")
+    conferir("ouviu que era com outra pessoa", pessoa._proximo("escutou", 10, lambda t: len(t["texto"].split()) > 2))
+    time.sleep(3)
+    conferir("e não apareceu", not pessoa.diario.procurar("PikoTeste", lambda t: t["tipo"] == "painel", pessoa.desde))
+
+    dizer("Piko, que horas são?")
+    painel = pessoa._proximo("painel", 10)
+    fotografar("pelo-nome")
+    conferir("mostra que está ouvindo", painel and "Cancelar" in painel["botoes"])
+    dito = pessoa.terminar()
+    conferir("atendeu sem ninguém tocar nele", dito and dito.startswith(("São ", "É ")))
+    pessoa.esperar_fechar()
+    time.sleep(1)
+
+    dizer("Piko")
+    conferir("chamado só pelo nome, abre o microfone", pessoa._proximo("microfone", 10))
+    time.sleep(1)
+    toque(pessoa.diario.ultima("PikoTeste", "painel")["botoes"]["Cancelar"])
+    pessoa.esperar_fechar()
+    time.sleep(1)
+
+    def demorado():
+        yield usar("abrir_app", nome="Mensageiro Fictício")
+        yield usar("esperar", segundos=8)
+        yield "Não era para eu chegar aqui."
+
+    roteiro.comecar(demorado())
+    dizer("Piko, abre o mensageiro")
+    pessoa.painel("Parar", 15)
+    time.sleep(3)
+    dizer("Piko, para")
+    dito = pessoa.terminar()
+    conferir("e para quando mandam", dito is not None and "chegar" not in dito)
+    recado("--ez", "peloNome", "false")
+
+
 def ligado():
     return "PikoServico" in celular("settings", "get", "secure", "enabled_accessibility_services")
 
@@ -1226,6 +1300,7 @@ PARTES = {
     "resto": [
         fechar,
         voz,
+        pelo_nome,
         atalho,
         sair_de_cena,
         banco_pelo_icone,
@@ -1300,7 +1375,7 @@ def main():
     versao = int(celular("getprop", "ro.build.version.sdk"))
     escolhidos = sys.argv[2:] or list(PARTES)
     for cenario in [c for parte, lista in PARTES.items() for c in lista if {parte, c.__name__} & set(escolhidos)]:
-        if cenario in (escondido, atalho, fotos) and versao < 34:
+        if (cenario in (escondido, atalho, fotos) and versao < 34) or (cenario is pelo_nome and versao < 33):
             continue
         print(f"\n=== {cenario.__name__}: {cenario.__doc__.splitlines()[0]}", flush=True)
         comeco, antes = time.monotonic(), len(problemas)

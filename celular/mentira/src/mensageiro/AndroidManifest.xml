@@ -18,5 +18,12 @@
                 <data android:scheme="whatsapp" android:host="send" />
             </intent-filter>
         </activity>
+        <service
+            android:name="ficticio.OuvidoServico"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.speech.RecognitionService" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>
