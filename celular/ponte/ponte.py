@@ -37,8 +37,8 @@ FORA = (
     "desligado. Se ele está ligado, a chave deste conector pode não ser mais a que aparece no Piko. Conte isso a ela."
 )
 PERDIDA = (
-    "O celular recebeu isto, mas a resposta dele não chegou. Pode ter sido feito, e pode ser que a pessoa ainda não tenha "
-    "respondido a um cartão. Use ver_tela antes de repetir qualquer coisa."
+    "O celular recebeu isto, mas a resposta dele não chegou. Pode ter sido feito, e pode ser que a pessoa ainda não "
+    "tenha respondido a um cartão. Use ver_tela antes de repetir qualquer coisa."
 )
 CATALOGO = json.loads((Path(__file__).parent / "ferramentas.json").read_text(encoding="utf-8"))
 

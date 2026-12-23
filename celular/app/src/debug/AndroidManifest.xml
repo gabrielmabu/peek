@@ -10,5 +10,12 @@
             android:name=".TesteReceiver"
             android:exported="true"
             tools:ignore="ExportedReceiver" />
+
+        <!-- O teste abre esta tela direto. Na versão que se instala, só o Piko a abre. -->
+        <activity
+            android:name=".ConectorActivity"
+            android:exported="true"
+            android:label="Claude com o seu plano"
+            tools:replace="android:exported" />
     </application>
 </manifest>

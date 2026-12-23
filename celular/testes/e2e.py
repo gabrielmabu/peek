@@ -178,7 +178,9 @@ class ClaudeDoPlano:
         }
         pedido = urllib.request.Request(f"http://127.0.0.1:{PONTE}/mcp", corpo, cabecalhos)
         with urllib.request.urlopen(pedido, timeout=250) as volta:
-            return json.loads(volta.read().decode().split("data: ")[-1])["result"]
+            texto = volta.read().decode()
+        fluxo = re.search(r"^data: (.*)$", texto, re.MULTILINE)
+        return json.loads(fluxo[1] if fluxo else texto)["result"]
 
     def usar(self, nome, /, **dados):
         """Chama a ferramenta e espera. Devolve o que ele leu."""
@@ -927,6 +929,7 @@ def pix_direto(pessoa):
             f"{porta}: já está na hora de confirmar",
             all(map(na_tela, ("Revise a transferência", "Maria Teste da Silva", "R$ 50,00"))),
         )
+    celular("input", "keyevent", "KEYCODE_HOME")  # ligado com o banco na frente, ele se desligaria de novo
     religar(pessoa.diario)
 
 
@@ -1123,6 +1126,14 @@ def entregue(_):
     toque(na_tela("Escolher"))
     time.sleep(1)
     fotografar("entregue-opcoes")
+    toque(na_tela("Claude com o seu plano"))
+    time.sleep(2)
+    fotografar("entregue-plano")
+    conferir("o plano do Claude mostra os passos", na_tela("1. Abra os conectores do Claude"))
+    celular("input", "keyevent", "KEYCODE_BACK")
+    time.sleep(1)
+    toque(na_tela("Trocar"))
+    time.sleep(1)
     toque(na_tela("NVIDIA"))
     time.sleep(1)
     toque(na_tela("Cole a chave aqui"))
