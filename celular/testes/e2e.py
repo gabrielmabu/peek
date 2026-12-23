@@ -703,6 +703,8 @@ def contagem(pessoa):
     dito = pessoa.terminar()
     conferir("criou a contagem sem usar a IA", dito and "10" in dito and not roteiro.recebido)
     fotografar("contagem")
+    # Contando, a tela inicial muda a cada segundo, e o Android desiste de dizer onde ficam os ícones.
+    celular("am", "force-stop", "com.google.android.deskclock")
 
 
 def escondido(pessoa):
@@ -986,10 +988,11 @@ def na_tela(texto, menos="nenhum"):
 
     Serve para as telas que o Piko de teste não conta. `menos` é um aplicativo que não vale.
     """
-    celular("uiautomator", "dump", "/sdcard/tela.xml")
+    leu = celular("uiautomator", "dump", "/sdcard/tela.xml")
     lugar = rf'text="{re.escape(texto)}(?![^>]* package="{menos}")[^>]* bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"'
     achado = re.search(lugar, celular("cat", "/sdcard/tela.xml"))
     if not achado:
+        print("   NÃO ESTÁ NA TELA:", texto, leu.strip(), flush=True)
         return None
     esquerda, cima, direita, baixo = map(int, achado.groups())
     return (esquerda + direita) // 2, (cima + baixo) // 2

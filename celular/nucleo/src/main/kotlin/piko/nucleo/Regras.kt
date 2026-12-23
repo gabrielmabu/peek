@@ -213,8 +213,12 @@ object Regras {
     /** Cofre de senhas não se lê nem se toca. */
     fun cofre(app: String, pacote: String) = COFRE.containsMatchIn(normalizar("$app ${pacote.replace('.', ' ')}"))
 
+    private fun conversa(tela: Tela) = COMUNICADOR.containsMatchIn(tela.pacote)
+
+    private fun comBanco(tela: Tela) = conversa(tela) && !tela.topoIncerto && BANCO.containsMatchIn(normalizar(tela.topo))
+
     fun financeiro(tela: Tela): Boolean = when {
-        COMUNICADOR.containsMatchIn(tela.pacote) -> false
+        conversa(tela) -> false
         banco(tela.app, tela.pacote) -> true
         navegador(tela.pacote) -> tela.itens.any { it.tipo == Tipo.CAMPO && BUSCA.containsMatchIn(normalizar("${it.nome} ${it.pista}")) && BANCO.containsMatchIn(normalizar(it.valor)) } ||
             falaDePix(tela)
@@ -223,14 +227,19 @@ object Regras {
 
     private fun falaDePix(tela: Tela) = inteiras("pix", "transferencia bancaria", "ted").containsMatchIn(tela.normal) && operacao(tela).valores.isNotEmpty()
 
-    fun pedeSenha(tela: Tela): Boolean = tela.itens.any { it.no.senha } || PEDE_SENHA.containsMatchIn(tela.normal)
+    /** “Digite a senha do portão”, numa conversa com um amigo, é só assunto. */
+    fun pedeSenha(tela: Tela): Boolean {
+        val comAmigo = conversa(tela) && !tela.topoIncerto && !comBanco(tela)
+        val dito = if (comAmigo) tela.itens.filter { !it.naLista }.joinToString(" ") { normalizar(it.nome) } else tela.normal
+        return tela.itens.any { it.no.senha } || PEDE_SENHA.containsMatchIn(dito)
+    }
 
     /**
      * A tela mostra que o pagamento aconteceu? Sem isso, ninguém diz que aconteceu. Linha de extrato não vale, nem
-     * comprovante de outro valor: são de outro dia.
+     * comprovante de outro valor: são de outro dia. Mensagem também não: “Pix feito!” pode ter sido escrito pelo próprio Piko.
      */
     fun comprova(tela: Tela, esperados: Set<Long> = emptySet()): Boolean {
-        if (pedeSenha(tela)) return false
+        if (conversa(tela) || pedeSenha(tela)) return false
         val diz = tela.itens.any { !it.preenche && it.partes.isEmpty() && COMPROVA.containsMatchIn(normalizar(it.nome)) }
         val mostrados = operacao(tela).valores
         return diz && (esperados.isEmpty() || mostrados.isEmpty() || mostrados.any { it in esperados })
@@ -422,11 +431,13 @@ object Regras {
         val classe = when {
             gesto == Gesto.ARRASTAR -> Classe.PAGA
             limpo.isEmpty() -> maxOf(classe(pista), classe(dito))
+            // Numa conversa, o “Sim” que veio numa mensagem responde a ela: é o mesmo que enviar.
+            DIZ_SIM.matches(limpo) && conversa(tela) -> maxOf(Classe.GRAVA, classe(pergunta(tela), inteiro = true))
             // “OK” e “Sim” respondem ao que o diálogo pergunta: é lá que está o que vai acontecer.
             DIZ_SIM.matches(limpo) && tela.itens.size <= 14 -> maxOf(classe(nome), classe(pergunta(tela), inteiro = true))
             else -> classe(item!!)
         }
-        val temValor = !COMUNICADOR.containsMatchIn(tela.pacote) && operacao(tela).valores.isNotEmpty()
+        val temValor = !conversa(tela) && operacao(tela).valores.isNotEmpty()
         return when (classe) {
             Classe.NADA -> {
                 // Um desenho sem nome, com texto escrito esperando: pode ser o botão de enviar.
@@ -456,7 +467,7 @@ object Regras {
     }
 
     private fun envio(tela: Tela, nome: String): Juizo {
-        val mensagem = COMUNICADOR.containsMatchIn(tela.pacote) && inteiras("enviar", "send", "mandar").containsMatchIn(normalizar(nome))
+        val mensagem = conversa(tela) && inteiras("enviar", "send", "mandar").containsMatchIn(normalizar(nome))
         val escritos = tela.itens.filter { it.tipo == Tipo.CAMPO && it.valor.isNotEmpty() && !ehBusca(it) }
         val detalhes = mutableListOf<Pair<String, String>>()
         if (mensagem) {
@@ -474,7 +485,7 @@ object Regras {
             prova = (if (mensagem && !tela.topoIncerto) tela.topo else "") + escritos.joinToString { it.valor },
         )
         // Há bancos que fazem Pix por mensagem: ali, uma frase enviada pode mover dinheiro.
-        if (mensagem && !tela.topoIncerto && BANCO.containsMatchIn(normalizar(tela.topo))) {
+        if (comBanco(tela)) {
             val aviso = "A conversa é com um banco. Uma mensagem aqui pode mover dinheiro."
             return Juizo(Peso.TOQUE, cartao = Cartao(cartao.titulo, cartao.detalhes, listOf(aviso), soToque = true, sim = cartao.sim, prova = cartao.prova), conclui = true)
         }

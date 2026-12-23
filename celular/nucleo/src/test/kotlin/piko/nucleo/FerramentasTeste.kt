@@ -21,6 +21,47 @@ class FerramentasTeste {
     private fun Ferramentas.escrever(alvo: String, texto: String, enter: Boolean = false) =
         chamar("escrever", """{"alvo":"$alvo","texto":"$texto","enter":$enter}""")
 
+    @Test
+    fun `celular lento, a IA recebe a tela nova e nao a antiga`() {
+        val f = ferramentas("abre os detalhes na Loja", foto("Loja", "br.teste.loja", texto("Pedidos"), botao("Ver detalhes")))
+        f.situacao()
+        var espera = 0
+        celular.aoDormir = { if (++espera == 3) celular.tela = foto("Loja", "br.teste.loja", texto("Detalhes do pedido"), texto("Chega amanhã")) }
+        val saida = f.tocar("Ver detalhes")
+        assertTrue(saida.linhas.any { "Chega amanhã" in it }, saida.texto)
+        // Se não muda mesmo, desiste logo.
+        celular.tela = foto("Loja", "br.teste.loja", texto("Pedidos"), botao("Ver detalhes"))
+        f.situacao()
+        espera = 10
+        assertTrue("igual" in f.tocar("Ver detalhes").texto)
+        assertTrue(espera in 11..20, "$espera")
+    }
+
+    @Test
+    fun `o que a pessoa autorizou num aplicativo nao vale em outro`() {
+        val f = ferramentas("paga 50 reais no Banco Teste e na Loja", banco(texto("Confira"), texto("Valor"), texto("R$ 50,00"), texto("Para"), texto("Maria Silva"), botao("Continuar")))
+        f.tocar("Continuar")
+        assertEquals(1, pessoa.cartoes.size)
+        celular.tela = foto("Loja", "br.teste.loja", texto("Total"), texto("R$ 50,00"), botao("Comprar"))
+        f.tocar("Comprar")
+        assertEquals(2, pessoa.cartoes.size)
+    }
+
+    @Test
+    fun `avisar que o pix foi feito nao e comprovante`() {
+        val f = ferramentas("manda um pix de 50 reais pra Maria e avisa ela")
+        f.ateConferir()
+        f.tocar("Transferir")
+        for (dito in listOf("Pix feito!", "Comprovante de Pix R$ 50,00")) {
+            celular.tela = conversaCom("Maria Silva", listOf(texto(dito)), dito)
+            f.chamar("ver_tela")
+            assertFalse(f.comprovado, dito)
+        }
+        celular.tela = banco.comprovante
+        f.chamar("ver_tela")
+        assertTrue(f.comprovado)
+    }
+
     // --- o Pix, do começo ao fim ---
 
     private fun Ferramentas.ateConferir() {

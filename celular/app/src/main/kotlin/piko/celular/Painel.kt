@@ -299,10 +299,13 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     principal.removeCallbacks(segurou)
+                    // Num celular ocupado, o aviso de que o dedo saiu atrasa. Quanto durou de verdade, só o próprio evento diz.
+                    val curto = e.eventTime - e.downTime < ViewConfiguration.getLongPressTimeout()
                     if (arrastando) {
                         morarAqui()
-                    } else if (!segurando && e.action == MotionEvent.ACTION_UP) {
+                    } else if (e.action == MotionEvent.ACTION_UP && (!segurando || curto)) {
                         v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        if (segurando) v.performClick() // fecha o menu, que abriu à toa
                         v.performClick()
                     }
                 }
