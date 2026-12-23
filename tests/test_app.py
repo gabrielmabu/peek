@@ -383,7 +383,11 @@ def test_a_troca_avisa_que_nao_ha_credito_ou_que_ela_esta_lenta(app, monkeypatch
     oi[False] = Recusado("acabou o crédito do Gemini. Recarregue em aistudio.google.com", 402)
     assert escolher(app.usar_gemini) == "Acabou o crédito do Gemini. Recarregue em aistudio.google.com."
     dito = escolher(app.usar_juntos)
-    assert dito.startswith("Acabou o crédito do Gemini.") and "Até lá, só faço o que a NVIDIA consegue" in dito
+    assert dito.startswith("Acabou o crédito do Gemini.") and dito.endswith("Até lá, só faço o que a NVIDIA consegue.")
+    oi[True] = Demorou("a NVIDIA não respondeu em 20 segundos")  # os dois de uma vez, como numa manhã de verdade
+    dito = escolher(app.usar_juntos)
+    assert dito.endswith("só faço o que a NVIDIA consegue, e ela está lenta agora.") and "quem atende é" not in dito
+    del oi[True]
     assert len(chaves) == 2  # a chave é boa: não é para pedir outra
     for outro in (Ocupado("cheio", 3), Demorou("demorou"), Recusado("não achei esse modelo", 404)):
         oi[False] = outro  # há outros modelos na fila

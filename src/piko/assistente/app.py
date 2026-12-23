@@ -480,7 +480,8 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
                     if da_vez == "nvidia" and isinstance(erro, Demorou):
                         dito += f" {LOTADA}."
                     if juntos and getattr(erro, "codigo", 0) == 402:
-                        dito += " Até lá, só faço o que a NVIDIA consegue."
+                        ela = ", e ela está lenta agora" if nota else ""
+                        dito += f" Até lá, só faço o que a NVIDIA consegue{ela}."
                     if dela and self._esquecer_chave_recusada(erro, da_vez):
                         dito += f" Para colar outra, escolha Modelo > {JUNTOS + ' juntos' if juntos else dela}."
                     self.chave_testada.emit(dito, "")

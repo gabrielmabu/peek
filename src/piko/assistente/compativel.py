@@ -48,7 +48,11 @@ FILAS = {  # (para mexer na tela, para pensar com calma)
 # A NVIDIA empresta modelos para teste, com uns 40 envios por minuto. De treze medidos em 22/12/2026, este foi o que
 # lançou o pedido certo mais depressa. Ele não recebe imagem.
 NVIDIA = ("nvidia/nemotron-3-ultra-550b-a55b", "https://integrate.api.nvidia.com/v1")
-SO_TEXTO = {NVIDIA[0]}
+# Cada modelo dela tem a sua fila. Na manhã de 23/12/2026, o de cima levava de 15 a mais de 60 segundos por resposta, e
+# este, menos de um. Ele acerta menos, então só entra quando o outro está cheio. Enxerga, mas a NVIDIA vinha recusando
+# imagem: também fica só com o texto.
+RESERVA = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+SO_TEXTO = {NVIDIA[0], RESERVA}
 AJUSTES_DA_NVIDIA = {"chat_template_kwargs": {"enable_thinking": False}, "max_tokens": MAX_RESPOSTA}
 PENSAR = re.compile(r"\b(relatorio|analis|compar|explic|por ?que|calcul|confer|diferenca|resum|plano|planej|contrato)")
 
