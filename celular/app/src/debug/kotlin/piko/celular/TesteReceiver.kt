@@ -1,0 +1,24 @@
+package piko.celular
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+
+/**
+ * Só na versão de teste: o computador manda um pedido como se a pessoa tivesse falado, e aponta para uma IA de mentira.
+ * A versão que se instala não tem isto. Nem aqui dá para aprovar um cartão: o teste toca na tela, como a pessoa.
+ */
+class TesteReceiver : BroadcastReceiver() {
+    override fun onReceive(contexto: Context, recado: Intent) {
+        val config = Config(contexto)
+        recado.getStringExtra("ia")?.let { config.ia = it }
+        recado.getStringExtra("chave")?.let { config.guardarChave(config.ia, it) }
+        recado.getStringExtra("endereco")?.let { config.guardado.edit().putString("endereco", it).commit() }
+        recado.getStringExtra("ficoLigadoEm")?.let { config.desligo = mapOf(it to false) }
+        if (recado.hasExtra("fala")) config.fala = recado.getBooleanExtra("fala", true)
+        val atendimento = PikoServico.vivo?.atendimento
+        if (recado.hasExtra("endereco")) atendimento?.trocarCerebro()
+        if (recado.hasExtra("ficoLigadoEm")) atendimento?.lerIcones()
+        recado.getStringExtra("pedido")?.let { atendimento?.pedir(it) }
+    }
+}

@@ -6,7 +6,7 @@ from decimal import Decimal
 import pytest
 
 from piko import excel_vivo
-from piko.excel_vivo import Excel, ExcelIndisponivel, _formula, _para_excel, _texto
+from piko.excel_vivo import Excel, ExcelIndisponivel, _formula, _para_excel, _sem_reler, como_texto
 
 
 def test_formula_perigosa_vira_texto():
@@ -47,7 +47,15 @@ def test_valor_lido_vira_texto_sem_perder_algarismo():
         dt.datetime(2026, 12, 1, 9, 5): "01/12/2026 09:05",
     }  # fmt: skip
     for valor, texto in casos.items():
-        assert _texto(valor) == texto
+        assert como_texto(valor) == texto
+
+
+def test_valor_copiado_entra_igual_ao_que_saiu():
+    for valor in (12.5, None, True, "Água 20L", "", 46378.0):
+        assert _sem_reler(valor) == valor and type(_sem_reler(valor)) is type(valor)
+    for texto in ("0012", "374517-002", "3875", "=A1", "1/2", "TRUE", "-abc"):
+        assert _sem_reler(texto) == f"'{texto}"
+    assert _sem_reler(-2146826246) == "#N/A" and _sem_reler(-2146826281) == "#DIV/0!"
 
 
 # --- daqui para baixo, só com o pywin32 ---
@@ -199,3 +207,115 @@ def test_sem_excel_no_computador_explica():
     """No Windows do GitHub não há Excel: passa pelos dois jeitos de achar e nenhum pode dar erro estranho."""
     with pytest.raises(ExcelIndisponivel):
         excel_vivo.conectar()
+
+
+# --- rotina em planilha grande ---
+
+BASE = (("Nota", "Data real"), (1.0, "22/12"), (2.0, "23/12"), (3.0, "22/12"), (4.0, "23/12"), (5.0, "23/12"))
+
+
+def test_le_e_escreve_em_outra_aba_sem_trocar_a_da_tela(excel):
+    app, x = excel(*VENDAS)
+    x.na_aba("metas").escrever("A1", [["Dez", "900"]])
+    assert app.folhas[1].valores == {(1, 1): "Dez", (1, 2): 900.0} and app.aberta == 0
+    assert Excel(x.app).na_aba(" METAS ").ler("tudo")["valores"] == [["Dez", "900"]]
+    assert Excel(x.app).na_aba("").ler("A1")["aba"] == "Vendas"
+    with pytest.raises(ValueError, match="Vendas, Metas"):
+        x.na_aba("Outra")
+    assert x.selecionar("A1") == "A1" and app.aberta == 1  # selecionar é para mostrar: aí a aba abre
+
+
+def test_ultimas_linhas(excel):
+    _, x = excel(*[(float(i), "x") for i in range(1, 41)])
+    lido = x.ler("ultimas")
+    assert lido["intervalo"] == "A31:B40" and lido["valores"][-1] == ["40", "x"]
+
+
+def test_ultimas_pula_o_que_sobrou_vazio_de_uma_tabela_que_encolheu(excel):
+    app, x = excel(*[(float(i), "x") for i in range(1, 21)])
+    app.folha.valores[900, 1] = ""  # a área usada ainda vai até aqui
+    lido = x.ler("ultimas")
+    assert lido["intervalo"] == "A11:B20" and lido["valores"][-1] == ["20", "x"]
+    app.folha.valores.clear()
+    assert x.ler("ultimas")["valores"] == []
+
+
+def test_acrescentar_faz_a_tabela_crescer_e_escrever_nao(excel):
+    import excel_com
+
+    app, x = excel(*VENDAS)
+    app.folha.tabelas = [excel_com.Tabela(app.folha, (1, 1, 4, 3))]
+    x.escrever("A5", [["Total", "10"]])
+    assert app.folha.tabelas[0].cantos == (1, 1, 4, 3)
+    assert x.acrescentar("A5", [["Jan", "0012"], ["Fev", "7,5"]]) == "A5:B6"
+    assert app.folha.tabelas[0].cantos == (1, 1, 6, 3)
+    assert app.folha.valores[5, 2] == "0012" and app.folha.valores[6, 2] == 7.5
+
+
+def test_copia_so_os_valores_e_a_tabela_de_destino_cresce(excel):
+    import excel_com
+
+    app, x = excel(*VENDAS)
+    metas = app.folhas[1]
+    metas.valores = {(1, 1): "Mês", (1, 2): "Galões", (1, 3): "Conta", (2, 1): "Set"}
+    metas.tabelas = [excel_com.Tabela(metas, (1, 1, 2, 3))]
+    assert x.tamanho("A2:B3") == (2, 2)
+    assert x.copiar("A2:B3", "Metas", "A3") == "A3:B4"
+    assert [metas.valores.get((y, 1)) for y in range(1, 5)] == ["Mês", "Set", "Out", "Nov"]
+    assert metas.tabelas[0].cantos == (1, 1, 4, 3) and app.aberta == 0
+    x.copiar("A2:B2", "Metas", "A2")
+    assert metas.tabelas[0].cantos == (1, 1, 4, 3)  # dentro dela, não encolhe
+    app.folha.valores[2, 1], app.folha.valores[3, 1] = "0012", -2146826246
+    x.copiar("A2:A3", "Metas", "E1")
+    assert metas.valores[1, 5] == "0012" and metas.valores[2, 5] == "#N/A"
+    with pytest.raises(ValueError, match="demais"):
+        x.copiar("A:B", "Metas", "A1")
+
+
+@pytest.mark.parametrize("com_tabela", [False, True])
+def test_apaga_so_as_linhas_com_o_valor(excel, com_tabela):
+    import excel_com
+
+    app, x = excel(*BASE)
+    if com_tabela:
+        app.folha.tabelas = [excel_com.Tabela(app.folha, (1, 1, 6, 2))]
+        app.folha.valores[5, 4] = "fora"
+    trechos = x.linhas_com("data real", "23/12")
+    assert trechos == [(3, 3), (5, 6)] and x.linhas_com("DATA REAL", "24/12") == x.linhas_com("Data real", " ") == []
+    x.apagar_linhas(trechos)
+    v = app.folha.valores
+    assert [v.get((y, 1)) for y in range(1, 5)] == ["Nota", 1.0, 3.0, None]
+    if com_tabela:  # o que está ao lado da tabela não sai do lugar
+        assert v[5, 4] == "fora" and app.folha.tabelas[0].cantos == (1, 1, 3, 2)
+    with pytest.raises(ValueError, match="Nota, Data real"):
+        x.linhas_com("Outra", "1")
+
+
+def test_atualiza_o_que_vem_de_fora_uma_vez_cada(excel):
+    import excel_com
+
+    app, x = excel(*VENDAS)
+    assert x.atualizar() == 0
+    digitada = excel_com.Tabela(app.folha, (1, 1, 4, 2))
+    ligada = excel_com.Tabela(app.folha, (6, 1, 9, 2), 3)
+    memoria = excel_com.Memoria(1)
+    app.folha.tabelas, app.folha.dinamicas = (
+        [digitada, ligada],
+        [excel_com.Dinamica(memoria), excel_com.Dinamica(memoria)],
+    )
+    assert x.atualizar() == 3 and (digitada.vezes, ligada.vezes, memoria.vezes) == (0, 1, 1)
+
+
+def test_calculo_e_salvar(excel):
+    app, x = excel(*VENDAS)
+    x.calculo("manual")
+    assert app.calculo == -4135
+    x.calculo("automatico")
+    assert app.calculo == -4105
+    assert x.arquivo() == "R:\\Comercial\\Vendas.xlsx" and x.salvar() and app.salvo
+    app.so_leitura = True
+    with pytest.raises(ExcelIndisponivel, match="leitura"):
+        x.arquivo()
+    app.so_leitura, app.pasta = False, ""
+    with pytest.raises(ExcelIndisponivel, match="primeira vez"):
+        x.arquivo()

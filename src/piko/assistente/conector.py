@@ -8,6 +8,7 @@ O protocolo é uma mensagem JSON por linha, na entrada e na saída padrão.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import sys
 import threading
@@ -53,6 +54,13 @@ def responder(metodo: str, dados: dict, usar) -> dict:
     raise NaoExiste(metodo)
 
 
+def em_utf8(entrada):
+    """O protocolo é sempre em UTF-8. O Windows leria na língua dele, e LIQUIDAÇÕES chegaria como LIQUIDAÃ‡Ã•ES."""
+    with contextlib.suppress(AttributeError, ValueError):
+        entrada.reconfigure(encoding="utf-8", errors="replace")
+    return entrada
+
+
 def servir(entrada, saida, usar) -> None:
     """Atende um pedido por vez: a tela é uma só."""
     for linha in entrada:
@@ -94,7 +102,7 @@ def rodar() -> int:
 
     def fio() -> None:
         try:
-            servir(sys.stdin, canal, usar)
+            servir(em_utf8(sys.stdin), canal, usar)
         finally:
             assistente.encerrar.emit()  # o Claude fechou: o mascote vai junto
 
