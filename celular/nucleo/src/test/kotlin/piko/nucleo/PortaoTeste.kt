@@ -75,6 +75,23 @@ class PortaoTeste {
     }
 
     @Test
+    fun `uma palavra de todo dia no lugar do meu nome so vale com uma ordem logo depois`() {
+        val casos = mapOf(
+            "bico Tira uma foto" to "Tira uma foto", "fico Que horas são" to "Que horas são", "Picos Liga a lanterna" to "Liga a lanterna",
+            "rico Quanto está o dólar hoje" to "Quanto está o dólar hoje", "tem pico Abre a câmera" to "Abre a câmera", "Igo me lembra de comprar pão" to "me lembra de comprar pão",
+        )
+        for ((frase, pedido) in casos) {
+            assertEquals(Chamado.Comigo(pedido), chamado(frase, acabou = true), frase)
+            assertEquals(Chamado.Comigo(pedido), chamado(frase, acabou = false), frase)
+        }
+        val outras = listOf(
+            "fico em casa amanhã", "fico me perguntando", "rico é outra coisa", "bico de pato", "tem pico de energia aqui", "Picos fica no Piauí", "fico até ligar a lanterna",
+            "eu fico abre a porta", "fico ligado",
+        )
+        for (frase in outras) assertEquals(Chamado.Outro, chamado(frase, acabou = true), frase)
+    }
+
+    @Test
     fun `cada pessoa pode ter um apelido para mim, que e como a voz dela chega`() {
         val apelidos = setOf("igor", "e igor")
         assertEquals(Chamado.Comigo("Liga a lanterna"), chamado("Igor Liga a lanterna", acabou = false, apelidos))
@@ -109,6 +126,7 @@ class PortaoTeste {
     fun `no comeco da frase, espera mais um pouco antes de desistir`() {
         for (frase in listOf("", "que", "pi", "ei", "eu falei")) assertEquals(Chamado.Talvez, chamado(frase, acabou = false), frase)
         assertEquals(Chamado.Outro, chamado("eu falei com", acabou = false))
+        assertEquals(Chamado.Talvez, chamado("liga a lanterna", acabou = false), "o meu nome às vezes só vem nas opções do fim")
         assertEquals(Chamado.Talvez, chamado("O pico", acabou = false), "pode ser o da montanha")
         assertEquals(Chamado.Comigo(""), chamado("O pico", acabou = true))
     }

@@ -2,7 +2,7 @@
 
 O Piko no Android. Você fala, e ele abre o aplicativo, lê a tela, toca e escreve, como faria com o seu dedo.
 
-> **Versão experimental (0.2).** Testada em celulares simulados, com Android 11, 14 e 16. O banco, o mensageiro e a IA
+> **Versão experimental (0.3).** Testada em celulares simulados, com Android 11, 14 e 16. O banco, o mensageiro e a IA
 > desses testes são de mentira. Comece pelo simples, e faça o primeiro Pix de R$ 1, para uma pessoa sua.
 
 | Você diz | Ele faz | Quem termina |
@@ -34,6 +34,9 @@ Se o celular for **Samsung**, antes desligue o **Bloqueador automático**, em **
 privacidade**. Se for **Xiaomi**, siga também o passo **Continuar ligado** e, na bateria do aplicativo, escolha **Sem
 restrições**. Sem isso, o celular desliga o Piko quando você fecha os aplicativos.
 
+Se tiver de ligar **Ver e tocar na tela** toda vez, faça a [liberação pelo cabo](#voltar-sozinho). Depois dela, basta
+abrir o Piko.
+
 A **Proteção Avançada** do Android 17 não deixa ligar, e o Piko não tem como contornar isso.
 
 Por enquanto, cada arquivo do GitHub sai com uma assinatura diferente. Para trocar de versão, desinstale a anterior; a
@@ -55,7 +58,7 @@ chave da IA sai junto, e você a cola de novo.
 
 | Opção | Custo | Observação |
 | --- | --- | --- |
-| Claude com o seu plano, sem chave | nada à parte: usa o limite do plano, até o grátis | você pede na conversa do Claude, e não no mascote |
+| Claude com o seu plano, sem chave | nada à parte: usa o limite do plano, até o grátis | você pede na conversa do Claude. Para falar direto com o Piko, crie a tarefa abaixo |
 | Gemini, com chave do [Google AI Studio](https://aistudio.google.com/apikey) | grátis com limite, ou por uso | no grátis, o Google pode usar e ler o que recebe |
 | Claude, com chave de [platform.claude.com](https://platform.claude.com) | por uso | |
 | NVIDIA, com chave de [build.nvidia.com](https://build.nvidia.com) | grátis para testar | só lê texto, às vezes demora, e a NVIDIA pode guardar e usar o que recebe |
@@ -73,23 +76,45 @@ só:
    botões para copiar ou mandar para o computador.
 2. No navegador, abra [claude.ai/customize/connectors](https://claude.ai/customize/connectors) e adicione um conector
    personalizado (**Add custom connector**), com o nome Piko e o endereço que a tela mostra.
-3. Quando ele perguntar como entrar, escolha **API key** e cole a chave. Se essa opção não aparecer, escolha **No
-   sign-in** e, em **Request headers** (pode estar em **Advanced**), ponha `x-api-key` com a chave no valor.
-4. Na página do conector, em **Tool permissions**, escolha **Always allow**. Sem isso, o Claude para a cada toque e
+3. Em **Método de login** (Authentication), escolha **Chave de API** (API key) e cole a chave. Se essa opção não
+   aparecer, escolha entrar sem login (No sign-in) e, em **Outras opções** (Advanced), ponha um cabeçalho extra de nome
+   `x-api-key`, com a chave no valor.
+4. Na página do conector, em **Permissões** (Tool permissions), escolha **Sempre permitir** (Always allow). Sem isso, o Claude para a cada toque e
    espera você na outra tela. O cartão do Piko continua aparecendo antes de enviar, pagar ou apagar.
 5. Numa conversa nova, toque no **+**, veja se o Piko está ligado nela e peça.
 
 O Claude só alcança o celular com o Piko ligado e a tela acesa. Quando ninguém usa, a ponte entre os dois dorme, e a
 primeira vez pode levar um minuto. No plano grátis do Claude cabe um conector só.
 
+**Falar sem abrir o Claude.** Nos planos Pro ou maiores, dá para criar no Claude uma
+[tarefa](https://code.claude.com/docs/en/routines) que o Piko chama quando você fala com ele. Os passos estão na mesma
+tela do conector. Ela leva um tempo para começar, e o Claude limita quantas vezes por hora.
+
 ## Usar
 
-- **Toque** no mascote e fale. Toque de novo para desistir.
+- **Toque** no boneco e fale. Toque de novo para desistir.
 - **Segure** para escrever em vez de falar, abrir os ajustes ou desligar.
 - **Arraste** para mudar de lugar.
 - No meio do trabalho, toque nele e corrija: "não, é 60". Se você mexer na tela, ele para e olha de novo.
+- **Boneco na tela** mostra ou esconde o boneco. Escondido, o Piko continua ligado, e ele só aparece enquanto trabalha,
+  junto do botão de parar. Com o Claude do seu plano, ele começa escondido.
+- **Chamar pelo nome** (Android 13 ou mais novo): diga tudo de uma vez, "Piko, abre o WhatsApp". Só o nome, sozinho,
+  costuma não ser entendido. Se ele não atender, use **Ensinar a minha voz**. Só ouve com a tela acesa.
 - O **Registro**, na tela do Piko, conta o que ele fez em cada pedido, quanto demorou e quanto custou, em reais. Quando
   algo der errado, é o que ajuda a corrigir: **Mandar este**.
+
+### Mensagem sem perguntar
+
+No cartão de uma mensagem, **Enviar sempre** vale para aquele aplicativo, e também o deixa usar o aplicativo sem
+perguntar. Daí em diante, ele mostra por três segundos para quem vai e o que diz, e envia. Para impedir, toque em
+**Cancelar**, no boneco ou na tela.
+
+Ele ainda pergunta quando a mensagem fala de dinheiro, leva código, senha, documento ou endereço de site, é longa, é
+legenda de foto ou vai para um banco; quando não dá para ler quem recebe; e depois de três pessoas em dez minutos. E-mail
+e publicação nunca vão direto. Pagar e apagar continuam só com o seu dedo.
+
+O risco: se ele errar a pessoa e você não estiver olhando, a mensagem vai. Para desfazer, na tela do
+Piko, **Perguntar antes de enviar**.
 
 ## Bancos
 
@@ -146,6 +171,9 @@ nada seu.
 Quem transforma a sua voz em texto é o reconhecimento de fala do celular, em geral o do Google, que pode usar a internet
 para isso. Sem um pedido seu, o Piko não lê a tela: só repara em qual aplicativo você abre, para sair da frente do
 banco. Gerenciador de senhas e aplicativo de código ficam fora do alcance.
+
+Com **Chamar pelo nome** ligado, o começo do que se fala perto do celular vai para esse reconhecimento de fala, e a frase
+inteira se ela começar como uma ordem, tipo "abre" ou "liga".
 
 ## Desenvolver
 

@@ -41,19 +41,27 @@ private val PEDIDO = Regex(
         "busca|busque|ach[ae]|mostr[ae]|le|leia|escrev[ae]|respond[ae]|marca|marque|cri[ae]|apag[ae]|apague|aument[ae]|abaix[ae]|diminu[ai]|faz|faca|pag[ae]|" +
         "pague|fech[ae]|volt[ae]|par[ae]|cancel[ae]|lembr[ae]|anot[ae]|pode|quero|preciso|vou|aprende|que horas|que dia|qual|quem|quanto|quando|onde|como)(?: |$)",
 )
+
+// Às vezes ele escreve no lugar do meu nome uma palavra de todo dia. Ela só vale com uma ordem logo depois: “bico, tira uma foto”.
+private const val ORDEM =
+    "(?:(?:me )?(?:abre|manda|envia|avisa|liga|desliga|tira|toca|coloca|bota|procura|pesquisa|busca|mostra|escreve|responde|apaga|aumenta|abaixa|" +
+        "diminui|fecha|cancela|lembra|anota)|que horas|que dia|quanto (?:esta|e|custa))(?: |$)"
+private val QUASE = Regex("^(?:bico|fico|rico|tico|picos|igo|(?:tem|em|hein) (?:pico|bico|fico|picos|kiko|tico))(?= $ORDEM)")
+private val MANDA = Regex("^$ORDEM")
 private val ESPACO = Regex("\\s+")
 
 /**
  * Alguém falou, sem tocar em mim. Só é comigo se a frase começa pelo meu nome, ou por um dos `apelidos`: o que o reconhecimento escreve
- * quando esta pessoa me chama. Enquanto a frase não `acabou`, uma ou duas palavras ainda podem mudar.
+ * quando esta pessoa me chama. Enquanto a frase não `acabou`, uma ou duas palavras ainda podem mudar, e o meu nome ainda pode aparecer
+ * antes de uma ordem: às vezes ele só vem nas opções do fim.
  */
 fun chamado(texto: String, acabou: Boolean, apelidos: Set<String> = emptySet()): Chamado {
     val limpo = normalizar(texto)
     val palavras = texto.trim().split(ESPACO)
-    val nome = CHAMADO.find(limpo)?.value?.trim() ?: apelidos.filter { "$limpo ".startsWith("$it ") }.maxByOrNull { it.length }
+    val nome = (CHAMADO.find(limpo) ?: QUASE.find(limpo))?.value?.trim() ?: apelidos.filter { "$limpo ".startsWith("$it ") }.maxByOrNull { it.length }
     val pedido = nome?.let { limpo.removePrefix(it).trim() }
     val assunto = palavras[0].lowercase() == "o" && if (pedido.isNullOrEmpty()) !acabou else !PEDIDO.containsMatchIn(pedido)
-    if (nome == null || assunto) return if (acabou || palavras.size > 2) Chamado.Outro else Chamado.Talvez
+    if (nome == null || assunto) return if (acabou || palavras.size > 2 && !MANDA.containsMatchIn(limpo)) Chamado.Outro else Chamado.Talvez
     return Chamado.Comigo(palavras.drop(nome.split(' ').size).joinToString(" "))
 }
 

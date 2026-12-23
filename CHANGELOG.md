@@ -1,5 +1,17 @@
 # Novidades
 
+## Piko para celular 0.3.0
+
+- **Mensagem não fica mais presa no campo.** Ele toca no botão de enviar, confere se o texto saiu e, se não saiu, conta.
+- **Enviar sempre.** Você libera um aplicativo de conversa no cartão, e a mensagem vai depois de três segundos na tela,
+  com "Cancelar". Dinheiro, código, site e banco continuam perguntando.
+- **O boneco pode ficar escondido,** com o Piko ligado. Dá para desligar também pela tela dele.
+- **Chamar pelo nome.** "Piko, abre o WhatsApp", sem tocar em nada, no Android 13 ou mais novo. Ele aprende como a sua
+  voz diz o nome dele.
+- **Falar com o Claude do seu plano pelo Piko,** sem abrir o aplicativo do Claude, com uma tarefa que você cria.
+- **Não precisar ligar toda vez** ganhou um passo próprio na tela, com a liberação pelo cabo.
+- **O painel sobe** quando a conversa com o Claude está na frente.
+
 ## Piko para celular 0.2.0
 
 - **Claude com o seu plano, sem chave.** Você pede na conversa com o Claude, e ele usa o celular por um conector. Quando

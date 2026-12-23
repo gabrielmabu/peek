@@ -16,6 +16,8 @@ Interessa saber, principalmente:
 - alguém na mesma rede que consiga ler ou mandar pedidos sem o QR code do celular;
 - dado que saia do computador ou do celular para um lugar que a pessoa não escolheu;
 - no Piko para Android, um jeito de ele ou outro aplicativo apertar o botão do cartão no lugar da pessoa;
+- no Piko para Android, mensagem que saia sem perguntar num aplicativo que a pessoa não liberou, ou com dinheiro, código
+  ou endereço de site;
 - na ponte entre o Claude e o Android, alguém sem a chave que alcance um celular, ou algo que passe por ela e fique
   guardado;
 - a liberação pelo cabo usada para algo além de o Piko se ligar.

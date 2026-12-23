@@ -104,8 +104,21 @@ class InicioActivity : Pagina() {
             passo("Ver e tocar na tela", "É o que deixa o Piko usar os aplicativos por você.", false, "Ligar", ::explicarAcessibilidade)
             if (!Volta.liberada(this)) ajudaDaAcessibilidade()
         }
+        if (config.guardado.contains("ligar") && !Volta.liberada(this)) { // já me ligou uma vez, e vai ter de ligar de novo
+            passo(
+                "Cansou de me ligar toda vez?",
+                "O Android não me deixa fazer isso sozinho. Com uma liberação pelo cabo do computador, uma vez só, basta abrir o Piko, e eu também volto " +
+                    "sozinho depois do banco.",
+                null, "Como liberar", ::explicarCabo,
+            )
+        }
         partidaAutomatica()?.let { tela ->
-            passo("Continuar ligado", "Este celular me desliga quando você fecha os aplicativos. Na lista que vai abrir, ligue o Piko.", null, "Abrir a lista") { abrir(tela) }
+            etapa(
+                "Continuar ligado",
+                "Este celular me desliga quando você fecha os aplicativos. Na lista, ligue o Piko. Depois, na página do Piko, abra a economia de bateria e " +
+                    "escolha “Sem restrições”.",
+                false, "Abrir a lista" to { abrir(tela) }, "Abrir a página do Piko" to { abrir(paginaDoAplicativo()) },
+            )
         }
 
         comOBanco()
@@ -202,7 +215,7 @@ class InicioActivity : Pagina() {
         config.apelidos += servem
         val fica = if (servem.isEmpty()) "Pronto. A sua voz chega bem." else "Pronto. Agora também atendo quando ouvir ${servem.joinToString(" ou ") { "“$it”" }}."
         if (comuns.isEmpty()) return fica
-        val chega = "Às vezes o meu nome chega como ${comuns.joinToString(" ou ") { "“$it”" }}, e aí eu não atendo, porque é palavra de todo dia. Diga o P com mais força, ou “Ei, Piko”."
+        val chega = "Às vezes o meu nome chega como ${comuns.joinToString(" ou ") { "“$it”" }}, que é palavra de todo dia, e aí posso não atender. Diga o P com mais força, ou “Ei, Piko”."
         return if (servem.isEmpty()) chega else "$fica\n\n$chega"
     }
 
