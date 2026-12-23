@@ -59,7 +59,17 @@ class PeloCelular:
             self.celular = None
         apagar_chave("celular")
         self.config.celular = False
+        if self.config.escuta == "celular":
+            self.config.escuta = ""  # no próximo toque, pergunta de novo por onde ouvir
         self.config.salvar()
+
+    def _ouvir_pelo_celular(self) -> None:
+        """Quem ouve é o celular: o microfone daqui fica fechado, e um toque no mascote mostra o QR code."""
+        if self.celular and self.celular.presente:
+            aqui = f" Para escrever aqui, aperte {self.atalho}." if self.atalho else ""
+            self.balao.mostrar("", f"Pode falar pelo celular.{aqui}", 6)
+        else:
+            self.abrir_celular()
 
     def abrir_celular(self) -> None:
         if not self.ligar_celular():
@@ -134,9 +144,16 @@ class PeloCelular:
         if texto:
             self.fio.append([quem, texto])
 
+    def _ao_alcance(self) -> bool:
+        """Dá para falar com ele agora, por aqui ou pelo celular?"""
+        return self.conector or self._acordado() or bool(self.celular and self.celular.presente)
+
     def _contar_ao_celular(self) -> None:
         if self.celular and self.celular.presente:
             self.celular.publicar(self._retrato())
+        parado = "repouso" if self._ao_alcance() else "dormindo"
+        if self.avatar.estado != parado and self.avatar.estado in ("repouso", "dormindo"):
+            self.avatar.mudar(parado)  # abre os olhos quando o celular chega, e fecha quando ele vai embora
 
     def _retrato(self) -> dict:
         balao = self.balao

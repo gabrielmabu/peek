@@ -55,6 +55,11 @@ ESCUTAS = (
         "Pelo Gemini, com chave da API",
         "Começa em segundos. Só ouço depois que você toca em mim, e esse som vai para o Google.",
     ),
+    (
+        "celular",
+        "Pelo celular",
+        "Para computador sem microfone. Você fala numa página, que abre com um QR code no mesmo Wi-Fi.",
+    ),
 )
 
 
@@ -199,13 +204,15 @@ class BoasVindas(_Escolha):
 class Escuta(_Escolha):
     """Antes de ligar o microfone pela primeira vez: quem transcreve a fala."""
 
-    def __init__(self):
-        super().__init__(
-            "Posso ouvir você?",
-            "Eu não gravo nada. Só o texto dos pedidos feitos a mim vai para a IA.",
-            "Quem transforma a sua fala em texto? Dá para trocar depois, em Ajustes.",
-            ESCUTAS,
-        )
+    def __init__(self, ha_microfone: bool = True):
+        if ha_microfone:
+            detalhe = "Eu não gravo nada. Só o texto dos pedidos feitos a mim vai para a IA."
+            pergunta = "Quem transforma a sua fala em texto? Dá para trocar depois, em Ajustes."
+        else:
+            detalhe = "Não achei microfone neste computador, mas o seu celular pode ser um."
+            pergunta = "Se você ligar um microfone depois, toque em mim de novo."
+        opcoes = tuple(o for o in ESCUTAS if ha_microfone or o[0] == "celular")
+        super().__init__("Posso ouvir você?", detalhe, pergunta, opcoes)
 
 
 def desenho_do_link(link: str, lado: int = 264) -> QPixmap:

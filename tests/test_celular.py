@@ -311,8 +311,45 @@ def test_liga_desliga_e_lembra(app):
 
 def test_sem_microfone_ele_indica_o_celular(app):
     app._ha_microfone = lambda: False
+    app.config.escuta = "local"  # o microfone que havia foi tirado
     app.ligar_microfone()
-    assert "Falar pelo celular" in app.balao.texto.text() and not app.preparando and not app.config.escuta
+    assert "Falar pelo celular" in app.balao.texto.text() and not app.preparando
+
+
+@pytest.mark.parametrize("ha_microfone", [True, False])
+def test_escolhe_o_celular_ja_no_comeco(app, monkeypatch, ha_microfone):
+    from piko.assistente import app as modulo
+
+    perguntou, abriu = [], []
+
+    class Escuta:
+        escolha = "celular"
+
+        def __init__(self, ha_microfone):
+            perguntou.append(ha_microfone)
+
+        def exec(self):
+            return 1
+
+    monkeypatch.setattr(modulo, "Escuta", Escuta)
+    monkeypatch.setattr(app, "abrir_celular", lambda: abriu.append(app.ligar_celular()))
+    app._ha_microfone = lambda: ha_microfone
+    app.ligar_microfone()
+    assert perguntou == [ha_microfone] and abriu == [True] and modulo.Config.ler().escuta == "celular"
+    assert not app.preparando and not app.config.microfone_ligado  # o microfone daqui continua fechado
+    app.tocar()
+    assert len(abriu) == 2 and len(perguntou) == 1  # sem a página aberta, um toque mostra o QR code de novo
+    app.avatar.mudar("dormindo")
+    app.celular.visto = float("inf")  # a página abriu
+    app._contar_ao_celular()
+    assert app.avatar.estado == "repouso"
+    app.tocar()
+    assert len(abriu) == 2 and "Pode falar pelo celular" in app.balao.texto.text()
+    app._microfone_do_menu()
+    assert len(perguntou) == 1 + ha_microfone  # pediu o microfone daqui: se há um, escolhe quem transcreve
+    app.config.escuta = "celular"
+    app.desligar_celular()
+    assert not app.config.escuta
 
 
 def test_o_desenho_leva_ao_endereco(app):

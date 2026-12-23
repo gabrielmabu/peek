@@ -42,6 +42,13 @@ def test_janela_de_escolha(app, qual):
     assert janela.escolha == "gemini" and janela.result() == 1
 
 
+def test_sem_microfone_so_o_celular_serve(app):
+    janela = janelas.Escuta(ha_microfone=False)
+    assert len(janela.botoes) == 1 and any("Não achei microfone" in r.text() for r in janela.findChildren(QLabel))
+    janela.botoes[0].click()
+    assert janela.escolha == "celular"
+
+
 @pytest.mark.parametrize(
     ("segredo", "botao", "devolve"),
     [(True, "Guardar", "abc-123"), (False, "Continuar", "abc-123"), (True, "Cancelar", "")],

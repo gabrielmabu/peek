@@ -288,6 +288,8 @@ class Assistente(Aula, PeloCelular, QObject):
                 self._observar(True)
         if not self.config.apresentado and not self.cliente:
             QTimer.singleShot(500, self.boas_vindas)
+        elif self.config.escuta == "celular":
+            self.balao.mostrar("", "Oi! Abra a página no celular para falar comigo.", 8)
         elif self.config.microfone_ligado:
             self.ligar_microfone()
         else:
@@ -453,7 +455,7 @@ class Assistente(Aula, PeloCelular, QObject):
         elif primeira and not self.ouvido:
             self.balao.mostrar("", "Tudo certo com a chave!", 6)
             QTimer.singleShot(900, self, self.ligar_microfone)
-        elif self._acordado():
+        elif self._ao_alcance():
             self.balao.mostrar("", "Tudo certo. Pode falar comigo.", 6)
         else:
             self.balao.mostrar("", "Tudo certo com a chave. Toque em mim para eu ouvir.", 8)
@@ -511,7 +513,7 @@ class Assistente(Aula, PeloCelular, QObject):
 
     def _voltar_ao_repouso(self) -> None:
         if self.avatar.estado == "falando":
-            self.avatar.mudar("repouso" if self.conector or self._acordado() else "dormindo")
+            self.avatar.mudar("repouso" if self._ao_alcance() else "dormindo")
 
     def _para_onde(self) -> str:
         """Quem recebe o que a IA lê. Vazio quando o modelo roda neste computador."""
@@ -647,8 +649,8 @@ class Assistente(Aula, PeloCelular, QObject):
             if self.avatar.estado == "ouvindo":
                 self.avatar.mudar("repouso")
 
-    def escolher_escuta(self) -> bool:
-        janela = Escuta()
+    def escolher_escuta(self, ha_microfone: bool = True) -> bool:
+        janela = Escuta(ha_microfone)
         if not janela.exec():
             self.balao.mostrar("", "Tudo bem. Para escrever, botão direito em mim > Escrever um pedido.", 8)
             return False
@@ -678,6 +680,11 @@ class Assistente(Aula, PeloCelular, QObject):
             self.ouvido.desligar()
             self.ouvido = None
 
+    def _microfone_do_menu(self) -> None:
+        if self.config.escuta == "celular" and self._ha_microfone():
+            self.config.escuta = ""  # agora ela quer falar por aqui: escolhe quem transcreve
+        self.alternar_microfone()
+
     def alternar_microfone(self) -> None:
         if self._acordado():
             self.conversa = False
@@ -692,11 +699,15 @@ class Assistente(Aula, PeloCelular, QObject):
     def ligar_microfone(self) -> None:
         if self.preparando or (self.ouvido and self.ouvido.vivo):
             return
-        if not self._ha_microfone():
+        ha_microfone = self.config.escuta == "celular" or self._ha_microfone()
+        if not self.config.escuta and not self.escolher_escuta(ha_microfone):
+            return
+        if self.config.escuta == "celular":
+            self._ouvir_pelo_celular()
+            return
+        if not ha_microfone:
             self.avatar.mudar("dormindo")
             self.balao.mostrar("", SEM_MICROFONE, 15)
-            return
-        if not self.config.escuta and not self.escolher_escuta():
             return
         if self.nuvem and not ler_chave("gemini") and not self._pedir_chave(CHAVE_DO_GEMINI, "gemini"):
             return
@@ -1256,7 +1267,7 @@ class Assistente(Aula, PeloCelular, QObject):
         if self.tour or self.balao.perguntando:  # a voz acabou de ler a pergunta: ela continua na tela
             self.avatar.mudar("ouvindo")
             return
-        self.avatar.mudar("repouso" if self.conector or self._acordado() else "dormindo")
+        self.avatar.mudar("repouso" if self._ao_alcance() else "dormindo")
         self.atencao.prolongar()
         self.balao.some.start(90_000 if self.escrever.isVisible() else 9000)
 
@@ -1606,7 +1617,7 @@ class Assistente(Aula, PeloCelular, QObject):
             destino.addAction(novo)
 
         item(menu, f"Escrever um pedido\t{self.atalho}", lambda: self.escrever.abrir(self.avatar))
-        item(menu, "Microfone", self.alternar_microfone, self._acordado())
+        item(menu, "Microfone", self._microfone_do_menu, self._acordado())
         item(menu, "Falar pelo celular…", self.abrir_celular, bool(self.celular))
         item(menu, "Demonstração", self.apresentar)
         ensinar = menu.addMenu("Me ensinar")

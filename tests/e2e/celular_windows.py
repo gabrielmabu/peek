@@ -26,7 +26,7 @@ from piko import teclado  # noqa: E402
 from piko.assistente.app import Assistente  # noqa: E402
 from piko.assistente.celular import enderecos  # noqa: E402
 from piko.assistente.ferramentas import Ferramentas  # noqa: E402
-from piko.assistente.janelas import LigarCelular  # noqa: E402
+from piko.assistente.janelas import Escuta, LigarCelular  # noqa: E402
 from piko.mao import Mao  # noqa: E402
 
 faulthandler.dump_traceback_later(240, exit=True)
@@ -121,12 +121,9 @@ def pessoa():
         teclado.digitar("mudei daqui: ", nota["pid"])
 
         QTimer.singleShot(0, app, a.ligar_microfone)  # neste computador não há nenhum
-        conferir(
-            "sem microfone, indica o celular",
-            esperar(lambda: "Falar pelo celular" in a.balao.texto.text(), 8),
-            a.balao.texto.text(),
-        )
-        QTimer.singleShot(0, app, a.abrir_celular)
+        conferir("sem microfone, oferece o celular", esperar(lambda: isinstance(app.activeModalWidget(), Escuta), 8))
+        foto("0-sem-microfone")
+        QTimer.singleShot(0, app, lambda: app.activeModalWidget().botoes[0].click())
         conferir("o QR code abriu", esperar(lambda: isinstance(app.activeModalWidget(), LigarCelular)))
         print("  endereços:", enderecos(), "porta:", a.celular.porta, flush=True)
         foto("1-qrcode")
@@ -154,6 +151,13 @@ def pessoa():
         conferir("salvou", esperar(lambda: "mudei daqui" in NOTA.read_text(encoding="utf-8"), 5), str(ditos))
         conferir("a página conta", esperar(lambda: "Salvei a nota." in " ".join(olho._ler(pagina["id"]).textos), 8))
         foto("3-salvou")
+        olho.mao.janela("minimize", pagina["id"])  # como quem vai a outro aplicativo do celular
+        time.sleep(3)
+        olho.mao.janela("restore", pagina["id"])
+        voltou = time.time()
+        ligada = esperar(lambda: "Ligado ao seu computador" in " ".join(olho._ler(pagina["id"]).textos), 15)
+        conferir("sair da página e voltar não diz que caiu", ligada and time.time() - voltou < 5)
+        print(f"  em {time.time() - voltou:.1f} s", flush=True)
         a.celular.desligar()  # como quando o Piko fecha
         conferir(
             "sem o Piko, a página avisa",
