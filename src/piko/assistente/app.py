@@ -63,6 +63,7 @@ from .ferramentas import Ferramentas
 from .janelas import ESCUTAS, Ajustes, BoasVindas, Escuta, aviso, pedir_texto, sim_ou_nao
 from .juntos import AgenteJunto
 from .painel import Painel
+from .palco import Palco
 from .pelo_celular import PeloCelular
 from .quadro import Quadro
 from .rapido import (
@@ -78,7 +79,6 @@ from .registro import dolar
 from .relato import Relato
 from .sugestoes import BomSenso, Observador, Sugestao
 from .tour import VOLTA, Rotina, Tour
-from .vez import Vez
 
 MODELOS = {
     "Claude Sonnet 5.6": "claude-sonnet-5-6",
@@ -126,7 +126,9 @@ PASSOS = {
     "excel_ler": "Lendo a planilha…",
     "excel_escrever": "Escrevendo na planilha…",
     "excel_grafico": "Montando o gráfico…",
+    "excel_achar": "Procurando na planilha…",
     "excel_copiar": "Copiando entre as abas…",
+    "excel_trazer": "Trazendo o arquivo para a planilha…",
     "excel_apagar_linhas": "Procurando as linhas…",
     "excel_atualizar": "Atualizando as tabelas…",
     "excel_calculo": "Mudando o cálculo…",
@@ -293,9 +295,9 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
         self.volta.timeout.connect(self._segurar_o_mouse)
         self.demora = QTimer(self, singleShot=True)
         self.demora.timeout.connect(self._avisar_demora)
-        self.vez = Vez()
+        self.palco = Palco()
         self.rodizio = QTimer(self, interval=1000)
-        self.rodizio.timeout.connect(self._ver_a_vez)
+        self.rodizio.timeout.connect(self._ver_o_palco)
         threading.Thread(target=self._trabalhar, daemon=True, name="agente").start()
 
     # --- começo ---
@@ -335,15 +337,15 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
         else:
             self.balao.mostrar("", "Oi! Toque em mim para eu começar a ouvir.", 8)
 
-    def _ver_a_vez(self) -> None:
+    def _ver_o_palco(self) -> None:
         """Um mascote por vez na tela: o de quem está trabalhando."""
         if self.ocupado or self.balao.perguntando or self.ensinando or self.escrever.isVisible():
-            self.vez.pegar()
+            self.palco.entrar()
             self._aparecer(True)
         elif self.conector:
-            self._aparecer(self.vez.minha())
+            self._aparecer(self.palco.sou_eu())
         else:
-            self._aparecer(not self.vez.de_outro())
+            self._aparecer(not self.palco.ha_outro())
 
     def _aparecer(self, sim: bool) -> None:
         if self.avatar.isVisible() == sim:
@@ -1388,7 +1390,7 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
 
     def _passo(self, nome: str) -> None:
         if self.conector:
-            self.vez.pegar()
+            self.palco.entrar()
             self._aparecer(True)
             self.avatar.mudar("pensando")
             self.vigia.start(50)
@@ -1982,7 +1984,7 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
             casa = self.avatar.casa or self.avatar.pos()
             self.config.x, self.config.y = casa.x(), casa.y()
             self.config.salvar()
-        self.vez.largar()
+        self.palco.sair()
         if self.ouvido:
             self.ouvido.desligar()
         if self.celular:

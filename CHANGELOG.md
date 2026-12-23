@@ -5,8 +5,11 @@
 - **Um mascote só na tela.** O aplicativo do Claude abre um Piko para cada conversa, e cada um mostrava o seu. Agora só
   aparece o que está trabalhando, e ele some depois de um minuto parado.
 - **Lê e escreve em qualquer aba do Excel,** sem trocar a que você está vendo. "ultimas" traz as 10 últimas linhas.
-- **Rotina em planilha grande, direto no Excel e sem clique:** copiar um bloco de uma aba para outra, só os valores;
-  atualizar as tabelas ligadas a arquivos e as dinâmicas; pôr o cálculo em manual e de volta em automático.
+- **Acento chega certo do aplicativo do Claude.** Uma aba como "LIQUIDAÇÕES" chegava como "LIQUIDAÃ‡Ã•ES", e ele não a
+  achava. Valia também para o que ele digitava e para os nomes dos botões.
+- **Rotina em planilha grande, direto no Excel e sem clique:** achar em que linhas está uma data; copiar um bloco de uma
+  aba para outra, só os valores; colar um arquivo .csv ou .xlsx inteiro; atualizar as tabelas ligadas a arquivos e as
+  dinâmicas; pôr o cálculo em manual e de volta em automático.
 - **Apaga as linhas de um valor,** como tudo que tem a data de hoje. O cartão mostra quantas são e onde ficam.
 - **Salva a planilha por cima,** sempre com cartão, e só diz que salvou se o Excel confirmar.
 - **Atualização de vários minutos não trava a conversa:** ele diz que continua, e avisa quando terminou.

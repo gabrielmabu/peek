@@ -6,7 +6,7 @@ from decimal import Decimal
 import pytest
 
 from piko import excel_vivo
-from piko.excel_vivo import Excel, ExcelIndisponivel, _formula, _para_excel, _texto
+from piko.excel_vivo import Excel, ExcelIndisponivel, _formula, _para_excel, como_texto
 
 
 def test_formula_perigosa_vira_texto():
@@ -47,7 +47,7 @@ def test_valor_lido_vira_texto_sem_perder_algarismo():
         dt.datetime(2026, 12, 1, 9, 5): "01/12/2026 09:05",
     }  # fmt: skip
     for valor, texto in casos.items():
-        assert _texto(valor) == texto
+        assert como_texto(valor) == texto
 
 
 # --- daqui para baixo, só com o pywin32 ---
@@ -221,6 +221,27 @@ def test_ultimas_linhas(excel):
     _, x = excel(*[(float(i), "x") for i in range(1, 41)])
     lido = x.ler("ultimas")
     assert lido["intervalo"] == "A31:B40" and lido["valores"][-1] == ["40", "x"]
+
+
+def test_ultimas_pula_o_que_sobrou_vazio_de_uma_tabela_que_encolheu(excel):
+    app, x = excel(*[(float(i), "x") for i in range(1, 21)])
+    app.folha.valores[900, 1] = ""  # a área usada ainda vai até aqui
+    lido = x.ler("ultimas")
+    assert lido["intervalo"] == "A11:B20" and lido["valores"][-1] == ["20", "x"]
+    app.folha.valores.clear()
+    assert x.ler("ultimas")["valores"] == []
+
+
+def test_acrescentar_faz_a_tabela_crescer_e_escrever_nao(excel):
+    import excel_com
+
+    app, x = excel(*VENDAS)
+    app.folha.tabelas = [excel_com.Tabela(app.folha, (1, 1, 4, 3))]
+    x.escrever("A5", [["Total", "10"]])
+    assert app.folha.tabelas[0].cantos == (1, 1, 4, 3)
+    assert x.acrescentar("A5", [["Jan", "0012"], ["Fev", "7,5"]]) == "A5:B6"
+    assert app.folha.tabelas[0].cantos == (1, 1, 6, 3)
+    assert app.folha.valores[5, 2] == "0012" and app.folha.valores[6, 2] == 7.5
 
 
 def test_copia_so_os_valores_e_a_tabela_de_destino_cresce(excel):

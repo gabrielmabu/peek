@@ -175,11 +175,25 @@ class Excel:
         if limpo == "TUDO":
             return self.folha.UsedRange
         if limpo in ("ULTIMAS", "ÚLTIMAS"):
-            l1, c1, l2, c2 = self._cantos(self.folha.UsedRange)
-            return self._bloco(max(l1, l2 - ULTIMAS + 1), c1, l2, c2)
+            l1, c1, _, c2 = self._cantos(self.folha.UsedRange)
+            fim = self._fim()
+            return self._bloco(max(l1, fim - ULTIMAS + 1), c1, fim, c2)
         if not re.fullmatch(r"[A-Z]{1,3}\d{1,7}(:[A-Z]{1,3}\d{1,7})?|[A-Z]{1,3}:[A-Z]{1,3}", limpo):
             raise ValueError(f"“{intervalo}” não é um intervalo como A1:C10")
         return self.folha.Range(limpo)
+
+    def _fim(self) -> int:
+        """A última linha com algo escrito. A área usada continua grande depois que uma tabela encolhe."""
+        l1, c1, l2, c2 = self._cantos(self.folha.UsedRange)
+        passo, maior = 100, max(100, MAX_COPIA // (c2 - c1 + 1))
+        while l2 > l1:
+            de = max(l1, l2 - passo + 1)
+            linhas = _tabela(self._bloco(de, c1, l2, c2).Value)
+            for i in range(len(linhas) - 1, -1, -1):
+                if any(v not in (None, "") for v in linhas[i]):
+                    return de + i
+            l2, passo = de - 1, min(passo * 4, maior)
+        return l1
 
     @staticmethod
     def _cantos(faixa) -> tuple[int, int, int, int]:
@@ -206,7 +220,7 @@ class Excel:
             linhas = min(l2 - l1 + 1, MAX_CELULAS // colunas)
             cortado = (linhas, colunas) != (l2 - l1 + 1, c2 - c1 + 1)
             faixa = self._bloco(l1, c1, l1 + linhas - 1, c1 + colunas - 1)
-            tabela = [[_texto(v) for v in linha] for linha in _tabela(faixa.Value)]
+            tabela = [[como_texto(v) for v in linha] for linha in _tabela(faixa.Value)]
         while tabela and not any(tabela[-1]):
             tabela.pop()
         abas = self.app.ActiveWorkbook.Sheets
@@ -227,7 +241,7 @@ class Excel:
         colunas = min(c2 - c1 + 1, MAX_COLUNAS)
         linhas = min(l2 - l1 + 1, MAX_RETRATO // colunas)
         faixa = self._bloco(l1, c1, l1 + linhas - 1, c1 + colunas - 1)
-        ler = lambda valor: tuple(tuple(_texto(v) for v in linha) for linha in _tabela(valor))  # noqa: E731
+        ler = lambda valor: tuple(tuple(como_texto(v) for v in linha) for linha in _tabela(valor))  # noqa: E731
         return {
             "arquivo": self.app.ActiveWorkbook.Name,
             "nome": self.folha.Name,
@@ -328,6 +342,20 @@ class Excel:
                 return tabela
         return None
 
+    def _crescer(self, faixa) -> None:
+        """A tabela que tem o começo desta faixa, ou termina logo acima, passa a ir até o fim dela."""
+        linha, coluna, fim, _ = self._cantos(faixa)
+        if tabela := self._tabela_em(linha, coluna):
+            l1, c1, l2, c2 = self._cantos(tabela.Range)
+            if fim > l2:
+                tabela.Resize(self._bloco(l1, c1, fim, c2))
+
+    @com_paciencia
+    def acrescentar(self, celula: str, linhas: list[list[str]]) -> str:
+        """Como escrever, mas para dados que continuam uma tabela: ela cresce junto."""
+        self._crescer(self._a_partir_de(celula, len(linhas), max(len(x) for x in linhas)))
+        return self.escrever(celula, linhas)
+
     @com_paciencia
     def tamanho(self, intervalo: str) -> tuple[int, int]:
         l1, c1, l2, c2 = self._cantos(self._faixa(intervalo))
@@ -343,11 +371,7 @@ class Excel:
             raise ValueError("é célula demais para copiar de uma vez. Diga o intervalo certo, como A2:X700")
         la = Excel(self.app).na_aba(destino)
         faixa = la._a_partir_de(celula, linhas, colunas)
-        linha, coluna, fim, _ = la._cantos(faixa)
-        if tabela := la._tabela_em(linha, coluna):
-            t1, k1, t2, k2 = la._cantos(tabela.Range)
-            if fim > t2:
-                tabela.Resize(la._bloco(t1, k1, fim, k2))
+        la._crescer(faixa)
         origem.Copy()
         faixa.PasteSpecial(SO_VALORES)
         self.app.CutCopyMode = False
@@ -357,7 +381,7 @@ class Excel:
     def linhas_com(self, coluna: str, valor: str) -> list[tuple[int, int]]:
         """Os trechos de linhas em que esta coluna, achada pelo título, tem este valor."""
         l1, c1, l2, c2 = self._cantos(self.folha.UsedRange)
-        titulos = [_texto(v) for v in _tabela(self._bloco(l1, c1, l1, c2).Value)[0]]
+        titulos = [como_texto(v) for v in _tabela(self._bloco(l1, c1, l1, c2).Value)[0]]
         certas = [i for i, t in enumerate(titulos) if normalizar(t) == normalizar(coluna)]
         if len(certas) != 1:
             raise ValueError(f"não há uma coluna “{coluna}”. Os títulos são: {', '.join(t for t in titulos if t)}")
@@ -366,7 +390,7 @@ class Excel:
         coluna_ = c1 + certas[0]
         trechos: list[tuple[int, int]] = []
         for i, (v,) in enumerate(_tabela(self._bloco(l1 + 1, coluna_, l2, coluna_).Value), l1 + 1):
-            if _texto(v) != valor.strip():
+            if como_texto(v) != valor.strip():
                 continue
             if trechos and trechos[-1][1] == i - 1:
                 trechos[-1] = (trechos[-1][0], i)
@@ -434,7 +458,7 @@ def _endereco(faixa) -> str:
     return faixa.Address.replace("$", "")
 
 
-def _texto(valor) -> str:
+def como_texto(valor) -> str:
     if valor is None:
         return ""
     if isinstance(valor, bool):

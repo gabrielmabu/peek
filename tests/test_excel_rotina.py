@@ -25,6 +25,14 @@ class ExcelFalso:
     def tamanho(self, _):
         return 700, 24
 
+    def escrever(self, celula, linhas):
+        self.d["feito"].append(("escrever", celula, linhas))
+        return celula
+
+    def acrescentar(self, celula, linhas):
+        self.d["feito"].append(("acrescentar", celula, linhas))
+        return "A500:C501"
+
     def ocupadas(self, *_):
         return self.d.get("ocupadas", 0)
 
@@ -68,6 +76,7 @@ def rotina(tmp_path, monkeypatch):
 
     f = Ferramentas(object(), autorizar)
     f.excel = lambda: ExcelFalso(dados)
+    dados["f"] = f
 
     def usar(nome, **args):
         saida, erro = f.usar(nome, args)
@@ -91,6 +100,43 @@ def test_copiar_so_pergunta_se_ja_ha_algo_la(rotina):
     saida, erro = usar("excel_copiar", **pedido)
     assert erro and "não autorizou" in saida["erro"] and "90" in d["cartoes"][0][0]
     assert not [x for x in d["feito"] if x[0] == "copiar"]
+
+
+def test_achar_diz_onde_sem_trazer_os_dados(rotina):
+    usar, d = rotina
+    pedido = {"aba": "BASE", "coluna": "DATA_EMISSAO", "valor": "21/12/2026"}
+    saida, erro = usar("excel_achar", **pedido)
+    assert not erro and (saida["linhas"], saida["primeira"], saida["ultima"]) == (4, 3, 9)
+    assert saida["trechos"] == "3 a 5, 9" and "aviso" in saida and not d["cartoes"]
+    d["trechos"] = [(7, 9)]
+    assert "aviso" not in usar("excel_achar", **pedido)[0]
+    d["trechos"] = [(n, n) for n in range(1, 60, 2)]
+    assert usar("excel_achar", **pedido)[0]["trechos"].endswith("39 e mais 10 trechos")
+    d["trechos"] = []
+    assert usar("excel_achar", **pedido)[0]["linhas"] == 0
+
+
+def test_trazer_cola_o_arquivo_inteiro_sem_passar_pela_conversa(rotina, tmp_path):
+    usar, d = rotina
+    from piko.planilha import ler_planilha
+
+    arquivo = tmp_path / "pedidos.csv"
+    arquivo.write_text("LIQ;Nota;Cliente\n101672;374517-002;Água & Cia\n101673;374518-002;\n", encoding="utf-8")
+    d["f"].planilhas["p1"] = ler_planilha(str(arquivo))
+    saida, erro = usar("excel_trazer", planilha="p1", aba="DE PARA", celula="A500")
+    assert not erro and saida["linhas"] == 2 and saida["escrito_em"] == "A500:C501"
+    linhas = [["101672", "374517-002", "Água & Cia"], ["101673", "374518-002", ""]]
+    assert ("acrescentar", "A500", linhas) in d["feito"]
+    assert usar("excel_trazer", planilha="p9", aba="", celula="A1")[1]
+    d["ocupadas"], d["sim"], d["feito"] = 3, False, []
+    assert usar("excel_trazer", planilha="p1", aba="DE PARA", celula="A2")[1] and d["cartoes"]
+    assert not [x for x in d["feito"] if x[0] == "acrescentar"]
+
+
+def test_a_ia_nao_escolhe_como_escrever_por_fora_do_esquema(rotina):
+    usar, d = rotina
+    usar("excel_escrever", celula="A1", linhas=[["1"]], aba="", continua=True)
+    assert ("escrever", "A1", [["1"]]) in d["feito"]
 
 
 def test_apagar_linhas_sempre_pergunta_e_confere_de_novo(rotina):
@@ -141,5 +187,9 @@ def test_salvar_sempre_pergunta_e_so_diz_que_salvou_se_salvou(rotina):
 
 def test_as_novas_nao_sao_estritas_e_so_a_espera_e_livre():
     novas = {e["name"]: e for e in ESQUEMAS if e["name"].startswith("excel_")}
-    assert "excel_andamento" in SO_OLHAM and not {"excel_salvar", "excel_apagar_linhas", "excel_copiar"} & SO_OLHAM
+    assert {"excel_andamento", "excel_achar"} <= SO_OLHAM and not {
+        "excel_salvar",
+        "excel_apagar_linhas",
+        "excel_copiar",
+    } & SO_OLHAM
     assert not any(novas[n].get("strict") for n in ("excel_salvar", "excel_copiar", "excel_atualizar"))

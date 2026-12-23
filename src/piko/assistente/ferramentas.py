@@ -25,7 +25,7 @@ from ..arquivos import ArquivoRecusado
 from ..cerebro import Item, SemIA, conferir_valor, ligar_colunas
 from ..diario import Diario
 from ..documento import DocumentoIlegivel
-from ..excel_vivo import GRAFICOS, Excel, ExcelIndisponivel
+from ..excel_vivo import GRAFICOS, MAX_COPIA, Excel, ExcelIndisponivel, como_texto
 from ..executor import NaoDeu, abrir, conferir, ler_janela, preencher, pronta
 from ..formatos import ValorInvalido, iguais
 from ..letras import Letras, em, ler_imagem
@@ -178,12 +178,27 @@ ESQUEMAS = [
         aba=_texto(_ABA),
     ),
     _ferramenta(
+        "excel_achar",
+        "Diz em que linhas uma coluna tem um valor, como DATA igual a 21/12/2026, sem trazer os dados para a conversa.",
+        aba=_texto(_ABA),
+        coluna=_texto("título da coluna, na primeira linha"),
+        valor=_texto("valor exato, como a leitura mostra"),
+    ),
+    _ferramenta(
         "excel_copiar",
         "Copia um bloco de uma aba para outra na planilha aberta, só os valores e de uma vez, com qualquer tamanho. "
         "Não passe os dados pela conversa: use esta. A tabela de destino cresce sozinha, com as fórmulas.",
         aba=_texto("aba de onde copiar"),
         intervalo=_texto("intervalo como A2:X701"),
         para_aba=_texto("aba onde colar"),
+        celula=_texto("primeira célula do destino, como A500"),
+    ),
+    _ferramenta(
+        "excel_trazer",
+        "Cola na planilha aberta todas as linhas de um arquivo visto com ver_planilha, na ordem das colunas dele e sem "
+        "os títulos. Para muitos dados, use esta, e não excel_escrever.",
+        planilha=_texto("id devolvido por ver_planilha, como p1"),
+        aba=_texto(_ABA),
         celula=_texto("primeira célula do destino, como A500"),
     ),
     _ferramenta(
@@ -270,7 +285,7 @@ PRAZO_DO_EXCEL = 40  # segundos esperando. Passou disso, a IA pergunta de novo: 
 # Estas não mudam nada no computador.
 SO_OLHAM = LEITURAS | {
     "listar_janelas", "olhar", "procurar_arquivos", "avisos_combinados", "esperar", "rolar", "apontar", "desenhar",
-    "pedir_para_mostrar", "excel_andamento",
+    "pedir_para_mostrar", "excel_andamento", "excel_achar",
 }  # fmt: skip
 # E estas deixam pronto, sem gravar nem enviar.
 SO_PREPARAM = {
@@ -299,6 +314,13 @@ LANCAR = re.compile(r"\b(?:lanc|preench|cadastr|registr)(?:a|ar|e|er|o|ue)\b")  
 DELPHI = re.compile(r"^T\w*(Edit|Memo|Combo|Lookup)")
 
 CORRIGIR = re.compile(r"\b(alter|mud|troc|corrig|atualiz|edit|ajust|reagend)\w*")
+
+
+def _trechos(trechos: list[tuple[int, int]], ate_quantos: int) -> str:
+    """[(3, 5), (9, 9)] vira “3 a 5, 9”."""
+    ditos = ", ".join(f"{de} a {ate}" if de != ate else str(de) for de, ate in trechos[:ate_quantos])
+    sobra = len(trechos) - ate_quantos
+    return f"{ditos} e mais {sobra} trechos" if sobra > 0 else ditos
 
 
 @dataclass
@@ -1525,11 +1547,11 @@ class Ferramentas(Mesa, Pastas, Ensino):
         quantas = sum(ate - de + 1 for de, ate in trechos)
         if not quantas:
             return {"apagadas": 0, "aviso": "nenhuma linha tem esse valor"}
-        onde = ", ".join(f"{de} a {ate}" if de != ate else str(de) for de, ate in trechos[:5])
+        onde = _trechos(trechos, 5)
         detalhes = [
             ("Aba", planilha.folha.Name),
             ("Onde", f"{coluna} = {valor}"),
-            ("Linhas", onde + (f" e mais {len(trechos) - 5} trechos" if len(trechos) > 5 else "")),
+            ("Linhas", onde),
             ("Atenção", "o Excel não desfaz isso"),
         ]
         if not self.autorizar(f"Excluir {quantas} linha(s) da planilha?", detalhes):
@@ -1546,7 +1568,29 @@ class Ferramentas(Mesa, Pastas, Ensino):
         self._anotar_leitura(f"Excel, {lido['pasta_de_trabalho']}", (v for linha in lido["valores"] for v in linha))
         return {"conteudo_da_tela": lido}
 
-    def _excel_escrever(self, celula: str, linhas: list, aba: str = "") -> dict:
+    def _excel_achar(self, aba: str, coluna: str, valor: str) -> dict:
+        trechos = self.excel().na_aba(aba).linhas_com(coluna, valor)
+        if not trechos:
+            return {"linhas": 0, "aviso": "nenhuma linha tem esse valor"}
+        quantas = sum(ate - de + 1 for de, ate in trechos)
+        saida = {
+            "linhas": quantas,
+            "primeira": trechos[0][0],
+            "ultima": trechos[-1][1],
+            "trechos": _trechos(trechos, 20),
+        }
+        return saida | ({"aviso": "não estão todas juntas"} if len(trechos) > 1 else {})
+
+    def _excel_trazer(self, planilha: str, aba: str, celula: str) -> dict:
+        if planilha not in self.planilhas:
+            raise NaoDeu("use ver_planilha antes")
+        dados = self.planilhas[planilha]
+        if len(dados.linhas) * len(dados.colunas) > MAX_COPIA:
+            raise NaoDeu("o arquivo é grande demais para colar de uma vez")
+        linhas = [[como_texto(linha.get(c)) for c in dados.colunas] for linha in dados.linhas]
+        return self._excel_escrever(celula, linhas, aba, continua=True) | {"linhas": len(linhas)}
+
+    def _excel_escrever(self, celula: str, linhas: list, aba: str = "", continua: bool = False) -> dict:
         if not linhas or not any(linhas):
             raise NaoDeu("não há nada para escrever")
         planilha = self.excel().na_aba(aba)
@@ -1556,7 +1600,8 @@ class Ferramentas(Mesa, Pastas, Ensino):
             [("A partir de", celula), ("Tamanho", f"{len(linhas)} linhas"), ("Atenção", "o Excel não desfaz isso")],
         ):
             raise NaoDeu("a pessoa não autorizou trocar o que já estava lá")
-        saida = {"escrito_em": planilha.escrever(celula, linhas), "arquivo_salvo": False}
+        escrever = planilha.acrescentar if continua else planilha.escrever
+        saida = {"escrito_em": escrever(celula, linhas), "arquivo_salvo": False}
         if planilha.recusadas:
             saida["aviso"] = f"virou texto, porque só aceito conta e função comum em inglês: {planilha.recusadas[:5]}"
         return saida
