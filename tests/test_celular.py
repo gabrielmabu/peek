@@ -194,6 +194,8 @@ def tocar(app, botao, qual):
 
 
 def test_pedido_do_celular_e_a_resposta(app):
+    from piko.assistente.agente import NADA
+
     pedir(app, "  quero ver as vendas de hoje ")
     assert app.pedidos == ["quero ver as vendas de hoje"] and app.ocupado
     app.andamento.emit("Lendo a tela…")
@@ -207,6 +209,9 @@ def test_pedido_do_celular_e_a_resposta(app):
     pedir(app, "aumenta o volume")
     app._respondeu("")  # no computador dá para ouvir. No celular, ele diz que fez
     assert app._retrato()["fio"][-1] == ["piko", "Pronto."]
+    app.pedir("e aí, vai chover hoje?", com_ele=False)  # alguém na sala, perto do microfone do computador
+    app._respondeu(NADA)
+    assert app._retrato()["fio"][-1] == ["piko", "Pronto."] and app.pedidos.pop()
     pedir(app, "")
     app._do_celular({"o": "qualquer"})
     assert len(app.pedidos) == 2

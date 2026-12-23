@@ -1196,7 +1196,10 @@ class Assistente(Aula, PeloCelular, QObject):
         self._acabou()
         self._acabou_a_licao()
         self.resposta_anterior = texto.strip()
-        self._no_fio("piko", "Parei." if self._parar.is_set() else "Pronto." if texto.strip() in ("", NADA) else texto)
+        if texto.strip() == NADA and self.fio:
+            self.fio.pop()  # não era com ele: a conversa da sala não vai para o celular
+        else:
+            self._no_fio("piko", "Parei." if self._parar.is_set() else texto.strip() or "Pronto.")
         self.atencao.prolongar()
         if self._parar.is_set():
             self.balao.mostrar("", "Parei.", 4)
