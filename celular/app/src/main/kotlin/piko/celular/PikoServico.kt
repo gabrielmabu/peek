@@ -13,6 +13,10 @@ class PikoServico : AccessibilityService() {
     override fun onServiceConnected() {
         atendimento = Atendimento(this).also { it.abrir() }
         vivo = this
+        if (InicioActivity.ligando) {
+            InicioActivity.ligando = false
+            startActivity(Intent(this, InicioActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
     }
 
     override fun onAccessibilityEvent(evento: AccessibilityEvent) {

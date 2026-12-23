@@ -67,7 +67,10 @@ class Celular(private val servico: PikoServico, private val painel: Painel) : Ap
     private var carregando = false
 
     fun mudou(evento: AccessibilityEvent) {
-        if (evento.packageName != meuPacote) ultimaMudanca = SystemClock.uptimeMillis()
+        val de = evento.packageName?.toString()
+        // O relógio e os ícones da barra de cima mudam o tempo todo, e isso não é a tela carregando.
+        val barra = de == SISTEMA && evento.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+        if (de != meuPacote && !barra) ultimaMudanca = SystemClock.uptimeMillis()
     }
 
     // --- ler ---
@@ -77,7 +80,7 @@ class Celular(private val servico: PikoServico, private val painel: Painel) : Ap
     override fun olhar(): Foto {
         val altura = servico.resources.displayMetrics.heightPixels
         if (bloqueado()) {
-            return Foto("com.android.systemui", "Tela de bloqueio", emptyList(), altura, bloqueado = true)
+            return Foto(SISTEMA, "Tela de bloqueio", emptyList(), altura, bloqueado = true)
         }
         for (tentativa in 1..6) {
             lerJanelas(altura)?.let { return it }
@@ -143,7 +146,7 @@ class Celular(private val servico: PikoServico, private val painel: Painel) : Ap
     }
 
     private fun nomeDo(pacote: String): String = nomes.getOrPut(pacote) {
-        if (pacote == "com.android.systemui") return@getOrPut "Sistema do celular"
+        if (pacote == SISTEMA) return@getOrPut "Sistema do celular"
         try {
             pacotes.getApplicationLabel(pacotes.getApplicationInfo(pacote, 0)).toString()
         } catch (_: PackageManager.NameNotFoundException) {
@@ -508,6 +511,7 @@ class Celular(private val servico: PikoServico, private val painel: Painel) : Ap
     }
 
     private companion object {
+        const val SISTEMA = "com.android.systemui"
         const val SEM_WHATSAPP = "o WhatsApp não está instalado neste celular"
         val ROLAGENS = listOf(
             AccessibilityAction.ACTION_SCROLL_FORWARD, AccessibilityAction.ACTION_SCROLL_BACKWARD, AccessibilityAction.ACTION_SCROLL_DOWN,

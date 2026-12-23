@@ -172,7 +172,10 @@ class InicioActivity : Activity() {
     private fun explicarAcessibilidade() {
         AlertDialog.Builder(this).setTitle("Antes de ligar").setMessage(getString(R.string.servico) +
             "\n\nNa próxima tela, toque em Piko (pode estar em “Apps baixados” ou “Apps instalados”) e ligue a chave.")
-            .setPositiveButton("Concordo, abrir") { _, _ -> abrir(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            .setPositiveButton("Concordo, abrir") { _, _ ->
+                ligando = true
+                abrir(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
             .setNegativeButton("Agora não", null).show()
     }
 
@@ -236,9 +239,12 @@ class InicioActivity : Activity() {
         lista.addView(View(this), LinearLayout.LayoutParams(1, dp(8)))
     }
 
-    private companion object {
-        val NOMES = mapOf("gemini" to "Gemini", "claude" to "Claude")
-        const val EXEMPLOS = "“Manda um Pix de 50 reais pra Maria”\n“Avisa o João no WhatsApp que eu chego às 8”\n“Tira uma selfie e manda pra Ana”\n" +
+    companion object {
+        /** A pessoa saiu daqui para ligar o serviço, e quer voltar quando ele ligar. */
+        var ligando = false
+
+        private val NOMES = mapOf("gemini" to "Gemini", "claude" to "Claude")
+        private const val EXEMPLOS = "“Manda um Pix de 50 reais pra Maria”\n“Avisa o João no WhatsApp que eu chego às 8”\n“Tira uma selfie e manda pra Ana”\n" +
             "“Apaga o boleto de maio dos downloads”\n“Liga a lanterna”"
     }
 }

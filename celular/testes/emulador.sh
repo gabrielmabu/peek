@@ -3,6 +3,7 @@
 set -euo pipefail
 imagem="system-images;android-$1;google_apis;x86_64"
 sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+export PATH="$ANDROID_HOME/platform-tools:$PATH"
 yes 2>/dev/null | "$sdk/sdkmanager" --licenses >/dev/null || true
 "$sdk/sdkmanager" --install emulator platform-tools "$imagem" >/dev/null
 echo no | "$sdk/avdmanager" create avd --force -n piko -k "$imagem" -d pixel_6 >/dev/null

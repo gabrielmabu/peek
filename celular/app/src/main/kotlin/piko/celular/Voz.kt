@@ -21,9 +21,9 @@ import java.util.Locale
 class Voz(private val contexto: Context) {
     private val principal = Handler(Looper.getMainLooper())
     private var ouvido: SpeechRecognizer? = null
-    private val naFila = mutableListOf<String>()
+    private val aFalar = linkedMapOf<String, String>() // o que falta dizer, na ordem
     private var pronta = false
-    private var falando = 0
+    private var muda = false // este celular não tem voz
     private var aoCalar: (() -> Unit)? = null
     private val som = contexto.getSystemService(AudioManager::class.java)
     private val jeito = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
@@ -44,8 +44,8 @@ class Voz(private val contexto: Context) {
     private fun nasceu(certo: Boolean) {
         val boca = boca
         if (!certo || boca == null) {
-            falando = 0
-            naFila.clear()
+            muda = true
+            aFalar.clear()
             calou()
             return
         }
@@ -55,39 +55,35 @@ class Voz(private val contexto: Context) {
             object : UtteranceProgressListener() {
                 override fun onStart(id: String?) = Unit
 
-                override fun onDone(id: String?) = acabouUma()
+                override fun onDone(id: String?) = acabou(id)
 
                 @Deprecated("O Android ainda chama este em aparelho antigo.")
-                override fun onError(id: String?) = acabouUma()
-
-                private fun acabouUma() {
-                    principal.post {
-                        falando = maxOf(falando - 1, 0)
-                        if (falando == 0) calou()
-                    }
-                }
+                override fun onError(id: String?) = acabou(id)
             },
         )
         pronta = true
-        naFila.forEach(::soltar)
-        naFila.clear()
+        aFalar.keys.toList().forEach(::soltar)
+    }
+
+    private fun acabou(id: String?) {
+        principal.post { if (aFalar.remove(id) != null && aFalar.isEmpty()) calou() }
     }
 
     fun falar(frase: String) {
-        val limpa = frase.replace(Regex("[*_#`]"), "")
-        falando++
+        if (muda) return
+        val id = "piko-${System.nanoTime()}"
+        aFalar[id] = frase.replace(Regex("[*_#`]"), "")
         preparar()
-        if (pronta) soltar(limpa) else naFila += limpa
+        if (pronta) soltar(id)
     }
 
-    private fun soltar(frase: String) {
+    private fun soltar(id: String) {
         som.requestAudioFocus(foco)
-        boca?.speak(frase, TextToSpeech.QUEUE_ADD, null, "piko-${System.nanoTime()}")
+        if (boca?.speak(aFalar[id], TextToSpeech.QUEUE_ADD, null, id) != TextToSpeech.SUCCESS) acabou(id)
     }
 
     fun calar() {
-        naFila.clear()
-        falando = 0
+        aFalar.clear()
         aoCalar = null
         boca?.stop()
         som.abandonAudioFocusRequest(foco)
@@ -96,7 +92,7 @@ class Voz(private val contexto: Context) {
     /** Faz algo quando a fala acabar, ou já, se ninguém está falando. */
     fun quandoCalar(faz: () -> Unit) {
         aoCalar = faz
-        if (falando == 0) calou()
+        if (aFalar.isEmpty()) calou()
     }
 
     private fun calou() {
