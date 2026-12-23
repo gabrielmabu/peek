@@ -189,7 +189,8 @@ class ClaudeDoPlano:
         """Chama a ferramenta e espera. Devolve o que ele leu."""
         print("   CLAUDE pediu:", nome, json.dumps(dados, ensure_ascii=False), flush=True)
         lido = self.pedir("tools/call", name=nome, arguments=dados)["content"][0]["text"]
-        print("   CLAUDE leu:", lido[-600:].replace("\n", " "), flush=True)
+        inteiro = lido if len(lido) < 1000 else f"{lido[:400]} […] {lido[-600:]}"
+        print("   CLAUDE leu:", inteiro.replace("\n", " "), flush=True)
         return lido
 
     def usando(self, nome, /, **dados):
@@ -268,6 +269,9 @@ class Pessoa:
             posicao = next(n for n, (_, t) in enumerate(self.diario.linhas) if n >= self.desde and t is achado)
             self.desde = posicao + 1
             print(f"   {achado['tipo'].upper()}:", json.dumps(achado, ensure_ascii=False), flush=True)
+        else:
+            vieram = [t for de, t in self.diario.linhas[self.desde :] if de == "PikoTeste"]
+            print(f"   ESPEREI {tipos}, e veio:", json.dumps(vieram, ensure_ascii=False)[:900], flush=True)
         return achado
 
     def cartao(self):
