@@ -249,7 +249,7 @@ def test_parou_no_meio_e_continua(app, com_licao):  # noqa: F811
     f.repetir, f.continuar = repetir, lambda pula: seguiu.append(pula)
     assert app._atender("continua", True)[1] == "ia"  # nada parou: é conversa
     dito, _ = app._atender("exportar a base de vendas", True)
-    assert "você mexeu no computador" in dito and "continua" in dito
+    assert "outra janela" in dito and "continua" in dito
     app._respondeu(dito)
     assert app.painel.nao.text() == "Fechar" and app.painel.sim.text() == "Continuar" and app.painel.isVisible()
     assert app._retrato()["lista"]["botoes"] == [["nao", "Fechar"], ["sim", "Continuar"]]  # no celular também

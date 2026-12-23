@@ -8,6 +8,7 @@ está com o foco. Aqui a janela é conferida antes de cada pedaço de texto.
 from __future__ import annotations
 
 import contextlib
+import logging
 import os
 import re
 import subprocess
@@ -24,10 +25,16 @@ NO_WINDOWS = sys.platform == "win32"
 
 
 class PessoaNoComando(Exception):
-    """A tela pode ter mudado por causa dela: quem pediu a ação olha de novo, e continua."""
+    """A pessoa clicou ou digitou no meio, ou trocou de janela: o que se sabia da tela pode não valer mais."""
 
-    def __init__(self, motivo: str = "a pessoa clicou em alguma coisa agora"):
-        super().__init__(f"{motivo}. Leia a tela de novo e continue. Não peça para ela parar de mexer")
+    def __init__(
+        self,
+        porque: str = "a pessoa clicou ou digitou há pouco, e a tela pode ter mudado. Leia a tela e tente de novo. Não "
+        "peça para ela parar de mexer",
+        no_meio: bool = False,
+    ):
+        super().__init__(porque)
+        self.no_meio = no_meio  # a ação já tinha começado. Senão, dá para fazer de novo sem repetir nada
 
 
 @dataclass(frozen=True)
@@ -641,6 +648,11 @@ if NO_WINDOWS:
         """Algum botão do mouse foi apertado desde a última vez que perguntamos?"""
         return any([_u.GetAsyncKeyState(b) & 0x8001 for b in (1, 2, 4)])  # lista: precisa zerar os três
 
+    def _teclou() -> bool:
+        """Alguma tecla que não é letra foi apertada desde a última vez? Quem digita logo passa pelo espaço. Perguntar
+        por todas, sem parar, é o que faz um programa que rouba senhas, e o antivírus sabe disso."""
+        return any([_u.GetAsyncKeyState(t) & 0x8001 for t in (0x08, 0x20, *COMANDOS, *ANDAM)])
+
     def som(acao: str) -> None:
         """As teclas de volume e de música do teclado. O Windows entrega a quem está tocando, mesmo em segundo plano."""
         teclas = {"mudo": 0xAD, "abaixar": 0xAE, "aumentar": 0xAF, "proxima": 0xB0, "anterior": 0xB1, "pausar": 0xB3}
@@ -711,6 +723,9 @@ else:
     def _clicou() -> bool:
         return False
 
+    def _teclou() -> bool:
+        return False
+
     def som(acao: str) -> None:
         raise OSError("som só no Windows")
 
@@ -732,79 +747,79 @@ def parada_ha() -> float:
 
 
 class Vez:
-    """Quem mexe agora. A pessoa pediu, então ele faz: só espera ela tirar a mão, e segue.
+    """De quem é a vez de mexer.
 
-    O Windows diz quando chegou o último sinal do mouse ou do teclado, e não de quem ele é. Mouse sem fio manda sinal
-    parado. Aconteceu num computador de verdade: “você está usando o teclado”, com a pessoa de mãos no colo, e o pedido
-    não andava. Por isso um sinal só faz esperar um instante. Clique é diferente: pode ter mudado a tela, e quem pediu a
-    ação olha de novo, uma vez por pedido.
+    Se a pessoa só passou o mouse, basta esperar ela parar. Se clicou ou digitou, a tela pode ter mudado, e quem pediu a
+    ação precisa olhar de novo. Isso acontece uma vez por pedido: dali em diante, ele espera uma pausa e segue, porque
+    foi ela quem mandou fazer. Para parar, há o Esc duas vezes e o toque no mascote.
+
+    O Windows também conta como entrada o sinal de um mouse sem fio parado na mesa. Sem clique, sem tecla e sem o cursor
+    andar, não foi ninguém.
     """
 
-    PACIENCIA = 3.0  # segundos, no máximo, por ação
+    TREMOR = 8  # pixels que um mouse parado pode andar sozinho
 
-    def __init__(self, entrada=None, cursor=None, clicou=None):
+    def __init__(self, entrada=None, cursor=None, clicou=None, teclou=None):
         self.entrada = entrada or _parado_ha
         self.cursor = cursor or mouse_em
         self.clicou = clicou or _clicou
+        self.teclou = teclou or _teclou
         self.nossa = 0  # hora em que a nossa última ação terminou
         self.onde = (-1, -1)
-        self.interrompida = False  # neste pedido, a tela já foi olhada de novo por causa de um clique dela
-        self.ruido = False  # neste pedido, os sinais não pararam nem um instante, com o ponteiro parado
+        self.avisou = self.ignorou = False  # neste pedido
 
     def novo_pedido(self) -> None:
-        self.interrompida = self.ruido = False
+        """O que ela fez antes de pedir não é interrupção."""
+        self.avisou = self.ignorou = False
         self.terminei()
 
-    def esperar(self) -> None:
-        clicou = mexeu = False
-        limite = time.monotonic() + self.PACIENCIA
+    def esperar(self, paciencia: float = 20) -> None:
+        usou = andou = False
+        comeco = time.monotonic()
         while True:
             ultima, agora = self.entrada()
             if ultima <= self.nossa + 120:
                 break
-            mexeu, parado = True, self._parado()
-            clicou = self.clicou() or clicou
-            if self.ruido and parado and not clicou:
+            clicou, teclou = self.clicou(), self.teclou()  # os dois: perguntar é o que zera a marca
+            usou = usou or clicou or teclou
+            andou = andou or self._longe(self.cursor(), self.onde)
+            if not (usou or andou):
+                if not self.ignorou:
+                    self.ignorou = True
+                    logging.getLogger("piko").info("sinal do mouse ou do teclado sem ninguém mexer: segui")
                 break
-            if agora - ultima > (900 if clicou else 350):
+            if agora - ultima > (900 if usou else 350):
                 break
-            if time.monotonic() > limite:
-                self.ruido = parado and not clicou
+            if time.monotonic() - comeco > (paciencia if usou and not self.avisou else min(paciencia, 3)):
                 break
             time.sleep(0.08)
-        if mexeu:
+        if usou or andou:
             self.terminei()
-        if clicou and not self.interrompida:
-            self.interrompida = True
+        if usou and not self.avisou:
+            self.avisou = True
+            logging.getLogger("piko").info("a pessoa clicou ou digitou: olho a tela de novo")
             raise PessoaNoComando
 
     def esperar_calma(self, calma: float, no_maximo: float, parou=lambda: False) -> None:
-        """Até ela passar `calma` segundos sem clicar nem andar com o mouse. Sinal solto só pede um instante."""
+        """Até ela passar `calma` segundos sem clicar, teclar nem andar com o mouse. Sinal solto não conta."""
         desde = time.monotonic()
         limite, onde = desde + no_maximo, self.cursor()
-        while time.monotonic() < limite and not parou():
+        self.clicou(), self.teclou()
+        while time.monotonic() < limite and time.monotonic() - desde < calma and not parou():
             time.sleep(0.1)
-            aqui = self.cursor()
-            if self.clicou() or not _perto(aqui, onde):
-                desde = time.monotonic()
-            onde = aqui
-            ultima, agora = self.entrada()
-            if time.monotonic() - desde > calma and agora - ultima > 500:
-                break
+            aqui, clicou, teclou = self.cursor(), self.clicou(), self.teclou()
+            if clicou or teclou or self._longe(aqui, onde):
+                desde, onde = time.monotonic(), aqui
         self.terminei()  # o que ela fez até aqui não é interrupção
 
-    def _parado(self) -> bool:
-        return _perto(self.cursor(), self.onde)
+    def _longe(self, a: tuple[int, int], b: tuple[int, int]) -> bool:
+        return max(abs(a[0] - b[0]), abs(a[1] - b[1])) > self.TREMOR
 
     def terminei(self) -> None:
         self.nossa = self.entrada()[1]
         self.onde = self.cursor()
         self.clicou()  # zera a marca dos nossos próprios cliques
-
-
-def _perto(a: tuple[int, int], b: tuple[int, int]) -> bool:
-    """O ponteiro treme um pouco em mesa que brilha. Isso não é mão."""
-    return abs(a[0] - b[0]) + abs(a[1] - b[1]) < 8
+        self.teclou()  # e das nossas teclas
 
 
 def digitar(texto: str, pid: int, nova_linha: str = "shift+enter") -> None:
@@ -829,4 +844,5 @@ def tecla(nome: str, pid: int) -> None:
 
 def _conferir(pid: int) -> None:
     if janela_da_frente() != pid:
-        raise PessoaNoComando("outra janela veio para a frente")
+        porque = "outra janela passou para a frente, e parei de digitar. Leia a tela antes de continuar"
+        raise PessoaNoComando(porque, no_meio=True)

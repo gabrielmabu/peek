@@ -11,6 +11,7 @@ import datetime as dt
 import json
 import re
 import time
+from dataclasses import replace
 from urllib.parse import urlsplit
 
 from ..perfil import pasta_de_dados
@@ -46,7 +47,33 @@ def descrever(dados: dict, tela=None) -> str:
     return ", ".join(p for p in partes if p) + onde
 
 
-def _no_que_deu(nome: str, saida: str, erro: bool) -> str:
+# Como cada ação aparece para a pessoa na lista da atividade. As que só olham ficam de fora.
+FEZ = {
+    "abrir_programa": "Abrir {nome}", "abrir_site": "Abrir {endereco}", "clicar": "Clicar em {botao}",
+    "clicar_em": "Clicar em {descricao}", "preencher": "Preencher {campos}", "apertar_teclas": "Apertar {teclas}",
+    "arrastar": "Arrastar", "digitar": "Digitar no campo", "digitar_tabela": "Digitar a tabela",
+    "colar_tabela": "Colar a tabela", "excel_escrever": "Escrever em {celula} no Excel",
+    "excel_grafico": "Montar o gráfico no Excel", "seguir_licao": "Fazer a tarefa que você ensinou",
+    "abrir_whatsapp": "Abrir a conversa no WhatsApp", "escrever_email": "Escrever o e-mail",
+    "criar_compromisso": "Abrir o compromisso na agenda", "abrir_arquivo": "Abrir o arquivo",
+    "anexar_arquivo": "Anexar o arquivo", "organizar_arquivos": "Arrumar os arquivos",
+    "criar_planilha": "Criar a planilha", "resumir_planilha": "Resumir a planilha",
+    "lancar_planilha": "Lançar a planilha", "planilha_de_notas": "Montar a planilha das notas",
+}  # fmt: skip
+
+
+def acao(nome: str, dados: dict, tela=None) -> str:
+    """O que ele foi fazer, em palavras. Vazio para o que só olha. Nunca traz o que foi escrito."""
+    if nome not in FEZ:
+        return ""
+    chave = re.search(r"{(\w+)}", FEZ[nome])
+    if not chave:
+        return FEZ[nome]
+    onde = descrever({chave[1]: dados.get(chave[1], "")}, replace(tela, titulo="") if tela else None)
+    return FEZ[nome].replace(chave[0], onde or "um lugar sem nome")
+
+
+def no_que_deu(nome: str, saida: str, erro: bool) -> str:
     """O erro, o aviso ou a janela que abriu. Vazio quando deu certo e não há o que contar."""
     dados = json.loads(saida)
     if erro:
@@ -109,7 +136,7 @@ class Relato:
     def ferramenta(self, nome: str, onde: str, saida: str, erro: bool) -> None:
         deu = ""
         with contextlib.suppress(ValueError, TypeError, AttributeError):  # o histórico nunca atrapalha o pedido
-            deu = _no_que_deu(nome, saida, erro)
+            deu = no_que_deu(nome, saida, erro)
         self.anotar(f"{nome}: {onde}" + (f" → {deu}" if deu else ""))
 
     def cartao(self, titulo: str, resposta: bool | str) -> None:

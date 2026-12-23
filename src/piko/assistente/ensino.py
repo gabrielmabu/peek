@@ -47,6 +47,7 @@ BAIXA = 90  # segundos para um download acabar
 LOGIN = 300  # segundos para a pessoa entrar no sistema
 QUIETA, ELA_PARA = 2.0, 60  # segundos sem ela mexer para ele seguir, e o máximo que ele espera por isso
 AINDA_NO_LOGIN = 40  # segundos em que um clique dela ainda é por causa do login
+REFAZ = 3  # vezes que ele espera ela terminar e faz o passo, numa tarefa
 CALCULA = 1.5  # segundos para o programa preencher sozinho o que depende do campo escrito
 JUNTO = 0.5  # idem, quando ele já preencheu outro dos campos
 # Verbos que num menu costumam ser o nome de uma tela. Salvar, excluir, enviar, sim e ok nunca dispensam o cartão.
@@ -394,6 +395,7 @@ class Ensino:
         devendo: dict[
             str, tuple[str, str]
         ] = {}  # o que o programa ainda não preencheu: a janela, e depois de qual campo
+        refeitos = 0
         while i < total:
             self.no_passo = i
             if self.parou():
@@ -431,11 +433,12 @@ class Ensino:
                         feito.avisada, feito.ensinado = not feito.palpites, True
                 else:
                     saida = self._agir_da_licao(licao, i)
-            except PessoaNoComando:
-                # Logo depois do login, ela ainda responde ao navegador, que pergunta se guarda a senha. Isso não é
-                # tomar o computador de volta: ele espera e refaz o passo, que não chegou a acontecer.
-                if time.monotonic() - self.entrou_em > AINDA_NO_LOGIN:
+            except PessoaNoComando as erro:
+                # Ela clicou, ou respondeu ao navegador, que pergunta se guarda a senha. O passo não chegou a acontecer,
+                # e cada um procura o seu lugar na tela de novo: ele espera ela terminar, e faz. Para parar, há o Esc.
+                if time.monotonic() - self.entrou_em > AINDA_NO_LOGIN and (erro.no_meio or refeitos >= REFAZ):
                     raise
+                refeitos += 1
                 self._esperar_ela_parar()
                 continue
             except (NaoDeu, ErroMao) as erro:

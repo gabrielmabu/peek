@@ -2,12 +2,12 @@
 
 Enquanto a pessoa ensina, cada coisa que ela faz aparece aqui com o nome que ele entendeu. Dá para ver na hora o que
 ficou guardado, apagar o que saiu errado e dar nome a um passo. Enquanto ele repete, a mesma lista mostra em que ponto
-está e onde parou.
+está e onde parou. E numa atividade a que ela deu nome, mostra o que ela pediu e o que ele fez.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 
 from PySide6.QtCore import QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication
@@ -56,7 +56,9 @@ QPushButton#troca {{ background: transparent; border: 1px solid #6A5FA8; color: 
   min-height: 20px; padding: 0 8px; font-size: 12px; font-weight: 400; }}
 QPushButton#troca:hover {{ background: #40366E; color: white; }}
 """
+SO_MOSTRAM = ("repetindo", "fazendo")  # nestes, a lista não se edita
 VAZIO = "Faça a tarefa do seu jeito. Cada coisa que você fizer aparece aqui."
+SEM_ETAPAS = "Peça a primeira coisa. Cada pedido vira uma etapa aqui."
 SE_FALAR = "Pode falar enquanto faz: “próximo passo, abrir o relatório”."
 
 
@@ -80,7 +82,7 @@ class Painel(QWidget):
         self.dentro = QVBoxLayout(cartao)
         self.dentro.setContentsMargins(18, 14, 14, 14)
         self.dentro.setSpacing(6)
-        self.modo = ""  # ensinando, conferindo, repetindo ou vazio
+        self.modo = ""  # ensinando, conferindo, repetindo, fazendo ou vazio
         self.qual = ""  # cada vez que ele abre tem um nome: um toque atrasado no celular não vale para a seguinte
         self.cabeca = QLabel(objectName="fraco")
         self.nome = QPushButton(objectName="titulo")
@@ -119,7 +121,7 @@ class Painel(QWidget):
         super().showEvent(evento)
         nao_roubar_foco(self)
 
-    # --- os três usos ---
+    # --- os quatro usos ---
 
     def ensinar(self, nome: str, ouvindo: bool) -> None:
         self._abrir_em("ensinando", "Ensinando", nome, SE_FALAR if ouvindo else "")
@@ -136,6 +138,15 @@ class Painel(QWidget):
         self._abrir_em("repetindo", "Fazendo como você ensinou", nome, "")
         self._botoes("", "Parar", "")
         self.atualizar(passos, None)
+
+    def fazer(self, nome: str, passos: Sequence[Passo], estados: Sequence[str]) -> None:
+        """A atividade que ela vai pedindo aos poucos. `estados`: um por etapa, como em `andar`."""
+        if self.modo != "fazendo":
+            self._abrir_em("fazendo", "Atividade", nome, "")
+            self._botoes("", "Fechar", "")
+        self.chamar(nome)
+        self.atualizar(passos, None)
+        self._marcar(estados)
 
     def parar(self, recado: str) -> None:
         """Ele parou no meio. A lista mostra onde, e dali dá para seguir."""
@@ -198,12 +209,12 @@ class Painel(QWidget):
         if vai_ser:
             linhas.addWidget(self._etapa(len(juntos), vai_ser, [], "Faça agora, que eu anoto."))
         elif not juntos:
-            linhas.addWidget(self._fraco(VAZIO))
+            linhas.addWidget(self._fraco(SEM_ETAPAS if self.modo == "fazendo" else VAZIO))
         linhas.addStretch()
         self.rolagem.setWidget(lista)
         self._ajustar()
         self.show()
-        fim = self.modo == "ensinando" and chegou
+        fim = self.modo in ("ensinando", "fazendo") and chegou
         # A barra só sabe o tamanho novo na próxima volta do Qt.
         QTimer.singleShot(0, self, lambda: self._rolar(None if fim else altura))
 
@@ -222,7 +233,7 @@ class Painel(QWidget):
         numero.setFixedSize(22, 22)
         self.numeros.append((numero, quais))
         grade.addWidget(numero, 0, 0, Qt.AlignmentFlag.AlignTop)
-        if self.modo == "repetindo" or not quais:
+        if self.modo in SO_MOSTRAM or not quais:
             grade.addWidget(QLabel(titulo, wordWrap=True), 0, 1, 1, 2)
         else:
             nome = QPushButton(objectName="titulo", toolTip=f"{titulo}\nToque para trocar o nome")
@@ -238,10 +249,10 @@ class Painel(QWidget):
             linha += 1
         for i in quais:
             p = self.passos[i]
-            if i in no_login or self._dispensa(titulo, p):
+            if i in no_login or self._dispensa(titulo, p) or not p.descrever():
                 continue
             grade.addLayout(self._linha(i, p), linha, 1)
-            if self.modo != "repetindo" and len(quais) > 1:
+            if self.modo not in SO_MOSTRAM and len(quais) > 1:
                 grade.addWidget(self._tirar([i], "Apagar isto"), linha, 2, Qt.AlignmentFlag.AlignTop)
             linha += 1
         if recado:
@@ -292,11 +303,13 @@ class Painel(QWidget):
 
     def andar(self, i: int, estado: str) -> None:
         """`estado` do passo i: agora ou parou. As etapas de antes estão prontas. Pronto: todas."""
-        for numero, quais in self.numeros:
-            if estado == "pronto" or quais and quais[-1] < i:
-                qual = "pronto"
-            else:
-                qual = estado if i in quais else ""
+        self._marcar(
+            "pronto" if estado == "pronto" or quais and quais[-1] < i else estado if i in quais else ""
+            for _, quais in self.numeros
+        )
+
+    def _marcar(self, estados: Iterable[str]) -> None:
+        for (numero, _), qual in zip(self.numeros, estados, strict=False):
             if numero.property("estado") != qual:
                 numero.setProperty("estado", qual)
                 numero.style().unpolish(numero)
@@ -326,12 +339,12 @@ class Painel(QWidget):
         self.acompanhar()
 
     def acompanhar(self, avatar: QWidget | None = None) -> None:
-        """Ensinando, fica no lugar do balão. Repetindo, ao lado dele, que ainda pode abrir um cartão."""
+        """Ensinando, fica no lugar do balão. Repetindo ou fazendo, ao lado dele, que ainda pode abrir um cartão."""
         self.avatar = avatar or getattr(self, "avatar", None)
         if not self.avatar or self.arrastou:
             return
         perto_do_mascote(self, self.avatar, self.folga)
-        if self.modo == "repetindo":
+        if self.modo in SO_MOSTRAM:
             a = self.avatar.frameGeometry()
             tela = (QGuiApplication.screenAt(a.center()) or QGuiApplication.primaryScreen()).availableGeometry()
             esquerda = min(self.x(), tela.right() - 348) - self.width() - 10

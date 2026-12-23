@@ -210,11 +210,33 @@ def test_arquivo_que_nao_chega_para_e_explica(mesa):
         f.repetir(licao, NOTA)
 
 
+def test_clique_dela_no_meio_nao_para_a_tarefa(mesa):
+    """“O uso dele deveria sobrepor o meu”: ele espera ela terminar e faz o passo, até três vezes."""
+    f, ensinar = mesa
+    licao = ensinar("exportar a base de vendas", exportar)
+    outro_dia(f)
+    acionar, cliques = f.pc.acionar, [ensino.PessoaNoComando()] * 2
+
+    def tropecar(nome):
+        if nome.startswith("Exportar") and cliques:
+            raise cliques.pop()
+        return acionar(nome)
+
+    f.pc.acionar = tropecar
+    f.repetir(licao, NOTA)
+    assert not cliques and f.pc.exportados == [(DE, ATE)] * 2
+    outro_dia(f)
+    cliques += [ensino.PessoaNoComando()] * 9
+    with pytest.raises(ensino.PessoaNoComando):
+        f.repetir(licao, NOTA)
+    assert len(cliques) == 9 - ensino.REFAZ - 1
+
+
 def test_continua_de_onde_parou(mesa):
     f, ensinar = mesa
     licao = ensinar("exportar a base de vendas", exportar)
     outro_dia(f)
-    acionar, andou, defeito = f.pc.acionar, [], [ensino.PessoaNoComando()]
+    acionar, andou, defeito = f.pc.acionar, [], [ensino.PessoaNoComando("outra janela", no_meio=True)]
     f.andou = lambda licao, i, estado: andou.append((i, estado))
 
     def tropecar(nome):
@@ -223,7 +245,7 @@ def test_continua_de_onde_parou(mesa):
         return acionar(nome)
 
     f.pc.acionar = tropecar
-    with pytest.raises(ensino.PessoaNoComando):  # ela mexeu no mouse bem nessa hora
+    with pytest.raises(ensino.PessoaNoComando):  # ela trocou de janela, e ele parou no meio do que digitava
         f.repetir(licao, NOTA)
     assert andou[-1] == (9, "parou") and f.parada[2] == 10 and len(f.pc.exportados) == 1
     f.novo_pedido("continua")

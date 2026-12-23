@@ -100,6 +100,9 @@ class Aula:
             self.painel.atualizar(*visto)
 
     def _no_painel(self, resposta_dela: str) -> None:
+        if self.painel.modo == "fazendo":
+            self._esconder_atividade()
+            return
         if self.painel.modo == "repetindo":
             if self.ocupado:
                 self.interromper()
@@ -118,6 +121,7 @@ class Aula:
     def _fechar_painel(self) -> None:
         self.some_painel.stop()
         self.painel.fechar()
+        self._mostrar_atividade()  # a aula ou a lição só tinha tomado o lugar dela
 
     # --- mexer na lista ---
 
@@ -164,6 +168,8 @@ class Aula:
                 self.revisao[0] = nome
             elif self.olheiro:
                 self.nome_da_aula = nome
+            elif self.atividade:
+                self.atividade.nome = nome
             return
         juntos = etapas(self.painel.passos)
         if etapa >= len(juntos):
