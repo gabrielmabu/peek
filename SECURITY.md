@@ -15,6 +15,9 @@ Interessa saber, principalmente:
 - microfone aberto quando a pessoa não chamou, com o Gemini ouvindo;
 - alguém na mesma rede que consiga ler ou mandar pedidos sem o QR code do celular;
 - dado que saia do computador ou do celular para um lugar que a pessoa não escolheu;
-- no Piko para Android, um jeito de ele ou outro aplicativo apertar o botão do cartão no lugar da pessoa.
+- no Piko para Android, um jeito de ele ou outro aplicativo apertar o botão do cartão no lugar da pessoa;
+- na ponte entre o Claude e o Android, alguém sem a chave que alcance um celular, ou algo que passe por ela e fique
+  guardado;
+- a liberação pelo cabo usada para algo além de o Piko se ligar.
 
 Só a versão mais recente recebe correções.

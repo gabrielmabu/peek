@@ -68,7 +68,7 @@ class ConectorActivity : Pagina() {
         etapa(
             "3. Cole a chave",
             "Quando ele perguntar como entrar, escolha a chave de API (API key) e cole. Se essa opção não aparecer, escolha entrar sem login (No sign-in) e " +
-                "ponha um cabeçalho (Request headers) de nome x-api-key, com a chave no valor.",
+                "ponha um cabeçalho (Request headers, às vezes dentro de Advanced) de nome x-api-key, com a chave no valor.",
             true, "Copiar a chave" to { copiar("Chave copiada", chave, secreto = true) },
         )
         etapa(

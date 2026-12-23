@@ -1,5 +1,19 @@
 # Novidades
 
+## Piko para celular 0.2.0
+
+- **Claude com o seu plano, sem chave.** Você pede na conversa com o Claude, e ele usa o celular por um conector. Quando
+  falta um dado, quem pergunta é o Piko, em voz alta, e o cartão continua no celular.
+- **Banco abre sempre.** O Piko se desliga antes de abrir um banco, e também quando você o abre por conta própria.
+  Depois volta sozinho, com uma liberação pelo cabo feita uma vez, ou pelos dois botões de volume.
+- **Pix pronto para confirmar.** O banco abre com a chave e o valor. Se ele não aceitar, o código já está copiado.
+- **Escolhe as fotos sozinho,** como "as últimas 7", na janela do Android e na da galeria.
+- **Lista suspensa e data dentro de uma página** não travam mais o pedido.
+- **Registro de cada pedido,** com os passos, o tempo e o gasto em reais. Dá para mandar quando algo der errado.
+- **Gasta menos com a IA:** só vai o que mudou na tela.
+- **O cartão mostra o nome do contato,** e não mais um trecho da conversa.
+- **Autorização vale só no aplicativo em que foi dada.**
+
 ## 0.4.5
 
 - **Um mascote só na tela.** O aplicativo do Claude abre um Piko para cada conversa, e cada um mostrava o seu. Agora só

@@ -143,7 +143,7 @@ class InicioActivity : Pagina() {
             addView(texto("Eu saio da frente", 18f, forte = true))
             addView(
                 texto(
-                    "A maioria dos bancos não abre comigo ligado. Quando você abre um destes, de qualquer jeito, eu me desligo antes. Para um Pix, peça " +
+                    "Muitos bancos não abrem comigo ligado. Quando você abre um destes, de qualquer jeito, eu me desligo antes. Para um Pix, peça " +
                         "assim mesmo: eu preparo com a chave e o valor, me desligo e abro o banco. Se ele não aceitar o Pix pronto, o código já está " +
                         "copiado, e é só colar.",
                     16f, cor = Painel.CLARO,
