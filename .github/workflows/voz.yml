@@ -30,6 +30,16 @@ jobs:
           antes = ".putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, contexto.packageName),"
           assert texto.count(antes) == 1
           texto = texto.replace(antes, antes[:-1] + ".let(::microfoneDeMentira),")
+          for antes, depois in {
+              "onReadyForSpeech(dados: Bundle?) {": "onReadyForSpeech(dados: Bundle?) {\nconta(\"pronto\")",
+              "onBeginningOfSpeech() = aindaFala()": "onBeginningOfSpeech() { conta(\"comecou a fala\"); aindaFala() }",
+              "onEndOfSpeech() = esperar(15_000)": "onEndOfSpeech() { conta(\"acabou a fala\"); esperar(15_000) }",
+              "onError(codigo: Int) = terminar": "onError(codigo: Int) = conta(\"erro $codigo\") ?: terminar",
+              ".firstOrNull().orEmpty().trim()": ".firstOrNull().orEmpty().trim().also { conta(\"texto: $it\") }",
+              "ouvido = novo\n": "ouvido = novo\n        baixarIdioma(contexto)\n",
+          }.items():
+              assert texto.count(antes) == 1, antes
+              texto = texto.replace(antes, depois)
           open(arquivo, "w", encoding="utf-8").write(texto + """
           /** Só neste teste: um microfone que fica mudo até alguém deixar uma gravação na pasta. */
           private fun microfoneDeMentira(pedido: Intent): Intent {
@@ -67,28 +77,53 @@ jobs:
           }
 
           private val VEZ = java.util.concurrent.atomic.AtomicInteger()
+
+          private fun conta(texto: String): Unit? {
+              android.util.Log.i("Gravada", texto)
+              return null
+          }
+
+          private var baixando = false
+
+          private fun baixarIdioma(contexto: Context) {
+              if (baixando) return
+              baixando = true
+              conta("ouve sem internet: ${SpeechRecognizer.isOnDeviceRecognitionAvailable(contexto)}")
+              if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(contexto)) return
+              val pedido = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
+                  .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+              val quem = SpeechRecognizer.createOnDeviceSpeechRecognizer(contexto)
+              quem.checkRecognitionSupport(pedido, contexto.mainExecutor, object : android.speech.RecognitionSupportCallback {
+                  override fun onSupportResult(tem: android.speech.RecognitionSupport) {
+                      conta("instalados ${tem.installedOnDeviceLanguages} baixando ${tem.pendingOnDeviceLanguages} pode ${tem.supportedOnDeviceLanguages}")
+                  }
+
+                  override fun onError(codigo: Int) { conta("suporte: erro $codigo") }
+              })
+              quem.triggerModelDownload(pedido, contexto.mainExecutor, object : android.speech.ModelDownloadListener {
+                  override fun onProgress(quanto: Int) { conta("idioma: $quanto%") }
+
+                  override fun onSuccess() { conta("idioma pronto") }
+
+                  override fun onScheduled() { conta("idioma marcado para depois") }
+
+                  override fun onError(codigo: Int) { conta("idioma: erro $codigo") }
+              })
+          }
           """)
           P
           yes 2>/dev/null | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
           ./gradlew --no-daemon -q :app:assembleDebug :mentira:assembleDebug
       - name: Prepara a voz
         run: |
-          python3 -m venv ~/voz && ~/voz/bin/pip install -q piper-tts grpcio-tools
+          python3 -m venv ~/voz && ~/voz/bin/pip install -q piper-tts
           cd ~/voz && bin/python -m piper.download_voices pt_BR-faber-medium && ls -la
       - name: Liga o celular com microfone
         run: |
           sudo chmod 666 /dev/kvm
-          sudo apt-get update -q && sudo apt-get install -yq pulseaudio pulseaudio-utils libnss3 libxkbfile1 python3-pil >/dev/null
-          pulseaudio --start --exit-idle-time=-1
-          pactl load-module module-null-sink sink_name=boca
-          pactl load-module module-null-sink sink_name=fora
-          pactl set-default-sink fora
-          pactl set-default-source boca.monitor
+          sudo apt-get update -q && sudo apt-get install -yq libnss3 libxkbfile1 python3-pil >/dev/null
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-          sed -i 's/ -no-audio / -allow-host-audio -grpc 8554 /' celular/testes/emulador.sh
-          grep -n "allow-host-audio" celular/testes/emulador.sh
           celular/testes/emulador.sh ${{ matrix.android }}
-          cd ~/voz && bin/python -m grpc_tools.protoc "-I$ANDROID_HOME/emulator/lib" --python_out=. --grpc_python_out=. emulator_controller.proto
       - name: Fala
         env: { FOTOS: fotos }
         run: |
@@ -100,16 +135,10 @@ jobs:
           assert fonte.endswith("\nmain()")
           exec(compile(fonte.removesuffix("main()"), "e2e.py", "exec"), globals())
 
-          sys.path.insert(0, os.path.expanduser("~/voz"))
-          import emulator_controller_pb2 as p
-          import emulator_controller_pb2_grpc as g
-          import grpc
           import numpy as np
-          from google.protobuf import empty_pb2
           from piper import PiperVoice
 
           boca = PiperVoice.load(os.path.expanduser("~/voz/pt_BR-faber-medium.onnx"))
-          emulador = g.EmulatorControllerStub(grpc.insecure_channel("localhost:8554"))
 
 
           def gravar(frase):
@@ -134,36 +163,10 @@ jobs:
                   celular("rm", "-f", "/sdcard/Download/fala.pcm")
 
 
-          class Injetada:
-              """O som entra direto no microfone do celular."""
-
-              def __init__(self, som):
-                  with wave.open(io.BytesIO(som)) as w:
-                      taxa, dados = w.getframerate(), w.readframes(w.getnframes())
-                  formato = p.AudioFormat(samplingRate=taxa, channels=p.AudioFormat.Mono, format=p.AudioFormat.AUD_FMT_S16)
-                  pedaco = 2 * (taxa // 50)
-                  dados = bytes(pedaco * 10) + dados + bytes(pedaco * 150)
-                  dados = dados[: len(dados) // pedaco * pedaco]
-                  pacotes = (p.AudioPacket(format=formato, audio=dados[n : n + pedaco]) for n in range(0, len(dados), pedaco))
-                  self.vai = emulador.injectAudio.future(pacotes, timeout=40)
-
-              def acabar(self):
-                  print("   INJETADA:", self.vai.exception(1) if self.vai.done() else "ainda ia", flush=True)
-                  self.vai.cancel()
-
-
-          class Tocada:
-              """O som toca numa saída do computador, que o emulador ouve como microfone."""
-
-              def __init__(self, som):
-                  Path("fala.wav").write_bytes(som)
-                  self.vai = subprocess.Popen(["paplay", "--device=boca", "fala.wav"])
-                  time.sleep(0.5)
-                  print("   QUEM GRAVA:", subprocess.getoutput("pactl list short source-outputs; pactl list short clients"))
-                  print(subprocess.getoutput("grep -iE 'audio|pulse' emulador.log | tail -20"), flush=True)
-
-              def acabar(self):
-                  self.vai.terminate()
+          def registro(quantas=90):
+              marcas = ("Gravada:V", "NetworkSpeechRecognizer:V", "SodaSpeechRecognizer:V", "RecognitionClient:V", "RecognitionServiceImpl:V")
+              linhas = [t for t in celular("logcat", "-d", "-v", "time", "-s", *marcas).splitlines() if "\tat " not in t]
+              print("\n".join("      " + t[6:240] for t in linhas[-quantas:]), flush=True)
 
 
           jeito = Entregue
@@ -180,7 +183,7 @@ jobs:
               time.sleep(1)
               gravando = [t.strip()[:230] for t in celular("dumpsys", "audio").splitlines() if "silenced" in t]
               print("   GRAVANDO:", gravando[-2:], flush=True)
-              ouviu = pessoa._proximo("ouviu", 30)
+              ouviu = pessoa._proximo("ouviu", 50)
               fala.acabar()
               return ouviu and ouviu["texto"]
 
@@ -195,21 +198,22 @@ jobs:
           preparar("celular")
           threading.Thread(target=ThreadingHTTPServer(("127.0.0.1", PORTA), Servidor).serve_forever, daemon=True).start()
           print("QUEM OUVE:", celular("settings", "get", "secure", "voice_recognition_service"))
-          print("MICROFONE DO COMPUTADOR:", emulador.getMicrophoneState(empty_pb2.Empty(), timeout=10))
           diario = Diario()
           ligar(diario)
           pessoa = Pessoa(diario)
 
-          for tentativa in (Entregue, Tocada, Injetada):
-              jeito = tentativa
-              print(f"\n=== {tentativa.__name__}", flush=True)
-              if tentativa is Tocada:
-                  print(adb("emu", "avd", "hostmicon"))
+          print("INTERNET:", [t.strip()[:200] for t in celular("dumpsys", "connectivity").splitlines() if "VALIDATED" in t][:2])
+          for n in range(4):
+              print(f"\n=== tentativa {n + 1}", flush=True)
               roteiro.comecar(iter(()))
               if dizer("Que horas são?", chama=True):
                   break
-              time.sleep(3)
+              registro()
+              limite = time.time() + (150 if n == 0 else 5)
+              while time.time() < limite and "idioma pronto" not in celular("logcat", "-d", "-s", "Gravada:V"):
+                  time.sleep(5)
           else:
+              registro(40)
               conferir("o microfone ouviu alguma coisa", False)
               sys.exit("sem som")
           pessoa._proximo("fala", 15)
