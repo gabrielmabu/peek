@@ -39,6 +39,10 @@ object Espiao {
         contar("cartao", dados.put("so_toque", cartao.soToque).put("sim", cartao.sim))
     }
 
+    fun abriuMicrofone() = contar("microfone", JSONObject())
+
+    fun ouviu(texto: String, problema: String) = contar("ouviu", JSONObject().put("texto", texto).put("problema", problema))
+
     fun disse(frase: String) = contar("fala", JSONObject().put("texto", frase))
 
     fun acabou() = contar("fim", JSONObject())

@@ -141,10 +141,12 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
         naMao = pergunta == null
         painel.mascote.estado = Mascote.Estado.OUVINDO
         if (pergunta == null) painel.dizer("Estou ouvindo…", "Cancelar", ::tocaram)
+        if (BuildConfig.DEBUG) Espiao.abriuMicrofone()
         voz.ouvir(
             parcial = { if (pergunta == null) painel.dizer(it, "Cancelar", ::tocaram) },
             volume = { painel.mascote.nivel = it },
             fim = { texto, problema ->
+                if (BuildConfig.DEBUG) Espiao.ouviu(texto, problema)
                 painel.mascote.nivel = 0f
                 if (pergunta == null) recebeu(texto, problema) else responderPorTexto(pergunta, texto)
             },

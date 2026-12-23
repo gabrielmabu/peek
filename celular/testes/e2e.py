@@ -83,7 +83,7 @@ class Diario:
 # --- a IA de roteiro ---
 
 
-def usar(nome, **dados):
+def usar(nome, /, **dados):
     return {"nome": nome, "dados": dados}
 
 
@@ -445,7 +445,7 @@ def foto(pessoa):
             if "tirei a foto" in resposta:
                 break
             # Na primeira vez, a câmera do emulador faz perguntas.
-            perguntas = ("Próxima", "Next", "Entendi", "Got it", "Durante o uso do app", "While using the app")
+            perguntas = ("Próxima", "Próximo", "Next", "Entendi", "Got it", "Durante o uso do app")
             if botao := next((b for b in perguntas if b.lower() in resposta.lower()), None):
                 yield tocar(botao)
         yield "Tirei a foto."
@@ -517,9 +517,10 @@ def voz(pessoa):
     mascote = pessoa.diario.ultima("PikoTeste", "ligado")["mascote"]
     pessoa.desde = len(pessoa.diario.linhas)
     toque(mascote)
-    conferir("o toque no mascote abre o microfone", pessoa.painel("Cancelar", 10) or pessoa.painel("Fechar", 5))
+    conferir("o toque no mascote abre o microfone", pessoa._proximo("microfone", 10))
     fotografar("ouvindo")
-    time.sleep(9)  # sem ninguém falando, ele fecha sozinho
+    conferir("sem ninguém falando, o microfone fecha sozinho", pessoa._proximo("ouviu", 20))
+    fotografar("ouviu-nada")
     recado("--ez", "fala", "true")
     pessoa.abrir_menu(mascote)
     menu = pessoa.painel("Escrever um pedido", 10)
@@ -554,22 +555,12 @@ def sair_de_cena(pessoa):
     conferir("deixou o banco aberto", BANCO in na_frente)
 
 
-CENARIOS = [
-    pix,
-    pix_deslizando,
-    pix_negado,
-    correcao,
-    golpe,
-    mensagem,
-    imagem,
-    pessoa_no_meio,
-    foto,
-    arquivo,
-    contagem,
-    escondido,
-    voz,
-    sair_de_cena,  # o último: depois dele, o Piko está desligado
-]
+# As duas partes não dependem uma da outra: no GitHub, cada uma roda num celular, ao mesmo tempo.
+PARTES = {
+    "banco": [pix, pix_deslizando, pix_negado, correcao, golpe, escondido],
+    # sair_de_cena por último: depois dele, o Piko está desligado
+    "resto": [mensagem, imagem, pessoa_no_meio, foto, arquivo, contagem, voz, sair_de_cena],
+}
 
 
 # --- a preparação ---
@@ -619,9 +610,9 @@ def main():
     celular("input", "keyevent", "KEYCODE_HOME")
     pessoa = Pessoa(diario)
     versao = int(celular("getprop", "ro.build.version.sdk"))
-    escolhidos = sys.argv[2:]
-    for cenario in CENARIOS:
-        if escolhidos and cenario.__name__ not in escolhidos or cenario is escondido and versao < 34:
+    escolhidos = sys.argv[2:] or list(PARTES)
+    for cenario in [c for parte, lista in PARTES.items() for c in lista if {parte, c.__name__} & set(escolhidos)]:
+        if cenario is escondido and versao < 34:
             continue
         print(f"\n=== {cenario.__name__}: {cenario.__doc__.splitlines()[0]}", flush=True)
         comeco = time.monotonic()

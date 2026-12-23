@@ -147,6 +147,8 @@ class Celular(private val servico: PikoServico, private val painel: Painel) : Ap
 
     private fun nomeDo(pacote: String): String = nomes.getOrPut(pacote) {
         if (pacote == SISTEMA) return@getOrPut "Sistema do celular"
+        val casa = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        if (pacotes.queryIntentActivities(casa, 0).any { it.activityInfo.packageName == pacote }) return@getOrPut "Tela inicial"
         try {
             pacotes.getApplicationLabel(pacotes.getApplicationInfo(pacote, 0)).toString()
         } catch (_: PackageManager.NameNotFoundException) {
