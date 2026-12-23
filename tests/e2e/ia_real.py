@@ -577,19 +577,21 @@ def prova_de_olho(modelo):
     from piko.visao import LADO_MAIOR
 
     onde = json.loads(re.search(r'<pre id="onde"[^>]*>(.*?)</pre>', desenhar("tela", "--dump-dom").decode())[1])
-    imagens = {}
+    quadrado = io.BytesIO()
+    Image.new("RGB", (64, 64), "red").save(quadrado, "PNG")
+    imagens = {"quadrado": f"data:image/png;base64,{base64.b64encode(quadrado.getvalue()).decode()}"}
     for parte in ("tela", "recibo"):
         desenhar(parte, f"--screenshot={CASA / parte}.png")
         inteira = Image.open(CASA / f"{parte}.png").convert("RGB")
         reduz, saida = LADO_MAIOR / inteira.width, io.BytesIO()
         inteira.resize((LADO_MAIOR, round(inteira.height * reduz)), Image.LANCZOS).save(saida, "JPEG", quality=82)
-        imagens[parte] = base64.b64encode(saida.getvalue()).decode()
+        imagens[parte] = f"data:image/jpeg;base64,{base64.b64encode(saida.getvalue()).decode()}"
     nome_do_modelo, _, jeito = modelo.partition("@")
     extras = {"chat_template_kwargs": {"enable_thinking": jeito != "direto"}}
 
     def ver(nome, parte, pedido, conferir):
         inicio, uso, falha, resposta, certo = time.perf_counter(), {}, "", "", False
-        figura = {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{imagens.get(parte)}"}}
+        figura = {"type": "image_url", "image_url": {"url": imagens.get(parte)}}
         partes = [{"type": "text", "text": pedido}, *([figura] if parte else [])]
         conversa = [{"role": "user", "content": partes}]
         corpo = {"model": nome_do_modelo, "messages": conversa, "temperature": 0, "max_tokens": 3000, **extras}
@@ -627,8 +629,11 @@ def prova_de_olho(modelo):
 
         return conferir
 
-    # Sem imagem, no mesmo minuto. Se só esta passa, é o serviço que recusa imagem, e a prova não diz nada do modelo.
+    # No mesmo minuto, sem imagem e com a mais simples delas. Se só a primeira passa, é o serviço que recusa imagem, e a
+    # prova não diz nada do modelo. Se as duas passam e a tela não, o problema é como o Piko manda a tela.
     yield ver("Sem imagem, só para comparar", "", "Quanto é 7 vezes 8? Responda só o número.", lambda r: "56" in r)
+    cor = "Qual é a cor deste quadrado? Responda só a cor."
+    yield ver("Um quadrado em PNG, só para comparar", "quadrado", cor, lambda r: "vermelh" in r.lower())
     for alvo, pedido in (
         ("imprimir", "Imprimir a lista."),
         ("salvar", "Salvar."),
