@@ -52,8 +52,24 @@ DENTRO = """<title>Saibweb - {titulo}</title><div class=menu><div>Cadastros</div
 <div onclick="document.getElementById('sub').style.display='block'">Relatórios</div></div>
 <div id=sub><span id=base>Base de vendas</span></div><main>{corpo}</main>
 <script>document.getElementById('sub').addEventListener('click',()=>location.href='/vendas')</script>"""
-VENDAS = """<h2>Base de vendas</h2><form action=/exportar><label>De <input name=de></label>
-<label>Até <input name=ate></label><button>Exportar para Excel</button></form>"""
+# E a lista é desenhada pelo site: escrever nela não escolhe nada, e abrir é clicar longe de onde se escreve.
+LISTA, MODULO = "Escolha um módulo do sistema", "Faturamento"
+SCRIPT = "59 - RELATORIO DE VENDAS COM IMPOSTOS"
+VENDAS = f"""<h2>Base de vendas</h2><script src=/listas.js></script><div id=lista></div>
+<p><button id=escolher>ESCOLHER SCRIPT</button> <b id=escolhido></b></p>
+<div id=scripts role=dialog hidden style="position:fixed;left:80px;top:120px;background:#fff;border:2px solid #234">
+<table cellpadding=10></table></div>
+<form action=/exportar><input type=hidden name=modulo id=modulo><input type=hidden name=script id=script>
+<label>De <input name=de></label><label>Até <input name=ate></label><button>Exportar para Excel</button></form>
+<script>const em = (id) => document.getElementById(id);
+comTextoSolto(em("lista"), "{LISTA}", ["Cadastro", "Financeiro", "Estoque", "{MODULO}"], (o) => em("modulo").value = o);
+// Sem o módulo escolhido, o botão não faz nada, e não avisa.
+em("escolher").onclick = () => setTimeout(() => em("scripts").hidden = !em("modulo").value, 600);
+for (const nome of ["12 - POSICAO DE ESTOQUE", "58 - VENDAS SEM IMPOSTOS", "{SCRIPT}", "60 - COMISSOES"]) {{
+  const linha = em("scripts").firstElementChild.insertRow();
+  linha.insertCell().textContent = nome;
+  linha.onclick = () => {{ em("script").value = em("escolhido").textContent = nome; em("scripts").hidden = true; }};
+}}</script>"""
 exportados, sessoes = [], set()
 
 
@@ -84,7 +100,7 @@ class H(BaseHTTPRequestHandler):
             return self.responder(ESTILO + corpo) if corpo else self.responder("", 303, location="/login")
         if partes.path == "/exportar":
             pedido = parse_qs(partes.query)
-            exportados.append((pedido.get("de", [""])[0], pedido.get("ate", [""])[0]))
+            exportados.append(tuple(pedido.get(nome, [""])[0] for nome in ("modulo", "script", "de", "ate")))
             nome = f"base_vendas_{int(time.time())}.txt"
             return self.responder(
                 "Produto;Valor\r\nAgua 20L;12,50\r\n", content_disposition=f'attachment; filename="{nome}"',
@@ -92,6 +108,8 @@ class H(BaseHTTPRequestHandler):
             )  # fmt: skip
         if partes.path == "/vendas":
             return self.responder(ESTILO + DENTRO.format(titulo="Base de vendas", corpo=VENDAS))
+        if partes.path == "/listas.js":
+            return self.responder((AQUI / "listas.js").read_text(encoding="utf-8"), content_type="text/javascript")
         if partes.path == "/favicon.ico":
             return self.responder("", 404)
         self.responder(ESTILO + DENTRO.format(titulo="Início", corpo="<h2>Bem-vindo</h2>"))
@@ -280,6 +298,15 @@ def a_pessoa_exporta():
     clicar(*meio(j, "Base de vendas"))
     janela("Saibweb - Base de vendas")
     time.sleep(0.8)
+    x, y = meio(j, "Selecione...")
+    clicar(x + 200, y)
+    foto("2-lista")
+    opcao = esperar(lambda: next((o for o in f._ler(j["id"]).abertas if o.rotulo == MODULO), None))
+    clicar(opcao.caixa.x + 60, opcao.caixa.meio)
+    clicar(*meio(j, "ESCOLHER SCRIPT"))
+    time.sleep(0.5)
+    foto("2-tabela")
+    clicar(*meio(j, SCRIPT))
     clicar(*meio(j, "De"))
     teclado.digitar(DE, j["pid"])
     time.sleep(0.3)
@@ -361,13 +388,16 @@ def pessoa():
             ("abrir", "Saibweb"),
             ("clicar", "Relatórios"),
             ("clicar", "Base de vendas"),
+            ("escrever", LISTA),
+            ("clicar", "ESCOLHER SCRIPT"),
+            ("clicar", SCRIPT),
             ("escrever", "De"),
             ("escrever", "Até"),
             ("clicar", "Exportar para Excel"),
             ("abrir", baixado.name),
         ]
         conferir(
-            "os passos são os que ela fez", resumo[:8] == certos and resumo[-1] == ("teclas", "ctrl+s"), str(resumo)
+            "os passos são os que ela fez", resumo[:11] == certos and resumo[-1] == ("teclas", "ctrl+s"), str(resumo)
         )
         conferir("nada muda sozinho", not licao.muda, licao.descrever())
         conferir("a senha não ficou guardada", "segredo" not in Path(licao.arquivo).read_text(encoding="utf-8"))
@@ -397,7 +427,7 @@ def pessoa():
         print(f"  {time.time() - inicio:.0f} s", flush=True)
         foto("9-fim")
         conferir("fez tudo de novo", dito and "Pronto" in dito[-1], str(dito))
-        conferir("exportou com as datas certas", exportados[antes:] == [(DE, HOJE)], str(exportados))
+        conferir("exportou o que ela escolheu", exportados[antes:] == [(MODULO, SCRIPT, DE, HOJE)], str(exportados))
         novo = ultimo_arquivo()
         conferir("abriu o arquivo novo, e não o de antes", novo != baixado, f"{novo} {baixado}")
         conferir(
@@ -426,7 +456,8 @@ def pessoa():
                 no_balao("sim")
                 time.sleep(1)
             time.sleep(0.2)
-        conferir("continuou sozinho depois do login", exportados[antes:] == [(DE, HOJE)], f"{exportados} {dito}")
+        certo = exportados[antes:] == [(MODULO, SCRIPT, DE, HOJE)]
+        conferir("continuou sozinho depois do login", certo, f"{exportados} {dito}")
 
         print("4. Abre o sistema pelo nome", flush=True)
         esperar(lambda: not a.ocupado)

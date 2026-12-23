@@ -1,6 +1,7 @@
 """Uma tarefa que atravessa vários programas: abrir o Chrome, entrar no sistema, exportar, abrir o arquivo e salvar."""
 
 import datetime as dt
+import json
 import threading
 import time
 from types import SimpleNamespace
@@ -8,11 +9,12 @@ from types import SimpleNamespace
 import pytest
 
 pytest.importorskip("numpy")
-from computador import ENDERECO, Computador, Pessoa  # noqa: E402
+from computador import ENDERECO, LISTA, Computador, Pessoa  # noqa: E402
 
 from piko.assistente import aprendiz, ensino, lugares  # noqa: E402
 from piko.assistente.ferramentas import Ferramentas  # noqa: E402
-from piko.licoes import Licoes, escrever, etapas, interpretar  # noqa: E402
+from piko.licoes import NA_TABELA, Licoes, Passo, escrever, etapas, interpretar  # noqa: E402
+from piko.texto import normalizar  # noqa: E402
 
 HOJE = dt.date.today()
 DE, ATE = HOJE.replace(day=1).strftime("%d/%m/%Y"), HOJE.strftime("%d/%m/%Y")
@@ -380,3 +382,102 @@ def test_ela_apaga_da_nome_e_separa_os_passos(mesa):
     licao = ensinar("ver as vendas", gestos)
     assert [p.alvo for p in licao.passos] == ["Chrome", "Saibweb", "Base de vendas"]
     assert [nome for nome, _ in etapas(licao.passos)] == ["Abrir o Chrome", "Entrar no meu ERP", "Escolher o relatório"]
+
+
+MODULOS = ("Cadastro de clientes", "Vendas com impostos", "Vendas sem impostos", "Contas a receber")
+
+
+@pytest.mark.parametrize("de_botao", [False, True], ids=["caixa", "botao"])
+@pytest.mark.parametrize("como", [{}, {"rapida": True}, {"filtro": "vendas com"}], ids=["clique", "rapida", "enter"])
+def test_a_lista_do_site_vira_um_passo_so(mesa, de_botao, como):
+    """Aconteceu no ERP de verdade: o texto escrito na caixa parecia certo, e o site só aceita a opção escolhida."""
+    f, ensinar = mesa
+    f.pc.logado, f.pc.modulos, f.pc.de_botao = True, MODULOS, de_botao
+
+    def aula(p):
+        p.abre_o_chrome()
+        p.vai_para(ENDERECO + "/")
+        p.clica("Base de vendas")
+        p.escolhe("Vendas com impostos", **como)
+        p.escreve("De", DE)
+        p.clica("Exportar para Excel")
+
+    licao = ensinar("exportar a base", aula)
+    assert resumo(licao)[2:] == [
+        ("clicar", "Base de vendas"),
+        ("escrever", LISTA),
+        ("escrever", "De"),
+        ("clicar", "Exportar para Excel"),
+    ], licao.descrever()
+    assert licao.passos[3].valor == "Vendas com impostos"
+    f.pc.modulo = ""
+    outro_dia(f)
+    assert f.repetir(licao, {})["feito"] and f.pc.modulo == "Vendas com impostos"
+    outro_dia(f)
+    f.ouvir("agora as vendas sem impostos", da_pessoa=True)
+    assert f.repetir(licao, {normalizar(LISTA): "vendas sem imposto"})["feito"]
+    assert f.pc.modulo == "Vendas sem impostos"
+
+
+@pytest.fixture
+def na_lista(mesa):
+    """(ferramentas, usar), já na página que tem a lista, com uma opção escolhida."""
+    f, _ = mesa
+    f.pc.logado, f.pc.modulos, f.pc.modulo = True, MODULOS, "Contas a receber"
+    f.pc.abrir_chrome()
+    f.pc.ir_para(ENDERECO + "/vendas")
+    f.novo_pedido("escolhe o módulo")
+    (j,) = json.loads(f.usar("listar_janelas", {})[0])["janelas"]
+
+    def usar(nome, **dados):
+        return json.loads(f.usar(nome, {"janela": j["id"], **dados})[0])
+
+    f.lido = usar("ler_tela", procurar="")["conteudo_da_tela"]
+    return f, usar
+
+
+@pytest.mark.parametrize("de_botao", [False, True], ids=["caixa", "botao"])
+def test_clica_na_lista_e_depois_na_opcao(na_lista, de_botao):
+    f, usar = na_lista
+    f.pc.de_botao = de_botao
+    aberta = usar("clicar", botao=LISTA)
+    assert aberta.get("tela", aberta)["conteudo_da_tela"]["lista_aberta"] == list(MODULOS), aberta
+    usar("clicar", botao="Vendas sem impostos")
+    assert f.pc.modulo == "Vendas sem impostos" and not f.pc.aberta
+
+
+def test_opcao_que_nao_existe_diz_quais_ha(na_lista):
+    f, usar = na_lista
+    (campo,) = [c for c in f.lido["campos"] if c["nome"] == LISTA]
+    assert (campo["tipo"], campo["valor"]) == ("lista", "Contas a receber")
+    (feito,) = usar("preencher", campos=[{"campo": campo["id"], "valor": "folha de pagamento"}])["campos"]
+    assert not feito["conferido"] and "Vendas com impostos" in feito["motivo"]
+    assert f.pc.modulo == "Contas a receber" and not f.pc.aberta
+
+
+def test_nao_escolhe_outra_opcao_se_a_pagina_andou(na_lista, monkeypatch):
+    """A faixa do navegador some, a página sobe, e onde estava uma opção já está outra."""
+    f, usar = na_lista
+    ali = iter(["Vendas sem impostos", "Vendas com impostos"])
+    monkeypatch.setattr("piko.assistente.ferramentas.opcao_no_ponto", lambda x, y: next(ali))
+    (campo,) = [c for c in f.lido["campos"] if c["nome"] == LISTA]
+    (feito,) = usar("preencher", campos=[{"campo": campo["id"], "valor": "vendas com imposto"}])["campos"]
+    assert feito["conferido"] and f.pc.modulo == feito["ficou"] == "Vendas com impostos" and not list(ali)
+
+
+@pytest.mark.parametrize(
+    ("linha", "pedido", "sempre"),
+    [
+        ("59 - RELATÓRIO DE VENDAS COM IMPOSTOS", "vou te ensinar a exportar a base de vendas", True),
+        ("PADARIA SOL", "vou te ensinar a abrir o pedido", False),
+        ("Cliente Padaria Sol", "abrir o cliente", False),
+        ("Padaria Sol", "abrir o pedido da padaria sol", False),
+        ("59", "exportar o relatório 59", False),
+    ],
+)
+def test_linha_da_tabela_que_e_sempre_a_mesma(linha, pedido, sempre):
+    passo = ensino.Ensino._decidir_o_que_muda(Passo("completar", NA_TABELA, "Scripts", linha, duplo=True), pedido)
+    assert (passo.acao, passo.alvo) == (("clicar", linha) if sempre else ("completar", NA_TABELA))
+    assert ensino.pode_mudar(passo) and ensino.muda(passo) is not sempre and passo.duplo
+    outro = ensino.trocar_o_que_muda(passo)  # quem ensinou discorda, e ainda pode voltar atrás
+    assert ensino.muda(outro) is sempre and ensino.trocar_o_que_muda(outro) == passo

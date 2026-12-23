@@ -52,17 +52,23 @@ Leitura = tuple[float, float, dict | None, Tela | None, object]
 
 
 def controle_em(tela: Tela, x: float, y: float) -> Botao | Campo | None:
-    """O menor botão, aba ou campo que contém o ponto. Menu aberto fica por cima de tudo."""
+    """O menor botão, aba ou campo que contém o ponto. Menu aberto fica por cima de tudo. Há lista de site que também é
+    um botão, no mesmo lugar: vale a lista."""
     dentro = [
-        (getattr(c, "papel", "") != "menuitem", c.caixa.largura * c.caixa.altura, i, c)
+        (getattr(c, "papel", "") != "menuitem", c.caixa.largura * c.caixa.altura, isinstance(c, Botao), i, c)
         for i, c in enumerate((*tela.botoes, *tela.abas, *tela.campos))
         if c.caixa and c.caixa.x <= x <= c.caixa.direita and c.caixa.y <= y <= c.caixa.base
     ]
-    return min(dentro)[3] if dentro else None
+    return min(dentro)[4] if dentro else None
 
 
 def _tem_campo(tela: Tela, x: float, y: float) -> bool:
     return isinstance(controle_em(tela, x, y), Campo) or tela.numa_tabela(x, y)
+
+
+def _lista_aberta(tela: Tela) -> Campo | None:
+    """O campo de quem são as opções que o site está mostrando."""
+    return next((c for c in tela.campos if c.aberto and c.tipo == "lista"), None) if tela.abertas else None
 
 
 def _valores(tela: Tela) -> dict[str, str]:
@@ -122,7 +128,8 @@ class Olheiro:
         self.escreveu_em = 0.0
         self.na_tabela = ""  # janela em que ela está mexendo numa tabela
         self.ultimo_clique = -10.0
-        self.em_lista = False  # o último clique abriu uma lista: o seguinte escolhe nela
+        self.lista: Campo | None = None  # o último clique abriu esta lista: o seguinte escolhe nela
+        self.clicou_em = (-1, 0, 0)  # o último passo que é um clique, e o ponto dele
         self.perdidos = 0  # cliques que não deu para entender. A pessoa fica sabendo
         self.direito = self.menu_do_direito = False  # abriu um menu com o botão direito, e escolheu algo nele
         self.fios: list[threading.Thread] = []
@@ -336,7 +343,7 @@ class Olheiro:
 
     def _clique_solto(self, g: Gesto) -> None:
         """Menu e lista aberta são janelas soltas, que somem com o clique. O passo é da janela de onde saíram."""
-        na_lista, self.em_lista = self.em_lista, False
+        na_lista, self.lista = self.lista, None
         if not self.frente or na_lista or g.papel == "listitem":
             return  # o que foi escolhido na lista aparece no campo
         if self.programa(self.janelas[self.frente]) in NAVEGADORES:
@@ -367,6 +374,12 @@ class Olheiro:
             return  # confirmou a célula. Já com a linha só escolhida, Enter costuma abrir o registro: é um passo
         self.na_tabela = ""
         tela, titulo = self.vistas[g.janela], self.janelas[g.janela].get("title", "")
+        if g.teclas == "enter" and tela.abertas and (campo := _lista_aberta(tela) or self.lista):
+            self._assentar(g.janela)  # escreveu para filtrar, e o Enter escolheu: o passo é o que ficou no campo
+            ficou = next((c.valor for c in self.vistas[g.janela].campos if c.rotulo == campo.rotulo), "")
+            if ficou.strip():
+                self._contar(g, self.janelas[g.janela], campo, ficou.strip())
+            return
         num_campo = g.papel == DIRETO  # a leitura pode ser de antes, com o cursor ainda no menu
         if (
             g.teclas == "enter"
@@ -384,7 +397,7 @@ class Olheiro:
         tela = self.vistas[g.janela]
         self._juntar_campos(g.janela)
         j, alvo = self.janelas[g.janela], controle_em(tela, g.x, g.y)
-        na_lista, self.em_lista = self.em_lista, False
+        na_lista, self.lista = self.lista, None
         if tela.no_navegador(g.x, g.y):
             if teclas := DO_NAVEGADOR.get(normalizar(g.nome)):
                 self._somar(g.janela, Passo("teclas", teclas, j.get("title", "")))
@@ -392,12 +405,22 @@ class Olheiro:
             return
         if self._na_planilha(g.janela) and not (isinstance(alvo, Botao) or g.papel in CLICAVEIS and g.nome):
             return
-        if g.papel in ("cell", "listitem") or not isinstance(alvo, Botao) and tela.numa_tabela(g.x, g.y):
-            if not na_lista or g.papel != "listitem":  # o que se escolhe numa lista aberta aparece no campo dela
-                self._entrou_na_tabela(g.janela, g.nome, Lugar.de(g.x, g.y, j["bounds"]))
+        if opcao := self._opcao_em(tela, g):
+            self._escolheu(g, j, opcao, _lista_aberta(tela) or na_lista)
+            return
+        if tela.abertas and not alvo:  # fechou a lista sem escolher
             self._assentar(g.janela)
             return
-        self.na_tabela, self.em_lista = "", isinstance(alvo, Campo) and alvo.tipo == "lista"
+        if g.papel in ("cell", "listitem") or not isinstance(alvo, Botao) and tela.numa_tabela(g.x, g.y):
+            if not na_lista or g.papel != "listitem":  # o que se escolhe numa lista aberta aparece no campo dela
+                nome = g.nome or (tela.escrito_em(g.x, g.y) if tela.pagina else "")
+                self._entrou_na_tabela(g.janela, nome, Lugar.de(g.x, g.y, j["bounds"]))
+                if g.hora - self.ultimo_clique < DOIS_CLIQUES and self.passos[-1].alvo == NA_TABELA:
+                    self.passos[-1] = replace(self.passos[-1], duplo=True)
+                self.ultimo_clique = g.hora
+            self._assentar(g.janela)
+            return
+        self.na_tabela, self.lista = "", alvo if isinstance(alvo, Campo) and alvo.tipo == "lista" else None
         if isinstance(alvo, Campo):
             self._tocou(g.janela, _chave(alvo))
             if alvo.tipo in ("marcar", "opcao"):  # o clique inverte a caixa: não precisa esperar para ver
@@ -424,7 +447,47 @@ class Olheiro:
             self.passos[-1] = replace(antes, duplo=True)
         else:
             self._somar(g.janela, passo)
+            self.clicou_em = len(self.passos) - 1, g.x, g.y
         self._assentar(g.janela)
+        if not tela.abertas and (campo := _lista_aberta(self.vistas[g.janela])):
+            self.lista = campo  # clicou na seta, ou em “Selecione...”: o Windows só conta onde se escreve
+            self._ja_contado(campo)
+
+    def _opcao_em(self, tela: Tela, g: Gesto) -> str:
+        """O que ela escolheu na lista que o próprio site abriu por cima da página. O nome que o Windows deu na hora do
+        clique vale mais que o lugar: uma faixa do navegador que some empurra a página depois da leitura."""
+        if tela.pagina and g.papel == "listitem" and g.nome.strip() and not tela.numa_tabela(g.x, g.y):
+            return " ".join(g.nome.split())
+        for o in tela.abertas:
+            c = o.caixa
+            if c and c.x <= g.x <= c.direita and c.y <= g.y <= c.base:
+                return o.rotulo
+        return ""
+
+    def _escolheu(self, g: Gesto, j: dict, opcao: str, campo: Campo | None) -> None:
+        """Numa lista de site, o passo é o valor do campo. Os cliques são só o jeito de chegar a ele."""
+        if campo:
+            self._ja_contado(campo)
+            self._contar(g, j, campo, opcao)
+            self._assentar(g.janela)
+            return
+        antes, passos = {_chave(c): c.valor for c in self.vistas[g.janela].campos}, len(self.passos)
+        self._somar(g.janela, Passo("clicar", opcao, j.get("title", "")))
+        self._assentar(g.janela)
+        dela = [c for c in self.vistas[g.janela].campos if c.tipo == "lista" and c.valor != antes.get(_chave(c), "")]
+        campo = next((c for c in dela if normalizar(c.valor) == normalizar(opcao)), None)
+        if campo and len(self.passos) == passos + 1:
+            self._apagar(passos)
+            self._ja_contado(campo)
+            self._contar(g, j, campo, opcao)
+
+    def _ja_contado(self, campo: Campo) -> None:
+        """Tira o clique que só abriu esta lista: quem repetir vai abri-la de novo."""
+        (i, x, y), c = self.clicou_em, campo.caixa
+        folga = max(24, c.altura * 0.8) if c else 0
+        if c and 0 <= i == len(self.passos) - 1 and abs(y - c.meio) < folga and x > c.x - folga:
+            self._apagar(i)
+            self.contar(self.passos)
 
     def _contar(self, g: Gesto, j: dict, campo: Campo, valor: str) -> None:
         """Passo de escrever que não depende de comparar leituras."""
@@ -437,9 +500,10 @@ class Olheiro:
 
     def _como_esta(self, id_: str) -> dict[str, str]:
         """O que a leitura diz, menos nos campos que contaram o texto deles depois de ela começar."""
-        base, comecou = self.base.get(id_, {}), self.comecou_em[id_]
+        base, comecou, tela = self.base.get(id_, {}), self.comecou_em[id_], self.vistas[id_]
         certos = {k: base[k] for k, hora in self.certos.get(id_, {}).items() if hora > comecou and k in base}
-        return _valores(self.vistas[id_]) | certos
+        atras = base if tela.abertas else {}  # com a lista aberta, há site que esconde o resto da página
+        return atras | _valores(tela) | certos
 
     def _leitura_com(self, g: Gesto) -> Leitura | None:
         """A leitura mais perto do gesto que mostra o campo dele. O texto, o próprio campo já contou: ela só diz o nome.
@@ -558,6 +622,8 @@ class Olheiro:
             valor = escritos.get(chave) or c.valor.strip()
             if c.travado or valor == base.get(chave, "") or not valor or self.comecou_em[id_] < certos.get(chave, 0.0):
                 continue
+            if tela.abertas and chave not in base:  # a caixa de busca que apareceu junto com a lista
+                continue
             if c.caixa and tela.numa_tabela(c.caixa.x + c.caixa.largura / 2, c.caixa.meio):
                 self._entrou_na_tabela(id_)  # a caixinha que abre em cima da célula não é um campo da tela
                 continue
@@ -567,6 +633,8 @@ class Olheiro:
                 continue
             j = self.janelas[id_]
             lugar = None if c.rotulo or not c.caixa else Lugar.de(c.caixa.x + 8, c.caixa.meio, j["bounds"])
+            if tela.pagina and c.tipo == "lista":
+                self._ja_contado(c)
             self._somar(id_, Passo("escrever", c.rotulo, j.get("title", ""), valor, lugar=lugar))
             anotou = True
         if anotou or certos:
@@ -579,7 +647,7 @@ class Olheiro:
             if self.passos and self.passos[-1].alvo == NA_TABELA:
                 self.passos[-1] = replace(self.passos[-1], alvo=ITENS)
                 self.contar(self.passos)
-        elif not anotou:
+        elif not anotou and not tela.abertas:  # numa lista aberta, escrever só filtra
             self._escreveu_sem_nome(id_, SENHA if tela.foco_secreto else SEM_CAMPO)
 
     def _escreveu_sem_nome(self, id_: str, o_que: str) -> None:

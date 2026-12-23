@@ -29,5 +29,7 @@ $salvar.Add_Click({
   foreach ($c in $campos.Values) { if ($c -is [Windows.Forms.ComboBox]) { $c.SelectedIndex = -1 } else { $c.Text = '' } }
   $aviso.Text = "Pedido $($script:numero) salvo com sucesso"
 })
+# Programa lento: demora a ver o botão do mouse subir. Se nessa hora algo tapa o Salvar, o clique não vale.
+$salvar.Add_MouseDown({ Start-Sleep -Milliseconds 250 })
 $janela.Controls.Add($salvar); $janela.Controls.Add($aviso)
 [void]$janela.ShowDialog()

@@ -31,6 +31,10 @@ ITENS_DE_LISTA = {"menuitem", "option", "listitem", "treeitem"}
 # Num site, o item do menu costuma ser um bloco qualquer: dá para clicar nele, mas ele não diz que é botão.
 SEM_PAPEL = {"group", "unknown", "image", "listitem", "cell"}
 INTERATIVOS = {*TIPOS, "button", "menubutton", "menuitem", "tab", "link", "treeitem"}
+# Letras sem largura, que o site põe para guardar lugar.
+INVISIVEIS = dict.fromkeys(map(ord, "\u200b\u200c\u200d\u2060\ufeff"))
+# “Selecione...” no lugar do valor quer dizer que a lista está vazia.
+CONVITE = re.compile(r"(selecion(e|ar)|escolh(a|er)|select|choose|pesquis(e|ar)|busque|buscar|procur(e|ar)|digite)\b")
 SEM_NOME = " (sem nome)"  # o fim do nome que um campo ganha quando ninguém soube dizer qual é
 
 # Campo com um destes nomes nunca é lido, mostrado à IA ou preenchido,
@@ -73,6 +77,7 @@ class Campo:
     travado: bool = False
     caixa: Caixa | None = None
     grupo: str = ""
+    aberto: bool = False  # a lista está aberta
 
 
 @dataclass(frozen=True)
@@ -108,6 +113,7 @@ class Tela:
     site: str = ""  # o endereço inteiro, como a própria página diz
     escritos: tuple[tuple[str, Caixa], ...] = ()  # os textos da página, com o lugar de cada um
     abas: tuple[Botao, ...] = ()
+    abertas: tuple[Botao, ...] = ()  # as opções de uma lista da página que está aberta agora
     foco_na_barra: bool = False
     dentro: str = ""  # em programa com janelas dentro da janela, o título da que está na frente
     atras: tuple[str, ...] = ()  # e o das outras, que não são lidas
@@ -159,9 +165,10 @@ class Tela:
 
     def botao(self, nome: str) -> Botao | None:
         """O botão com esse nome, só se houver exatamente um."""
-        achados = [b for b in self.botoes if normalizar(b.rotulo) == normalizar(nome)]
-        achados = achados or [b for b in self.abas if normalizar(b.rotulo) == normalizar(nome)]
-        return achados[0] if len(achados) == 1 else None
+        for grupo in (self.abertas, self.botoes, self.abas):  # a lista aberta está por cima do resto
+            if achados := [b for b in grupo if normalizar(b.rotulo) == normalizar(nome)]:
+                return achados[0] if len(achados) == 1 else None
+        return None
 
 
 @dataclass
@@ -271,6 +278,44 @@ def _escolhida(no: dict) -> bool:
     return no.get("role") in ITENS_DE_LISTA and "selected" in (no.get("states") or [])
 
 
+def _opcoes(no: dict) -> list[Botao]:
+    """O que dá para escolher numa lista aberta da página."""
+    achadas = []
+    for d in _descendentes(no):
+        dito, estados = limpar_rotulo(str(d.get("name") or "").translate(INVISIVEIS)), d.get("states") or []
+        if d.get("role") == "option" and dito and d.get("ref_id"):
+            a_vista = None if "offscreen" in estados else _caixa(d)  # mais para baixo na lista, só rolando
+            achadas.append(Botao(dito, d["ref_id"], "disabled" in estados, a_vista, "option"))
+    return achadas
+
+
+def _listas_de_botao(botoes: list[Botao], textos: list[tuple[str, Caixa | None]]) -> list[_Bruto]:
+    """O site fez a lista com um botão, e não disse o nome dela: “Selecione”, com “Módulo” escrito logo acima."""
+    achadas = []
+    for b in botoes:
+        if b.papel != "menubutton" or b.travado or not (c := b.caixa) or c.largura < 100:
+            continue
+        folga = max(20, c.altura * 0.6)  # com a tela em 150%, tudo fica mais longe
+        acima = [
+            (c.y - t.base, dito) for dito, t in textos if t and -4 <= c.y - t.base <= folga and abs(t.x - c.x) <= folga
+        ]
+        if acima and (nome := limpar_rotulo(min(acima)[1])):
+            achadas.append(_Bruto({}, "lista", nome, b.rotulo, b.ref, (), c, ""))
+    return achadas
+
+
+def _valor_da_lista(b: _Bruto, textos: list[tuple[str, Caixa | None]]) -> str:
+    """Muita lista de site mostra a opção escolhida num texto solto, por cima da caixa de escrever. “Selecione...” e o
+    próprio nome dela, no lugar do valor, querem dizer que nada foi escolhido."""
+    valor, c = b.valor.strip(), b.caixa
+    if not valor and c:
+        folga = max(5, c.altura / 3)
+        dentro = [t for t, e in textos if e and abs(e.meio - c.meio) <= folga and c.x - 8 <= e.x <= c.direita + 8]
+        valor = dentro[0].strip() if len(dentro) == 1 else ""
+    limpo = normalizar(valor)
+    return "" if CONVITE.match(limpo) or limpo == normalizar(b.nome) else valor
+
+
 def limpar_rotulo(nome: str) -> str:
     """'&Cliente: *' vira 'Cliente'. O & é a tecla de atalho dos programas antigos."""
     return " ".join((nome or "").replace("&&", "\0").replace("&", "").replace("\0", "&").split()).strip(" :*")
@@ -298,6 +343,8 @@ def ler(dados: dict, rotulos: list[str] | None = None, escritos: Sequence[tuple[
     """
     brutos: list[_Bruto] = []
     botoes: list[Botao] = []
+    abertas: list[Botao] = []
+    sem_nome: list[Botao] = []  # lista de site em que nada foi escolhido ainda
     textos: list[tuple[str, Caixa | None]] = []
     secretos = 0
     vistos = fora = 0
@@ -315,7 +362,7 @@ def ler(dados: dict, rotulos: list[str] | None = None, escritos: Sequence[tuple[
         nonlocal secretos, vistos, fora, foco, no_foco, foco_secreto
         papel = no.get("role", "")
         estados = set(no.get("states") or [])
-        nome, valor = no.get("name") or "", no.get("value") or ""
+        nome, valor = (str(no.get(k) or "").translate(INVISIVEIS) for k in ("name", "value"))
         codigo = (no.get("native_id") or {}).get("value") or ""
         if "hidden" in estados:
             return
@@ -332,6 +379,9 @@ def ler(dados: dict, rotulos: list[str] | None = None, escritos: Sequence[tuple[
             celulas.append(valor or nome)
         if papel in ("table", "grid") and (area := _caixa(no)):
             tabelas.append(area)
+        if papel == "listbox" and moldura.paginas:
+            abertas.extend(_opcoes(no))
+            return
         if nome.strip() and _titulo_de_coluna(no) and len(nome) <= 60:
             colunas.append(limpar_rotulo(nome))
         tipo = TIPOS.get(papel)
@@ -342,6 +392,12 @@ def ler(dados: dict, rotulos: list[str] | None = None, escritos: Sequence[tuple[
             fora += "offscreen" in estados
             ref = no.get("ref_id") or ""
             opcoes: tuple[str, ...] = ()
+            if tipo == "lista" and moldura.paginas:
+                if "expanded" in estados:
+                    abertas.extend(_opcoes(no))
+                escrita = next((d for d in _descendentes(no) if d.get("role") == "textfield" and d.get("ref_id")), None)
+                if escrita and not nome:  # quem tem nome e valor é a caixa de escrever, que está dentro da lista
+                    ref, nome, valor = escrita["ref_id"], escrita.get("name") or "", escrita.get("value") or valor
             if tipo == "lista":
                 opcoes = tuple(
                     dict.fromkeys(
@@ -370,6 +426,8 @@ def ler(dados: dict, rotulos: list[str] | None = None, escritos: Sequence[tuple[
             guardado = bool(menu) and papel == "menuitem" and not _caixa(no)  # item de menu fechado não tem lugar
             travado = "disabled" in estados
             botoes.append(Botao(limpar_rotulo(nome), no["ref_id"], travado, _caixa(no), papel, menu, guardado))
+        elif papel == "menubutton" and moldura.paginas and no.get("ref_id"):
+            sem_nome.append(Botao("", no["ref_id"], "disabled" in estados, _caixa(no), papel))
         elif papel in ("statictext", "heading", "text", "label") and (nome or valor):
             textos.append((nome or valor, _caixa(no)))
         elif moldura.paginas and papel in SEM_PAPEL and no.get("ref_id"):
@@ -395,6 +453,13 @@ def ler(dados: dict, rotulos: list[str] | None = None, escritos: Sequence[tuple[
         visitar(raiz, "")
     foco = moldura.foco or foco
 
+    if moldura.paginas:
+        brutos += _listas_de_botao([*botoes, *sem_nome], textos)
+        for b in brutos:
+            if b.tipo == "lista":
+                b.valor = _valor_da_lista(b, textos)
+                if b.valor and b.nome.endswith(f" {b.valor}"):  # depois de escolher, o site junta os dois no nome
+                    b.nome = b.nome.removesuffix(b.valor).rstrip(" :*")
     brutos = _ordem_de_leitura(brutos)
     # Da imagem, só interessa o que a acessibilidade não contou: nem o valor dos campos, nem o nome dos botões.
     contados = [c for c in (*(b.caixa for b in brutos + botoes), *tabelas, *(c for _, c in textos)) if c]
@@ -439,6 +504,7 @@ def ler(dados: dict, rotulos: list[str] | None = None, escritos: Sequence[tuple[
                 travado=bool(b.estados & {"disabled", "readonly"}),
                 caixa=b.caixa,
                 grupo=b.grupo,
+                aberto="expanded" in b.estados,
             )
         )
     if rotulos:
@@ -475,6 +541,7 @@ def ler(dados: dict, rotulos: list[str] | None = None, escritos: Sequence[tuple[
         site=site if site.startswith("http") else "",
         escritos=tuple((" ".join(t.split()), c) for t, c in textos if c and t.strip()) if moldura.paginas else (),
         abas=tuple(moldura.abas),
+        abertas=tuple(abertas),
         foco_na_barra=bool(moldura.foco),
         dentro=next((nome for nome in internas if nome), ""),
         atras=tuple(dict.fromkeys(nome for nome in de_tras if nome)),

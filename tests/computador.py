@@ -5,9 +5,11 @@ import time
 
 from arvores import no, texto
 
+from piko.mao import ErroMao
 from piko.teclado import Gesto
 
 ENDERECO = "https://app.saibweb.com.br"
+LISTA = "Escolha um módulo do sistema"
 MOLDURA = {"x": 0, "y": 0, "width": 1000, "height": 700}
 
 
@@ -24,6 +26,8 @@ class Computador:
         self.diario = []  # o que chegou às mãos do Piko
         self.pergunta = self.protege = False  # o que o Excel faz ao abrir um arquivo da internet
         self.extensao, self.salvos = "txt", []
+        self.modulos, self.modulo, self.filtro = (), "", ""  # a lista que o próprio site desenha
+        self.aberta, self.de_botao = False, False
 
     # --- janelas ---
 
@@ -109,8 +113,22 @@ class Computador:
                 ("De", "textfield", 40, 220),
                 ("Até", "textfield", 260, 220),
                 ("Exportar para Excel", "button", 40, 280),
+                *([(LISTA, "lista", 40, 360)] if self.modulos else []),
+                *((f"opção {nome}", "option", 40, 400 + 30 * i) for i, nome in enumerate(self.as_opcoes())),
             ],
         }[pagina]
+
+    def as_opcoes(self):
+        return [m for m in self.modulos if self.filtro.lower() in m.lower()] if self.aberta else []
+
+    def lista(self, x, y):
+        """Uma de duas: a caixa de escrever, bem fina, com o que foi escolhido num texto solto ao lado, ou um botão. Com
+        a lista do botão aberta, o resto da página some para quem lê a tela."""
+        estado = "expanded" if self.aberta else "collapsed"
+        if self.de_botao:
+            return [texto(LISTA, x, y - 28), no("menubutton", self.modulo or "\u200b", x, y, 300, ref_id="@s:lista")]
+        caixa = no("combobox", LISTA, x + 8, y, 4, ref_id="@s:lista", states=[estado], value=self.filtro)
+        return [texto(LISTA, x, y - 28), caixa, texto(self.modulo or "Selecione...", x + 8, y)]
 
     def arvore(self, id_, prazo_ms=0):
         j = self.de(id_)
@@ -130,10 +148,14 @@ class Computador:
         moldura = [
             no("textfield", "Barra de endereço e de pesquisa", 200, 40, 500, ref_id="@s:barra", value=escrito, **barra)
         ]
-        dentro = []
+        dentro, opcoes = [], []
         for nome, papel, x, y in self.itens(j):
             foco = {"states": ["focused"]} if nome == self.foco else {}
-            if papel == "bloco":
+            if papel == "option":
+                opcoes.append(no("option", nome[6:], x, y, 300, 30, ref_id=f"@s:{nome}"))
+            elif papel == "lista":
+                dentro += self.lista(x, y)
+            elif papel == "bloco":
                 dentro.append(
                     no("group", "", x, y, 100, 30, ref_id=f"@s:{nome}", children=[texto(nome, x + 10, y + 8)])
                 )
@@ -146,6 +168,9 @@ class Computador:
                 dentro.append(no("textfield", nome, x, y, 200, ref_id=f"@s:{nome}", **valor, **foco))
             else:
                 dentro.append(no(papel, nome, x, y, 160, ref_id=f"@s:{nome}"))
+        if opcoes:
+            aberta = no("listbox", "", 40, 400, 300, 30 * len(opcoes), children=opcoes)
+            dentro = [aberta] if self.de_botao else [*dentro, aberta]
         pagina = no("document", j["title"].removesuffix(" - Google Chrome"), 0, 90, 1000, 610, children=dentro)
         pagina |= {
             "native_id": {"kind": "automation_id", "value": "RootWebArea"},
@@ -158,6 +183,9 @@ class Computador:
         return [*menu, no("textfield", "Editor de texto", 0, 60, 1000, 600, ref_id="@s:nota", value=j["texto"])]
 
     def acionar(self, nome):
+        if nome.startswith("opção "):
+            self.modulo = nome[6:]
+        self.aberta, self.filtro = nome == LISTA and not self.aberta, ""
         if nome == "Entrar" and self.senha:
             self.logado, self.senha = True, ""
             self.ir_para(ENDERECO + "/inicio")
@@ -186,14 +214,17 @@ class Computador:
 
     # --- as mãos do Piko ---
 
+    def escolher(self, ref, valor):
+        raise ErroMao("INVALID_ARGS", "esta lista não deixa")
+
     def clicar(self, ref):
         self.diario.append(("clicar", ref[3:]))
         self.acionar(ref[3:])
 
     def clicar_no_ponto(self, x, y, botao="left", vezes=1):
-        nome = next(
-            (n for n, _, bx, by in self.itens(self.de(self.frente)) if bx <= x <= bx + 100 and by <= y <= by + 30), ""
-        )
+        largo = lambda papel: 300 if papel in ("lista", "option") else 100  # noqa: E731
+        itens = self.itens(self.de(self.frente))
+        nome = next((n for n, papel, bx, by in itens if bx <= x <= bx + largo(papel) and by <= y < by + 30), "")
         self.diario.append(("ponto", nome))
         self.acionar(nome)
 
@@ -201,6 +232,9 @@ class Computador:
         self.foco = ref[3:]
 
     def digitar(self, valor, pid):
+        if self.aberta:
+            self.filtro = valor
+            return
         self.diario.append(("digitar", self.foco, valor))
         self.valores[self.foco] = valor
 
@@ -209,6 +243,7 @@ class Computador:
 
     def teclas(self, teclas, id_, trazer=True):
         self.diario.append(("teclas", teclas))
+        self.aberta, self.filtro = self.aberta and teclas != "escape", ""
         if teclas == "ctrl+s":
             self.salvar(self.de(id_))
 
@@ -267,6 +302,24 @@ class Pessoa:
         self.ver(Gesto("clique", j["id"], x + 20, y + 12, nome if papel else "", papel, hora=time.monotonic()))
         self.espera(0.03)
         self.pc.acionar(nome)
+        self.espera()
+
+    def escolhe(self, opcao, filtro="", rapida=False):
+        """Abre a lista do site pela seta, longe de onde se escreve. Clica na opção, ou filtra e dá Enter."""
+        id_ = self.pc.frente
+        self.ver(Gesto("clique", id_, 240, 372, hora=time.monotonic()))
+        self.espera(0.03)
+        self.pc.aberta = True
+        self.espera(0 if rapida else 0.25)
+        if filtro:
+            self.pc.filtro = filtro
+            self.ver(Gesto("digitou", id_, hora=time.monotonic()))
+            self.espera(0.15)
+            self.ver(Gesto("teclas", id_, teclas="enter", hora=time.monotonic()))
+        else:
+            y = 412 + 30 * self.pc.as_opcoes().index(opcao)
+            self.ver(Gesto("clique", id_, 60, y, opcao, "listitem", hora=time.monotonic()))
+        self.pc.acionar(f"opção {opcao}")
         self.espera()
 
     def escreve(self, campo, valor):

@@ -157,6 +157,7 @@ modulo.ler_chave = lambda conta="anthropic": "abc"
 qt = QApplication([])
 a = modulo.Assistente(cliente=anthropic.Anthropic(api_key="teste", base_url=url), mao=MaoFalsa())
 a.config.escuta, a.config.apresentado, a.config.falar, a.config.microfone_ligado = "gemini", True, False, True
+a._ha_microfone = lambda: True  # neste computador não há nenhum
 a._ajustar_atencao()
 a.respondeu.connect(lambda t: marca("Piko respondeu", t))
 a.mostrar()

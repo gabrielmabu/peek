@@ -1,0 +1,112 @@
+name: Passos
+on:
+  push:
+    branches: [demo]
+permissions:
+  contents: read
+concurrency:
+  group: demo
+  cancel-in-progress: true
+jobs:
+  passos:
+    strategy:
+      fail-fast: false
+      matrix:
+        escala: [100]
+        roteiro: ["listas_windows.py", "passo_a_passo_windows.py", "ensinar_windows.py", "grade_antiga_windows.py", "antigo_windows.py"]
+        include:
+          - { escala: 150, roteiro: "passo_a_passo_windows.py" }
+    runs-on: windows-latest
+    timeout-minutes: 14
+    env: { PYTHONUTF8: "1", PYTHONUNBUFFERED: "1" }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.13" }
+      - run: pip install -e ".[assistente]" pytest
+      - run: npm install -g agent-desktop@1.4.1
+      - shell: pwsh
+        run: |
+          New-Item -Path HKLM:\SOFTWARE\Policies\Microsoft\Edge -Force | New-ItemProperty -Name HideFirstRunExperience -Value 1 -PropertyType DWORD | Out-Null
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force; Start-Sleep 2
+          $env:FOTOS = "$env:RUNNER_TEMP\fotos"; mkdir $env:FOTOS | Out-Null
+          $env:PIKO_PASTA = "$env:RUNNER_TEMP\piko"; mkdir $env:PIKO_PASTA | Out-Null
+          $env:SAIDA = "$env:PIKO_PASTA\saida.jsonl"
+          if ('${{ matrix.escala }}' -ne '100') { python tests/e2e/escala_windows.py ${{ matrix.escala }} }
+          python tests/e2e/${{ matrix.roteiro }}
+          exit $LASTEXITCODE
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "fotos-${{ matrix.roteiro }}-${{ matrix.escala }}", path: "${{ runner.temp }}/fotos" }
+  mascote:
+    strategy:
+      fail-fast: false
+      matrix:
+        vez: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    runs-on: windows-latest
+    timeout-minutes: 14
+    env: { PYTHONUTF8: "1", PYTHONUNBUFFERED: "1" }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.13" }
+      - run: pip install -e ".[assistente]" pytest
+      - run: npm install -g agent-desktop@1.4.1
+      - shell: pwsh
+        run: |
+          New-Item -Path HKLM:\SOFTWARE\Policies\Microsoft\Edge -Force | New-ItemProperty -Name HideFirstRunExperience -Value 1 -PropertyType DWORD | Out-Null
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force; Start-Sleep 2
+          $env:FOTOS = "$env:RUNNER_TEMP\fotos"; mkdir $env:FOTOS | Out-Null
+          $env:PIKO_PASTA = "$env:RUNNER_TEMP\piko"; mkdir $env:PIKO_PASTA | Out-Null
+          $env:SAIDA = "$env:PIKO_PASTA\saida.jsonl"
+          python tests/e2e/mascote_windows.py
+          exit $LASTEXITCODE
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "fotos-mascote-${{ matrix.vez }}", path: "${{ runner.temp }}/fotos" }
+  testes:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    env: { PYTHONUTF8: "1", PYTHONUNBUFFERED: "1" }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.13" }
+      - run: pip install -e ".[assistente]" pytest
+      - run: pytest -q --durations=8
+  monta:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env: { PYTHONUTF8: "1", PYTHONUNBUFFERED: "1" }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.13" }
+      - run: pip install -e ".[assistente]" pyinstaller
+      - run: npm install agent-desktop@1.4.1 --prefix ferramenta
+      - name: Monta o programa e o instalador
+        shell: pwsh
+        run: |
+          $env:AGENT_DESKTOP = "$PWD\ferramenta\node_modules\agent-desktop\bin"
+          pyinstaller instalador/piko.spec --noconfirm --log-level WARN; if ($LASTEXITCODE) { exit 1 }
+          Copy-Item LICENSE, LICENCAS.md dist\Piko
+          $env:VERSAO = python -c "import piko; print(piko.__version__)"
+          iscc /Q instalador\piko.iss; if ($LASTEXITCODE) { exit 1 }
+      - name: Instala e abre
+        shell: pwsh
+        run: |
+          Start-Process .\Piko-instalador.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
+          $casa = "$env:LOCALAPPDATA\Programs\Piko"
+          $partes = & "$casa\piko-terminal.exe" diagnostico; if ($LASTEXITCODE) { exit 1 }
+          $partes | Out-Host
+          if ($partes -match 'FALTA') { Write-Error "Falta uma parte no programa montado"; exit 1 }
+          mkdir "$env:APPDATA\piko" -Force | Out-Null
+          Set-Content "$env:APPDATA\piko\assistente.json" '{"celular": true, "apresentado": true}'
+          $app = Start-Process "$casa\Piko.exe" -PassThru
+          Start-Sleep 12
+          if ($app.HasExited) { Write-Error "O Piko fechou sozinho"; exit 1 }
+          $pagina = (Invoke-WebRequest http://127.0.0.1:7456/ -UseBasicParsing).Content
+          if ($pagina -notmatch '<title>Piko</title>') { Write-Error "A página do celular não abriu"; exit 1 }
+          Write-Output "A página do celular abriu"
+      - uses: actions/upload-artifact@v4
+        with: { name: Piko-instalador, path: Piko-instalador.exe }
