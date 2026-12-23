@@ -1,0 +1,62 @@
+name: Piko para celular
+on:
+  push:
+    paths: ["celular/**", ".github/workflows/celular.yml"]
+  pull_request:
+    paths: ["celular/**", ".github/workflows/celular.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: celular-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  montar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run: { working-directory: celular }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('celular/**/*.gradle.kts', 'celular/gradle/wrapper/*') }}
+      - name: Testes, análise e APK
+        run: |
+          export JAVA_HOME=$JAVA_HOME_21_X64
+          yes 2>/dev/null | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          ./gradlew --no-daemon :nucleo:test :app:lintDebug :app:assembleDebug :app:assembleRelease :mentira:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with: { name: Piko-celular, path: celular/app/build/outputs/apk/release/*.apk }
+      - uses: actions/upload-artifact@v4
+        with: { name: apks-de-teste, path: celular/**/outputs/apk/**/*debug.apk }
+
+  aparelho:
+    name: Android ${{ matrix.android }}
+    needs: montar
+    strategy:
+      fail-fast: false
+      matrix:
+        android: [30, 34, 36]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with: { name: apks-de-teste, path: apks }
+      - name: Liga o celular de teste
+        run: |
+          sudo chmod 666 /dev/kvm
+          celular/testes/emulador.sh ${{ matrix.android }}
+      - name: Banco e mensageiro de mentira, câmera, arquivos e voz
+        run: python3 celular/testes/e2e.py apks
+        env: { FOTOS: fotos }
+      - if: always()
+        run: |
+          adb logcat -d > fotos/logcat.txt || true
+          cp emulador.log fotos/ || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "fotos-android-${{ matrix.android }}", path: fotos, if-no-files-found: ignore }

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nome">Piko</string>
+    <string name="resumo">Usa os aplicativos por você, quando você pede</string>
+    <string name="servico">O Piko lê a tela e toca nela para fazer o que você pediu, como abrir um aplicativo, escrever uma mensagem ou preparar um Pix.\n\nEle só lê a tela enquanto atende um pedido seu. O texto dela vai para a inteligência artificial que você escolheu.\n\nPagar, enviar e apagar sempre abrem um cartão para você decidir. Senha, digital e rosto são só com você.</string>
+</resources>

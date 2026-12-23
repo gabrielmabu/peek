@@ -22,6 +22,24 @@ fun respostaFalada(texto: String, cartao: Cartao): Boolean? {
 
 fun mandouParar(texto: String) = semNome(texto) in PARAR
 
+/** Como o nome soa. A transcrição não sabe se é Vitor ou Victor, Luis ou Luiz. */
+private fun som(nome: String) = listOf(
+    "ph" to "f", "th" to "t", "ct" to "t", "ck" to "c", "k" to "c", "y" to "i", "w" to "v", "z\\b" to "s", "([a-z])\\1" to "$1", "\\bh" to "",
+).fold(normalizar(nome)) { texto, (de, para) -> texto.replace(Regex(de), para) }
+
+/** Quem combina com o nome falado, com o mais parecido primeiro. */
+fun acharContatos(nome: String, agenda: List<Contato>): List<Contato> {
+    for (jeito in listOf<(String) -> String>({ normalizar(it) }, ::som)) {
+        val procurado = jeito(nome)
+        val achados = agenda.filter { c -> procurado.isNotEmpty() && jeito(c.nome).split(' ').let { dele -> procurado.split(' ').all { p -> dele.any { it.startsWith(p) } } } }
+        if (achados.isNotEmpty()) {
+            return achados.distinctBy { it.telefone.filter(Char::isDigit).takeLast(8) }
+                .sortedBy { c -> jeito(c.nome).let { if (it == procurado) 0 else if ("$it ".startsWith("$procurado ")) 1 else 2 } }
+        }
+    }
+    return emptyList()
+}
+
 /** O cartão em voz alta: o título e o que importa conferir de ouvido. */
 fun Cartao.falado(): String {
     val importa = detalhes.filter { (rotulo, _) -> rotulo in setOf("Para", "Valor", "Mensagem", "Aplicativo", "Endereço", "Texto") }

@@ -14,6 +14,7 @@ interface Aparelho {
 
     fun enter(no: No): Boolean
 
+    /** Se o pedaço não é uma lista, passa o dedo nele, como quem rola a página. */
     fun rolar(no: No, direcao: Direcao): Boolean
 
     fun arrastar(no: No, direcao: Direcao): Boolean
@@ -32,8 +33,8 @@ interface Aparelho {
     /** Devolve vazio se abriu, ou o que impediu. */
     fun abrir(destino: Destino): String
 
-    /** null quando a pessoa não deu acesso aos contatos. */
-    fun contatos(nome: String): List<Contato>?
+    /** A agenda inteira, ou null quando a pessoa não deu acesso. */
+    fun contatos(): List<Contato>?
 
     /** null quando a pessoa não deu acesso aos arquivos. Os mais novos vêm primeiro. */
     fun arquivos(nome: String, tipo: String): List<Arquivo>?

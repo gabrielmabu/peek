@@ -1,0 +1,181 @@
+package piko.celular
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import java.util.Locale
+
+/** Ouve e fala com o que o Android já tem. Só a linha principal usa. */
+class Voz(private val contexto: Context) {
+    private val principal = Handler(Looper.getMainLooper())
+    private var ouvido: SpeechRecognizer? = null
+    private val naFila = mutableListOf<String>()
+    private var pronta = false
+    private var falando = 0
+    private var aoCalar: (() -> Unit)? = null
+    private val som = contexto.getSystemService(AudioManager::class.java)
+    private val jeito = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+    private val foco = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK).setAudioAttributes(jeito).build()
+    private var boca: TextToSpeech? = null
+
+    val ouvindo get() = ouvido != null
+
+    fun podeOuvir() = contexto.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    // --- falar ---
+
+    /** Acordar a voz do Android leva quase um segundo: melhor começar enquanto a pessoa ainda fala. */
+    fun preparar() {
+        if (boca == null) boca = TextToSpeech(contexto) { estado -> principal.post { nasceu(estado == TextToSpeech.SUCCESS) } }
+    }
+
+    private fun nasceu(certo: Boolean) {
+        val boca = boca
+        if (!certo || boca == null) {
+            falando = 0
+            naFila.clear()
+            calou()
+            return
+        }
+        boca.language = Locale.forLanguageTag("pt-BR")
+        boca.setAudioAttributes(jeito)
+        boca.setOnUtteranceProgressListener(
+            object : UtteranceProgressListener() {
+                override fun onStart(id: String?) = Unit
+
+                override fun onDone(id: String?) = acabouUma()
+
+                @Deprecated("O Android ainda chama este em aparelho antigo.")
+                override fun onError(id: String?) = acabouUma()
+
+                private fun acabouUma() {
+                    principal.post {
+                        falando = maxOf(falando - 1, 0)
+                        if (falando == 0) calou()
+                    }
+                }
+            },
+        )
+        pronta = true
+        naFila.forEach(::soltar)
+        naFila.clear()
+    }
+
+    fun falar(frase: String) {
+        val limpa = frase.replace(Regex("[*_#`]"), "")
+        falando++
+        preparar()
+        if (pronta) soltar(limpa) else naFila += limpa
+    }
+
+    private fun soltar(frase: String) {
+        som.requestAudioFocus(foco)
+        boca?.speak(frase, TextToSpeech.QUEUE_ADD, null, "piko-${System.nanoTime()}")
+    }
+
+    fun calar() {
+        naFila.clear()
+        falando = 0
+        aoCalar = null
+        boca?.stop()
+        som.abandonAudioFocusRequest(foco)
+    }
+
+    /** Faz algo quando a fala acabar, ou já, se ninguém está falando. */
+    fun quandoCalar(faz: () -> Unit) {
+        aoCalar = faz
+        if (falando == 0) calou()
+    }
+
+    private fun calou() {
+        som.abandonAudioFocusRequest(foco)
+        aoCalar.also { aoCalar = null }?.invoke()
+    }
+
+    // --- ouvir ---
+
+    /** Abre o microfone para uma frase. `fim` recebe o texto, ou o que impediu de entender. */
+    fun ouvir(parcial: (String) -> Unit, volume: (Float) -> Unit, fim: (texto: String, problema: String) -> Unit) {
+        pararDeOuvir()
+        if (!SpeechRecognizer.isRecognitionAvailable(contexto)) {
+            return fim("", "Este celular não tem reconhecimento de fala. Instale o aplicativo Google, ou segure o mascote para escrever.")
+        }
+        val novo = SpeechRecognizer.createSpeechRecognizer(contexto)
+        ouvido = novo
+        fun terminar(texto: String, problema: String = "") {
+            if (ouvido !== novo) return
+            pararDeOuvir()
+            fim(texto, problema)
+        }
+        novo.setRecognitionListener(
+            object : RecognitionListener {
+                override fun onReadyForSpeech(dados: Bundle?) = Unit
+
+                override fun onBeginningOfSpeech() = Unit
+
+                override fun onRmsChanged(db: Float) = volume((db / 10f).coerceIn(0f, 1f))
+
+                override fun onBufferReceived(som: ByteArray?) = Unit
+
+                override fun onEndOfSpeech() = Unit
+
+                override fun onEvent(tipo: Int, dados: Bundle?) = Unit
+
+                override fun onPartialResults(dados: Bundle?) = frase(dados).let { if (it.isNotEmpty()) parcial(it) }
+
+                override fun onResults(dados: Bundle?) = terminar(frase(dados))
+
+                override fun onError(codigo: Int) = terminar("", problema(codigo))
+            },
+        )
+        novo.startListening(
+            Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR").putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, contexto.packageName)
+                .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L),
+        )
+    }
+
+    private fun frase(dados: Bundle?) = dados?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty().trim()
+
+    fun pararDeOuvir() {
+        ouvido?.let {
+            ouvido = null
+            it.cancel()
+            it.destroy()
+        }
+    }
+
+    /** Silêncio não é problema: vazio só fecha o microfone. */
+    private fun problema(codigo: Int) = when (codigo) {
+        SpeechRecognizer.ERROR_SPEECH_TIMEOUT, SpeechRecognizer.ERROR_NO_MATCH -> ""
+        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Estou sem internet para entender a sua fala."
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Falta a permissão do microfone. Abra o Piko para liberar."
+        SpeechRecognizer.ERROR_AUDIO, SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "O microfone está ocupado. Tente de novo."
+        ERRO_IDIOMA, ERRO_IDIOMA_AUSENTE -> "O reconhecimento de fala deste celular ainda não tem português. Instale o idioma nos ajustes do Google."
+        else -> "Não entendi. Toque em mim e tente de novo."
+    }
+
+    fun encerrar() {
+        pararDeOuvir()
+        calar()
+        boca?.shutdown()
+    }
+
+    private companion object {
+        const val ERRO_IDIOMA = 12 // SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED, do Android 12
+        const val ERRO_IDIOMA_AUSENTE = 13
+    }
+}

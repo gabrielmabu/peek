@@ -394,8 +394,12 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
         val no = item?.no ?: tela.foto.raizes.lastOrNull() ?: throw NaoDeu("não há o que rolar aqui")
         if (item != null) licenca(tela)
         val (mesmo, juizo) = permitir(tela, item, Gesto.ARRASTAR)
-        if (!celular.arrastar(mesmo?.no ?: no, direcao)) throw NaoDeu("o celular não deixou arrastar")
-        if (item != null) anotarConclusao(juizo)
+        if (item == null) {
+            if (!celular.rolar(no, direcao)) throw NaoDeu("esta tela não rola")
+            return "rolei"
+        }
+        if (!celular.arrastar(mesmo!!.no, direcao)) throw NaoDeu("o celular não deixou arrastar")
+        anotarConclusao(juizo)
         return "arrastei"
     }
 
@@ -434,11 +438,11 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
         return "abri o ${app.nome}"
     }
 
-    private fun abrir(destino: Destino, oque: String): String {
+    private fun abrir(destino: Destino, oque: String, mudaATela: Boolean = true): String {
         val antes = ler().forma
         celular.abrir(destino).takeIf { it.isNotEmpty() }?.let { throw NaoDeu(it) }
         agiu = true
-        for (i in 1..15) {
+        for (i in 1..if (mudaATela) 15 else 1) {
             celular.dormir(300)
             if (ler().forma != antes) break
         }
@@ -483,20 +487,21 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
     private fun alarme(hora: String, minutos: Double, nome: String): String {
         if (hora.isNotEmpty()) {
             val (h, m) = Regex("([01]?\\d|2[0-3]):([0-5]\\d)").matchEntire(hora)?.destructured ?: throw NaoDeu("a hora precisa ser HH:MM")
-            abrir(Destino.Alarme(h.toInt(), m.toInt(), nome), "o relógio")
+            abrir(Destino.Alarme(h.toInt(), m.toInt(), nome), "o relógio", mudaATela = false)
             return "criei o despertador das $hora"
         }
         if (minutos !in 0.1..1440.0) throw NaoDeu("diga quantos minutos, até um dia")
-        abrir(Destino.Contagem((minutos * 60).roundToInt(), nome), "o relógio")
+        abrir(Destino.Contagem((minutos * 60).roundToInt(), nome), "o relógio", mudaATela = false)
         return "comecei a contar ${if (minutos % 1 == 0.0) minutos.toInt() else minutos} minutos"
     }
 
     // --- contatos ---
 
     private fun JsonObjectBuilder.procurarContato(nome: String) {
-        val achados = celular.contatos(nome) ?: throw NaoDeu(
+        val agenda = celular.contatos() ?: throw NaoDeu(
             "a pessoa não me deu acesso aos contatos. Procure o nome dentro do aplicativo, ou peça para ela liberar abrindo o Piko",
         )
+        val achados = acharContatos(nome, agenda)
         if (achados.isEmpty()) throw NaoDeu("não achei “$nome” nos contatos")
         putJsonArray("contatos") {
             for (contato in achados.take(8)) {
@@ -639,7 +644,7 @@ class Ferramentas(private val celular: Aparelho, private val pessoa: Pessoa, pri
     private fun sairDeCena(nome: String, copiar: String): String {
         val app = escolherApp(nome)
         val texto = comTelefone(copiar)
-        val detalhes = listOf("Aplicativo" to app.nome, "Vou copiar" to texto.ifEmpty { "nada" }, "Depois" to "toque no aviso para me ligar de novo")
+        val detalhes = listOf("Aplicativo" to app.nome, "Vou copiar" to texto.ifEmpty { "nada" }, "Depois" to "abra o Piko para me ligar de novo")
         if (pessoa.autorizar(Cartao("Eu me desligo e você termina?", detalhes, sim = "Pode")) == Resposta.NAO) {
             throw NaoDeu("a pessoa preferiu não")
         }

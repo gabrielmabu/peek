@@ -63,6 +63,21 @@ class ConversaTeste {
         assertEquals("Enviar? Para: Maria Silva. Mensagem: Chego às 8.", cartao.falado())
     }
 
+    @Test
+    fun `acha o contato pelo som do nome`() {
+        val agenda = listOf(
+            Contato("Ana Victoria", "11 91111-1111"), Contato("Victor Hugo", "11 92222-2222"), Contato("Luiz", "11 93333-3333"),
+            Contato("Luiz Souza", "11 94444-4444"), Contato("Mãe", "11 95555-5555"), Contato("Luiz", "+55 11 93333-3333"),
+        )
+        fun achar(nome: String) = acharContatos(nome, agenda).map { it.nome }
+        assertEquals(listOf("Victor Hugo"), achar("Vitor Hugo"))
+        assertEquals(listOf("Luiz", "Luiz Souza"), achar("Luis"))
+        assertEquals(listOf("Luiz Souza"), achar("souza luiz"))
+        assertEquals(listOf("Mãe"), achar("mae"))
+        assertEquals(emptyList(), achar("Pedro"))
+        assertEquals(emptyList(), achar(""))
+    }
+
     private class PresencaDeMentira : Presenca {
         val falas = mutableListOf<String>()
         val fim = CountDownLatch(1)

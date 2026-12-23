@@ -113,7 +113,7 @@ open class CelularDeMentira(var tela: Foto) : Aparelho {
         return ""
     }
 
-    override fun contatos(nome: String) = agenda?.filter { contem(nome, it.nome) }
+    override fun contatos() = agenda
 
     override fun arquivos(nome: String, tipo: String) = guardados?.filter { normalizar(nome) in normalizar(it.nome) }
 

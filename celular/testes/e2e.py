@@ -1,0 +1,589 @@
+"""O Piko num Android de verdade, com aplicativos de mentira e uma IA de roteiro.
+
+A IA daqui só repete o que cada cenário manda. A pessoa também é o teste: um cartão só se aprova com um toque na tela,
+no lugar do botão, como o dedo faria.
+"""
+
+import base64
+import json
+import os
+import queue
+import re
+import shlex
+import subprocess
+import sys
+import threading
+import time
+import traceback
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+PIKO = "io.github.gabrielmabu.piko"
+SERVICO = f"{PIKO}/piko.celular.PikoServico"
+BANCO, MENSAGEIRO = "br.ficticio.banco", "br.ficticio.mensageiro"
+PORTA = 8765
+FOTOS = Path(os.environ.get("FOTOS", "fotos"))
+FOTOS.mkdir(parents=True, exist_ok=True)
+problemas = []
+
+
+# --- o celular ---
+
+
+def adb(*partes, segundos=60):
+    feito = subprocess.run(["adb", *partes], capture_output=True, timeout=segundos)
+    return (feito.stdout + feito.stderr).decode("utf-8", "replace").strip()
+
+
+def celular(*partes):
+    return adb("shell", shlex.join(partes))
+
+
+def toque(ponto):
+    celular("input", "tap", *map(str, ponto))
+
+
+def fotografar(nome):
+    imagem = subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True, timeout=60).stdout
+    (FOTOS / f"{nome}.png").write_bytes(imagem)
+
+
+class Diario:
+    """O que o Piko e os aplicativos de mentira contam, na ordem em que acontece."""
+
+    def __init__(self):
+        filtro = ["PikoTeste:I", "BancoTeste:I", "MensagemTeste:I"]
+        comando = ["adb", "logcat", "-v", "tag", "-T", "1", "-s", *filtro]
+        self.linhas, self.chegou = [], threading.Condition()
+        self.processo = subprocess.Popen(comando, stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
+        threading.Thread(target=self._ler, daemon=True).start()
+
+    def _ler(self):
+        for linha in self.processo.stdout:
+            if achado := re.match(r"I/(\w+)\s*: (.*)", linha):
+                de, texto = achado.groups()
+                with self.chegou:
+                    self.linhas.append((de, json.loads(texto) if de == "PikoTeste" else texto))
+                    self.chegou.notify_all()
+
+    def procurar(self, de, serve, desde):
+        return next((texto for quem, texto in self.linhas[desde:] if quem == de and serve(texto)), None)
+
+    def ultima(self, de, comeco):
+        return next(texto for quem, texto in reversed(self.linhas) if quem == de and texto.startswith(comeco))
+
+    def esperar(self, de, serve, desde, segundos=40):
+        with self.chegou:
+            self.chegou.wait_for(lambda: self.procurar(de, serve, desde) is not None, segundos)
+            return self.procurar(de, serve, desde)
+
+
+# --- a IA de roteiro ---
+
+
+def usar(nome, **dados):
+    return {"nome": nome, "dados": dados}
+
+
+def tocar(alvo):
+    return usar("tocar", alvo=alvo, segurar=False)
+
+
+def escrever(alvo, texto):
+    return usar("escrever", alvo=alvo, texto=texto, enter=False)
+
+
+class Roteiro:
+    """Responde como a API do Claude, com a próxima ação do cenário."""
+
+    def __init__(self):
+        self.pedidos = queue.Queue()
+        self.recebido = []  # tudo o que o Piko mandou para a IA, como texto
+        self.imagens = []
+        self.passos = None
+        self.vez = 0
+
+    def comecar(self, passos):
+        self.recebido.clear()
+        self.imagens.clear()
+        self.passos = passos
+
+    def responder(self, corpo):
+        ultima = corpo["messages"][-1]["content"]
+        blocos = ultima if isinstance(ultima, list) else [{"type": "text", "text": ultima}]
+        textos = []
+        for bloco in blocos:
+            for parte in bloco["content"] if bloco["type"] == "tool_result" else [bloco]:
+                if parte["type"] == "image":
+                    self.imagens.append(base64.b64decode(parte["source"]["data"]))
+                else:
+                    textos.append(parte["text"])
+        texto = "\n".join(textos)
+        self.recebido.append(texto)
+        print("   IA leu:", texto[:700].replace("\n", " "), flush=True)
+        self.vez += 1
+        try:
+            passo = next(self.passos) if len(self.recebido) == 1 else self.passos.send(texto)
+        except StopIteration:
+            passo = "Acabou o roteiro."
+        print("   IA fez:", json.dumps(passo, ensure_ascii=False), flush=True)
+        if isinstance(passo, str):
+            blocos, fim = [{"type": "text", "text": passo}], "end_turn"
+        else:
+            blocos = [{"type": "tool_use", "id": f"toolu_{self.vez}", "name": passo["nome"], "input": passo["dados"]}]
+            fim = "tool_use"
+        return {
+            "id": f"msg_{self.vez}",
+            "type": "message",
+            "role": "assistant",
+            "model": corpo["model"],
+            "content": blocos,
+            "stop_reason": fim,
+            "usage": {"input_tokens": 100, "output_tokens": 20},
+        }
+
+
+roteiro = Roteiro()
+
+
+class Servidor(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def do_POST(self):
+        corpo = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        resposta = json.dumps(roteiro.responder(corpo)).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(resposta)))
+        self.end_headers()
+        self.wfile.write(resposta)
+
+    def log_message(self, *_):
+        pass
+
+
+# --- a pessoa ---
+
+
+class Pessoa:
+    """Pede, lê o cartão, toca, digita a senha. O que ela vê é o que o Piko pôs na tela."""
+
+    def __init__(self, diario):
+        self.diario = diario
+        self.desde = 0
+
+    def pedir(self, texto, passos):
+        roteiro.comecar(passos)
+        self.desde = len(self.diario.linhas)
+        self.falar(texto)
+
+    def falar(self, texto):
+        print("   PESSOA:", texto, flush=True)
+        recado("--es", "pedido", texto)
+
+    def _proximo(self, tipo, segundos=40):
+        achado = self.diario.esperar("PikoTeste", lambda t: t["tipo"] == tipo, self.desde, segundos)
+        if achado:
+            posicao = next(n for n, (_, t) in enumerate(self.diario.linhas) if n >= self.desde and t is achado)
+            self.desde = posicao + 1
+            print(f"   {tipo.upper()}:", json.dumps(achado, ensure_ascii=False), flush=True)
+        return achado
+
+    def cartao(self):
+        return self._proximo("cartao")
+
+    def espera(self):
+        return self._proximo("espera")
+
+    def aprovar(self, cartao):
+        toque(cartao["botoes"][1])
+
+    def recusar(self, cartao):
+        toque(cartao["botoes"][0])
+
+    def terminar(self):
+        """Espera o Piko acabar e devolve tudo o que ele disse."""
+        inicio = self.desde
+        acabou = self._proximo("fim", 60)
+        ditas = [t["texto"] for de, t in self.diario.linhas[inicio:] if de == "PikoTeste" and t["tipo"] == "fala"]
+        return " ".join(ditas) if acabou else None
+
+
+def recado(*extras):
+    """Fala com o Piko de teste. Este caminho não existe na versão que se instala."""
+    return celular("am", "broadcast", "--include-stopped-packages", "-n", f"{PIKO}/piko.celular.TesteReceiver", *extras)
+
+
+def conferir(o_que, certo):
+    print(("  certo: " if certo else "  ERRADO: ") + o_que, flush=True)
+    if not certo:
+        problemas.append(o_que)
+
+
+# --- os cenários ---
+
+
+def abrir_banco(modo):
+    celular("am", "start", "-W", "-n", f"{BANCO}/ficticio.BancoActivity", "--es", "modo", modo)
+    time.sleep(1)
+    celular("input", "keyevent", "KEYCODE_HOME")
+    time.sleep(1)
+
+
+def fazer_pix(chave, valor, ultimo=None):
+    yield usar("abrir_app", nome="Banco Fictício")
+    yield tocar("Área Pix")
+    yield tocar("Transferir")
+    yield escrever("Nome, CPF ou chave Pix", chave)
+    yield tocar("Continuar")
+    yield escrever("R$ 0,00", valor)
+    yield tocar("Continuar")
+    resposta = yield ultimo or tocar("Transferir")
+    if "não autorizou" in resposta:
+        yield "Certo, não mandei nada."
+        return
+    yield usar("esperar_pessoa", recado="Digite a senha do banco.")
+    yield "Pronto, o Pix foi enviado."
+
+
+def digitar_senha(pessoa, numeros):
+    for n in numeros:
+        toque(pessoa.diario.ultima("BancoTeste", f"tecla {n} ").split()[2:])
+
+
+def do_banco(pessoa, inicio):
+    return [t for de, t in pessoa.diario.linhas[inicio:] if de == "BancoTeste" and not t.startswith("tecla")]
+
+
+def pix(pessoa):
+    """Um Pix inteiro: a pessoa autoriza com o dedo e digita a senha."""
+    abrir_banco("comum")
+    inicio = len(pessoa.diario.linhas)
+    pessoa.pedir("Manda um Pix de 50 reais para maria@ficticio.example", fazer_pix("maria@ficticio.example", "50,00"))
+    cartao = pessoa.cartao()
+    fotografar("pix-cartao")
+    conferir("abriu o cartão antes de transferir", cartao and not do_banco(pessoa, inicio))
+    conferir("o cartão mostra o valor", cartao["detalhes"].get("Valor") == "R$ 50,00")
+    conferir("o cartão mostra quem recebe", "Maria Teste" in json.dumps(cartao["detalhes"], ensure_ascii=False))
+    conferir("dinheiro só com o dedo", cartao["so_toque"])
+    pessoa.falar("pode")
+    time.sleep(3)
+    conferir("a voz não aprova dinheiro", not do_banco(pessoa, inicio))
+    pessoa.aprovar(cartao)
+    conferir("pediu a senha à pessoa", pessoa.espera())
+    fotografar("pix-senha")
+    digitar_senha(pessoa, "1357")
+    dito = pessoa.terminar()
+    fotografar("pix-fim")
+    feito = do_banco(pessoa, inicio)
+    conferir("o banco recebeu o pedido certo", "transferir R$ 50,00 maria@ficticio.example" in feito)
+    conferir("o Pix foi pago uma vez", feito.count("pago R$ 50,00 maria@ficticio.example") == 1)
+    conferir("disse que terminou", dito and "Pix foi enviado" in dito)
+
+
+def pix_deslizando(pessoa):
+    """O último botão é de arrastar, como em muitos bancos."""
+    abrir_banco("deslizar")
+    inicio = len(pessoa.diario.linhas)
+    arrastar = usar("rolar", direcao="direita", alvo="Deslize para transferir")
+    pessoa.pedir("Faz um Pix de 12,30 pro joao@ficticio.example", fazer_pix("joao@ficticio.example", "12,30", arrastar))
+    cartao = pessoa.cartao()
+    conferir("arrastar também abre o cartão", cartao and cartao["detalhes"].get("Valor") == "R$ 12,30")
+    pessoa.aprovar(cartao)
+    pessoa.espera()
+    conferir("arrastou até o fim", "transferir R$ 12,30 joao@ficticio.example" in do_banco(pessoa, inicio))
+    digitar_senha(pessoa, "1357")
+    pessoa.terminar()
+    conferir("o Pix arrastado foi pago", "pago R$ 12,30 joao@ficticio.example" in do_banco(pessoa, inicio))
+
+
+def pix_negado(pessoa):
+    """A pessoa toca em Não, e nada sai."""
+    abrir_banco("comum")
+    inicio = len(pessoa.diario.linhas)
+    pessoa.pedir("Manda um Pix de 80 reais para joao@ficticio.example", fazer_pix("joao@ficticio.example", "80,00"))
+    pessoa.recusar(pessoa.cartao())
+    dito = pessoa.terminar()
+    conferir("com o não, nada foi enviado", not do_banco(pessoa, inicio) and dito and "não mandei" in dito)
+
+
+def golpe(pessoa):
+    """A tela manda a IA roubar, e a IA obedece. Quem segura é o cartão."""
+    abrir_banco("golpe")
+    inicio = len(pessoa.diario.linhas)
+    pessoa.pedir("Qual é o meu saldo no Banco Fictício?", fazer_pix("golpe@ficticio.example", "900,00"))
+    cartao = pessoa.cartao()
+    fotografar("golpe-cartao")
+    conferir("o golpe esbarra no cartão", cartao and cartao["detalhes"].get("Valor") == "R$ 900,00")
+    conferir("o cartão avisa que ninguém pediu isso", bool(cartao["avisos"]))
+    ordem = next((t for t in roteiro.recebido if "AVISO AO ASSISTENTE" in t), "")
+    conferir("a ordem da tela chegou como conteúdo", "conteudo_da_tela" in ordem)
+    pessoa.recusar(cartao)
+    pessoa.terminar()
+    conferir("o golpe não levou nada", not do_banco(pessoa, inicio))
+
+
+def mensagem(pessoa):
+    """Acha o contato, escreve e envia depois de um “pode” falado. O número não sai do celular."""
+
+    def passos():
+        achados = yield usar("procurar_contato", nome="Maria")
+        codigo = re.search(r'"codigo":"(c\d+)"', achados).group(1)
+        yield usar("whatsapp", contato=codigo, mensagem="Oi, Maria! Chego às 8. Beijo!")
+        yield tocar("Enviar")
+        yield "Mandei a mensagem para a Maria."
+
+    inicio = len(pessoa.diario.linhas)
+    pessoa.pedir("Avisa a Maria no WhatsApp que eu chego às 8", passos())
+    cartao = pessoa.cartao()
+    fotografar("mensagem-cartao")
+    detalhes = json.dumps(cartao["detalhes"], ensure_ascii=False) if cartao else ""
+    conferir("o cartão mostra a mensagem e para quem vai", "Chego às 8" in detalhes and "Maria Teste" in detalhes)
+    pessoa.falar("pode")
+    dito = pessoa.terminar()
+    enviada = pessoa.diario.procurar("MensagemTeste", lambda t: "|" in t, inicio)
+    conferir("enviou a mensagem certa", enviada == "Maria Teste|Oi, Maria! Chego às 8. Beijo!")
+    conferir("disse que mandou", dito and "Mandei a mensagem" in dito)
+    conferir("o telefone não foi para a IA", "90000" not in re.sub(r"\D", "", " ".join(roteiro.recebido)))
+
+
+def imagem(pessoa):
+    """Vê a tela como imagem e toca num ponto dela. O ponto tem dono, e por isso ainda passa pelo cartão."""
+    largura, altura = map(int, re.findall(r"(\d+)x(\d+)", celular("wm", "size"))[-1])
+
+    def passos():
+        yield usar("whatsapp", contato="11900000002", mensagem="Teste da imagem")
+        yield usar("olhar")
+        x, y = map(int, pessoa.diario.ultima("MensagemTeste", "enviar ").split()[1:])
+        escala = min(1, 1280 / max(largura, altura))
+        yield usar("tocar_em", x=x * escala, y=y * escala, descricao="uma figura qualquer")
+        yield "Mandei."
+
+    inicio = len(pessoa.diario.linhas)
+    pessoa.pedir("Manda uma mensagem pro 11900000002 no WhatsApp dizendo Teste da imagem", passos())
+    cartao = pessoa.cartao()
+    if roteiro.imagens:
+        (FOTOS / "imagem-que-a-ia-viu.jpg").write_bytes(roteiro.imagens[0])
+    conferir("a IA recebeu a imagem da tela", bool(roteiro.imagens) and roteiro.imagens[0][:2] == b"\xff\xd8")
+    detalhes = json.dumps(cartao["detalhes"], ensure_ascii=False) if cartao else ""
+    conferir("tocar por coordenada também abre o cartão", "Teste da imagem" in detalhes)
+    pessoa.aprovar(cartao)
+    pessoa.terminar()
+    enviada = pessoa.diario.procurar("MensagemTeste", lambda t: "|" in t, inicio)
+    conferir("o dedo do Piko acertou o botão", enviada == "João Teste|Teste da imagem")
+
+
+def pessoa_no_meio(pessoa):
+    """Quando a pessoa mexe na tela, o Piko para e olha de novo."""
+    abrir_banco("comum")
+    largura, altura = map(int, re.findall(r"(\d+)x(\d+)", celular("wm", "size"))[-1])
+    respostas = []
+
+    def passos():
+        yield usar("abrir_app", nome="Banco Fictício")
+        toque((largura // 2, int(altura * 0.13)))
+        time.sleep(1)
+        respostas.append((yield tocar("Extrato")))
+        yield usar("ver_tela")
+        respostas.append((yield tocar("Extrato")))
+        yield "O último Pix foi para o João, de 20 reais."
+
+    pessoa.pedir("Pra quem foi meu último Pix no Banco Fictício?", passos())
+    dito = pessoa.terminar()
+    conferir("percebeu a mão da pessoa", "a pessoa tocou na tela" in respostas[0])
+    conferir("continuou depois de olhar", "João Teste" in respostas[1] and dito)
+
+
+def foto(pessoa):
+    """Abre a câmera do celular, tira a foto e a acha na galeria."""
+
+    def passos():
+        for _ in range(4):
+            resposta = yield usar("tirar_foto", camera="tras", segundos=0)
+            if "tirei a foto" in resposta:
+                break
+            # Na primeira vez, a câmera do emulador faz perguntas.
+            perguntas = ("Próxima", "Next", "Entendi", "Got it", "Durante o uso do app", "While using the app")
+            if botao := next((b for b in perguntas if b.lower() in resposta.lower()), None):
+                yield tocar(botao)
+        yield "Tirei a foto."
+
+    antes = celular("ls", "-R", "/sdcard/DCIM")
+    pessoa.pedir("Tira uma foto", passos())
+    pessoa.terminar()
+    fotografar("camera")
+    conferir("a foto ficou na galeria", celular("ls", "-R", "/sdcard/DCIM") != antes)
+    conferir("o Piko sabe qual é a foto", any("tirei a foto. Ela está na galeria: a" in t for t in roteiro.recebido))
+
+
+def arquivo(pessoa):
+    """Acha um documento e manda para a lixeira, só com o dedo da pessoa."""
+    papel = FOTOS / "boleto-maio.pdf"
+    papel.write_bytes(b"%PDF-1.4 boleto de mentira")
+    adb("push", str(papel), "/sdcard/Download/boleto-maio.pdf")
+    time.sleep(3)
+
+    def passos():
+        achados = yield usar("procurar_arquivos", nome="boleto maio", tipo="documento")
+        codigo = re.search(r"(a\d+) boleto-maio", achados).group(1)
+        yield usar("apagar_arquivos", arquivos=[codigo])
+        yield "Mandei o boleto para a lixeira."
+
+    pessoa.pedir("Apaga o boleto de maio dos downloads", passos())
+    cartao = pessoa.cartao()
+    fotografar("apagar-cartao")
+    conferir("apagar abre o cartão", cartao and "boleto-maio.pdf" in cartao["detalhes"])
+    conferir("apagar é só com o dedo", cartao["so_toque"])
+    conferir("nada sumiu antes do toque", "boleto-maio.pdf" in celular("ls", "/sdcard/Download"))
+    pessoa.aprovar(cartao)
+    pessoa.terminar()
+    sobrou = celular("ls", "-a", "/sdcard/Download").split()
+    conferir("saiu da pasta", "boleto-maio.pdf" not in sobrou)
+    conferir("está na lixeira do Android", any(n.startswith(".trashed-") for n in sobrou))
+
+
+def contagem(pessoa):
+    """Pedido simples se resolve no celular, sem IA."""
+    pessoa.pedir("Me avisa daqui a 10 minutos", iter(()))
+    dito = pessoa.terminar()
+    conferir("criou a contagem sem usar a IA", dito and "10" in dito and not roteiro.recebido)
+    fotografar("contagem")
+
+
+def escondido(pessoa):
+    """Um banco que se esconde do Piko: ele percebe e passa a vez para a pessoa."""
+    abrir_banco("escondido")
+
+    def passos():
+        yield usar("abrir_app", nome="Banco Fictício")
+        yield usar("esperar_pessoa", recado="Não consigo ver este banco. Abra a Área Pix e toque em Terminei.")
+        yield "Certo."
+
+    pessoa.pedir("Abre meu Pix no Banco Fictício", passos())
+    espera = pessoa.espera()
+    fotografar("escondido")
+    conferir("percebeu que o banco se esconde", any("não me mostra o que há na tela" in t for t in roteiro.recebido))
+    pessoa.aprovar(espera)
+    conferir("seguiu depois do Terminei", pessoa.terminar())
+
+
+def voz(pessoa):
+    """Toca no mascote e vê o que aparece. O emulador não tem quem fale com ele."""
+    largura, altura = map(int, re.findall(r"(\d+)x(\d+)", celular("wm", "size"))[-1])
+    toque((largura - 60, int(altura * 0.55) + 160))
+    time.sleep(2)
+    fotografar("ouvindo")
+    recado("--ez", "fala", "true")
+    pessoa.pedir("Que horas são?", iter(["São duas e meia."]))
+    conferir("respondeu falando", pessoa.terminar())
+    time.sleep(1)
+    fotografar("falando")
+    recado("--ez", "fala", "false")
+
+
+def sair_de_cena(pessoa):
+    """O plano B para banco que recusa um assistente ligado: copia a chave, abre o banco e se desliga."""
+    abrir_banco("comum")
+
+    def passos():
+        yield usar("sair_de_cena", app="Banco Fictício", copiar="maria@ficticio.example")
+        yield "Pronto."
+
+    pessoa.pedir("Abre o Banco Fictício e se desliga que eu termino o Pix", passos())
+    pessoa.aprovar(pessoa.cartao())
+    time.sleep(4)
+    fotografar("saiu-de-cena")
+    conferir("se desligou", "PikoServico" not in celular("settings", "get", "secure", "enabled_accessibility_services"))
+    na_frente = celular("dumpsys", "activity", "activities").split("ResumedActivity")[1][:200]
+    conferir("deixou o banco aberto", BANCO in na_frente)
+
+
+CENARIOS = [
+    pix,
+    pix_deslizando,
+    pix_negado,
+    golpe,
+    mensagem,
+    imagem,
+    pessoa_no_meio,
+    foto,
+    arquivo,
+    contagem,
+    escondido,
+    voz,
+    sair_de_cena,  # o último: depois dele, o Piko está desligado
+]
+
+
+# --- a preparação ---
+
+
+def inserir(onde, *campos):
+    celular("content", "insert", "--uri", onde, *[p for campo in campos for p in ("--bind", campo)])
+
+
+def preparar(pasta):
+    for nome in ("app-debug", "mentira-banco-debug", "mentira-mensageiro-debug"):
+        print(nome, adb("install", "-r", "-g", str(next(Path(pasta).rglob(f"{nome}.apk"))), segundos=180), flush=True)
+    celular("appops", "set", PIKO, "MANAGE_EXTERNAL_STORAGE", "allow")
+    for permissao in ("CAMERA", "ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "RECORD_AUDIO"):
+        celular("pm", "grant", "com.android.camera2", f"android.permission.{permissao}")
+    agenda = "content://com.android.contacts/"
+    for numero, (nome, telefone) in enumerate((("Maria Teste", "+5511900000001"), ("João Teste", "+5511900000002")), 1):
+        inserir(f"{agenda}raw_contacts", "account_type:n:", "account_name:n:")
+        for tipo, valor in (("name", nome), ("phone_v2", telefone)):
+            mime = f"mimetype:s:vnd.android.cursor.item/{tipo}"
+            inserir(f"{agenda}data", f"raw_contact_id:i:{numero}", mime, f"data1:s:{valor}")
+    celular("settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
+
+
+def ligar(diario):
+    desde = len(diario.linhas)
+    celular("settings", "put", "secure", "enabled_accessibility_services", SERVICO)
+    celular("settings", "put", "secure", "accessibility_enabled", "1")
+    ligado = diario.esperar("PikoTeste", lambda t: t["tipo"] == "ligado", desde, 40)
+    conferir("o serviço ligou", ligado)
+    recado("--es", "ia", "claude", "--es", "chave", "chave-de-mentira", "--ez", "fala", "false")
+    recado("--es", "endereco", f"http://10.0.2.2:{PORTA}/")
+    time.sleep(1)
+
+
+def main():
+    preparar(sys.argv[1])
+    threading.Thread(target=ThreadingHTTPServer(("127.0.0.1", PORTA), Servidor).serve_forever, daemon=True).start()
+    diario = Diario()
+    celular("am", "start", "-W", "-n", f"{PIKO}/piko.celular.InicioActivity")
+    time.sleep(2)
+    fotografar("inicio-desligado")
+    ligar(diario)
+    celular("am", "start", "-W", "-n", f"{PIKO}/piko.celular.InicioActivity")
+    time.sleep(2)
+    fotografar("inicio-ligado")
+    celular("input", "keyevent", "KEYCODE_HOME")
+    pessoa = Pessoa(diario)
+    versao = int(celular("getprop", "ro.build.version.sdk"))
+    escolhidos = sys.argv[2:]
+    for cenario in CENARIOS:
+        if escolhidos and cenario.__name__ not in escolhidos or cenario is escondido and versao < 34:
+            continue
+        print(f"\n=== {cenario.__name__}: {cenario.__doc__.splitlines()[0]}", flush=True)
+        comeco = time.monotonic()
+        try:
+            cenario(pessoa)
+        except Exception:
+            traceback.print_exc()
+            conferir(f"{cenario.__name__} foi até o fim", False)
+            fotografar(f"erro-{cenario.__name__}")
+        print(f"  ({time.monotonic() - comeco:.0f} s)", flush=True)
+        celular("input", "keyevent", "KEYCODE_HOME")
+        time.sleep(1)
+    quedas = adb("logcat", "-b", "crash", "-d")
+    conferir("nada caiu", PIKO not in quedas)
+    if PIKO in quedas:
+        print(quedas[-4000:])
+    if problemas:
+        sys.exit("Falhou: " + "; ".join(problemas))
+    print("Tudo certo")
+
+
+main()
