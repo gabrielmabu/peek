@@ -1,5 +1,17 @@
 # Novidades
 
+## 0.4.5
+
+- **Um mascote só na tela.** O aplicativo do Claude abre um Piko para cada conversa, e cada um mostrava o seu. Agora só
+  aparece o que está trabalhando, e ele some depois de um minuto parado.
+- **Lê e escreve em qualquer aba do Excel,** sem trocar a que você está vendo. "ultimas" traz as 10 últimas linhas.
+- **Rotina em planilha grande, direto no Excel e sem clique:** copiar um bloco de uma aba para outra, só os valores;
+  atualizar as tabelas ligadas a arquivos e as dinâmicas; pôr o cálculo em manual e de volta em automático.
+- **Apaga as linhas de um valor,** como tudo que tem a data de hoje. O cartão mostra quantas são e onde ficam.
+- **Salva a planilha por cima,** sempre com cartão, e só diz que salvou se o Excel confirmar.
+- **Atualização de vários minutos não trava a conversa:** ele diz que continua, e avisa quando terminou.
+- **Ler a janela do Excel ficou curto.** As células não vêm mais repetidas junto com os botões.
+
 ## 0.4.4
 
 - **Só com a NVIDIA, um reserva entra quando a fila enche.** O modelo principal dela chegou a levar um minuto por resposta.

@@ -20,7 +20,7 @@ estão no computador. Antes de salvar, enviar, comprar ou apagar, ele mostra um 
 | Sistema da empresa, instalado ou no navegador | "Piko, lança 50 galões pro Mercado São João, entrega amanhã" |
 | Grade de itens do pedido | "Digita esses três produtos na tabela" |
 | Programas, pelo nome do atalho | "Abre o sistema de pedidos" |
-| Excel aberto | "Soma a coluna C e faz um gráfico por mês" |
+| Excel aberto | "Soma a coluna C e faz um gráfico por mês", "Atualiza as tabelas dinâmicas e salva" |
 | Relatório a partir de uma planilha | "Faz um relatório de vendas por vendedor, com gráfico" |
 | Arquivos e pastas | "Acha o contrato da Ana e abre", "Organiza a pasta Downloads" |
 | PDF, foto e nota fiscal | "Lê esses três recibos e monta uma planilha", "Junta as notas em XML de novembro" |

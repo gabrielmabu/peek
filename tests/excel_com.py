@@ -152,6 +152,10 @@ class Faixa(Objeto):
         *((n, membro(LER)) for n in ("Formula", "FormulaR1C1")),
         ("AutoFit", membro(CHAMAR)),
         ("Select", membro(CHAMAR)),
+        ("Copy", membro(CHAMAR, OPC)),
+        ("PasteSpecial", membro(CHAMAR, OPC, OPC, OPC, OPC)),
+        ("Delete", membro(CHAMAR, OPC)),
+        ("EntireRow", membro(LER, retorno=OBJETO)),
     )
 
     def __init__(self, folha, l1, c1, l2, c2, conta="celulas"):
@@ -282,7 +286,34 @@ class Faixa(Objeto):
                 self.folha.larguras[coluna_[0][1]] = max(tamanhos) + 0.7
 
     def chamar_Select(self):
+        if self.folha is not self.folha.app.folha:
+            raise recusa()  # só na aba que está aberta
         self.folha.app.selecao = self
+
+    def chamar_Copy(self, *_):
+        self.folha.app.copiado = [[self.folha.valores.get(p) for p in linha] for linha in self.celulas()]
+
+    def chamar_PasteSpecial(self, tipo=None, *_):
+        assert tipo == -4163 and self.folha.app.copiado, "só valores, e depois de copiar"
+        l1, c1, *_ = self.cantos
+        for i, linha in enumerate(self.folha.app.copiado):
+            self.folha.valores.update({(l1 + i, c1 + j): v for j, v in enumerate(linha)})
+
+    def ler_EntireRow(self):
+        return self.nova(self.cantos[0], 1, self.cantos[2], 16384, conta="linhas")
+
+    def chamar_Delete(self, *_):
+        l1, c1, l2, c2 = self.cantos
+        sobem = {}
+        for (y, x), v in self.folha.valores.items():
+            if not c1 <= x <= c2 or y < l1:
+                sobem[y, x] = v
+            elif y > l2:
+                sobem[y - (l2 - l1 + 1), x] = v
+        self.folha.valores = sobem
+        for t in self.folha.tabelas:
+            t1, k1, t2, k2 = t.cantos
+            t.cantos = (t1, k1, t2 - (l2 - l1 + 1), k2)
 
     def ler_Left(self):
         return (self.cantos[1] - 1) * 48.0
@@ -366,8 +397,92 @@ class Molduras(Objeto):
         return self.folha.graficos[-1]
 
 
+class Consulta(Objeto):
+    MEMBROS = (("Refresh", membro(CHAMAR, OPC)),)
+
+    def __init__(self, tabela):
+        self.tabela = tabela
+
+    def chamar_Refresh(self, atras=True):
+        assert atras is False, "tem de esperar terminar"
+        self.tabela.vezes += 1
+
+
+class Tabela(Objeto):
+    """ListObject. Tipo 1 é digitada, 3 vem de uma consulta."""
+
+    MEMBROS = (
+        ("Range", membro(LER, retorno=OBJETO)),
+        ("SourceType", membro(LER, retorno=NUMERO)),
+        ("QueryTable", membro(LER, retorno=OBJETO)),
+        ("Resize", membro(CHAMAR, OBJ, retorno=NADA)),
+    )
+
+    def __init__(self, folha, cantos, tipo=1):
+        self.folha, self.cantos, self.tipo, self.vezes = folha, cantos, tipo, 0
+
+    def ler_Range(self):
+        return Faixa(self.folha, *self.cantos)
+
+    def ler_SourceType(self):
+        return self.tipo
+
+    def ler_QueryTable(self):
+        if self.tipo == 1:
+            raise recusa()
+        return Consulta(self)
+
+    def chamar_Resize(self, faixa):
+        self.cantos = faixa.cantos
+
+
+class Memoria(Objeto):
+    MEMBROS = (("Index", membro(LER, retorno=NUMERO)), ("Refresh", membro(CHAMAR, retorno=NADA)))
+
+    def __init__(self, indice):
+        self.indice, self.vezes = indice, 0
+
+    def ler_Index(self):
+        return self.indice
+
+    def chamar_Refresh(self):
+        self.vezes += 1
+
+
+class Dinamica(Objeto):
+    MEMBROS = (("PivotCache", membro(CHAMAR, retorno=OBJETO)),)
+
+    def __init__(self, memoria):
+        self.memoria = memoria
+
+    def chamar_PivotCache(self):
+        return self.memoria
+
+
+class Lista(Objeto):
+    MEMBROS = (
+        ("Count", membro(LER, retorno=NUMERO)),
+        ("Item", membro(LER, EXIGIDO, retorno=OBJETO)),
+        ("_Default", membro(LER, EXIGIDO, retorno=OBJETO)),
+    )
+
+    def __init__(self, itens):
+        self.itens = itens
+
+    def ler_Count(self):
+        return len(self.itens)
+
+    def ler_Item(self, i):
+        return self.itens[i - 1]
+
+    ler__Default = ler_Item
+
+
 class Folha(Objeto):
     MEMBROS = (
+        ("Activate", membro(CHAMAR, retorno=NADA)),
+        ("ListObjects", membro(LER, retorno=OBJETO)),
+        ("PivotTables", membro(CHAMAR, OPC, retorno=OBJETO)),
         ("Name", membro(LER, retorno=TEXTO)),
         ("Range", membro(LER, EXIGIDO, OPC, retorno=OBJETO)),
         ("Cells", membro(LER, retorno=OBJETO)),
@@ -379,6 +494,16 @@ class Folha(Objeto):
         self.app, self.nome = app, nome
         self.valores = {(y, x): v for y, li in enumerate(linhas, 1) for x, v in enumerate(li, 1) if v is not None}
         self.formatos, self.larguras, self.graficos = {}, {}, []
+        self.tabelas, self.dinamicas = [], []
+
+    def chamar_Activate(self):
+        self.app.aberta = self.app.folhas.index(self)
+
+    def ler_ListObjects(self):
+        return Lista(self.tabelas)
+
+    def chamar_PivotTables(self, *_):
+        return Lista(self.dinamicas)
 
     def ler_Name(self):
         return self.nome
@@ -451,13 +576,33 @@ class Folhas(Objeto):
 
 
 class Pasta(Objeto):
-    MEMBROS = (("Name", membro(LER, retorno=TEXTO)), ("Sheets", membro(LER, retorno=OBJETO)))
+    MEMBROS = (
+        *((n, membro(LER, retorno=TEXTO)) for n in ("Name", "Path", "FullName")),
+        ("Sheets", membro(LER, retorno=OBJETO)),
+        *((n, membro(LER, retorno=11)) for n in ("ReadOnly", "Saved")),
+        ("Save", membro(CHAMAR, retorno=NADA)),
+    )
 
     def __init__(self, app):
         self.app = app
 
     def ler_Name(self):
         return "Vendas.xlsx"
+
+    def ler_Path(self):
+        return self.app.pasta
+
+    def ler_FullName(self):
+        return self.app.pasta + "\\Vendas.xlsx"
+
+    def ler_ReadOnly(self):
+        return self.app.so_leitura
+
+    def ler_Saved(self):
+        return self.app.salvo
+
+    def chamar_Save(self):
+        self.app.salvo = True
 
     def ler_Sheets(self):
         return Folhas(self.app)
@@ -475,6 +620,11 @@ class Forma(Objeto):
 class Aplicativo(Objeto):
     MEMBROS = tuple(
         (n, membro(LER, retorno=OBJETO)) for n in ("ActiveSheet", "ActiveWorkbook", "Selection", "Application")
+    ) + (
+        ("Calculation", membro(LER, retorno=NUMERO)),
+        ("Calculation", membro(GRAVAR, (NUMERO, EXIGIDO))),
+        ("CutCopyMode", membro(LER, retorno=NUMERO)),
+        ("CutCopyMode", membro(GRAVAR, (NUMERO, EXIGIDO))),
     )
 
     def __init__(self, *linhas, codigos="ingles"):
@@ -482,10 +632,24 @@ class Aplicativo(Objeto):
         self.folhas = [Folha(self, "Vendas", linhas), Folha(self, "Metas")]
         self.selecao = Faixa(self.folhas[0], 1, 1, 1, 1)
         self.sem_planilha = False
+        self.aberta, self.copiado, self.calculo = 0, None, -4105
+        self.pasta, self.so_leitura, self.salvo = "R:\\Comercial", False, False
+
+    def ler_Calculation(self):
+        return self.calculo
+
+    def gravar_Calculation(self, modo):
+        self.calculo = modo
+
+    def ler_CutCopyMode(self):
+        return 1 if self.copiado else 0
+
+    def gravar_CutCopyMode(self, _):
+        self.copiado = None
 
     @property
     def folha(self):
-        return self.folhas[0]
+        return self.folhas[self.aberta]
 
     def ler_ActiveSheet(self):
         return None if self.sem_planilha else self.folha

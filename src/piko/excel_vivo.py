@@ -18,11 +18,16 @@ from decimal import Decimal
 
 from .formatos import numero
 from .relatorio import _celula
+from .texto import normalizar
 
 GRAFICOS = {"colunas": 51, "barras": 57, "linhas": 4, "pizza": 5}
 MAX_CELULAS = 3000
 MAX_RETRATO = 20_000  # células, para comparar a planilha de antes com a de depois
 MAX_COLUNAS = 100
+MAX_COPIA = 400_000  # células numa cópia entre abas
+ULTIMAS = 10  # linhas do fim da planilha
+CALCULO = {"manual": -4135, "automatico": -4105}
+SO_VALORES, PARA_CIMA = -4163, -4162
 LARGURA_MAXIMA = 60  # de coluna, para um texto longo não empurrar o resto para fora da tela
 
 # O código do formato é em inglês em qualquer Excel. O segundo é a reserva, se algum ler na língua dele.
@@ -147,12 +152,31 @@ class Excel:
             raise ExcelIndisponivel(SEM_PLANILHA)
         self.recusadas: list[str] = []  # fórmulas que viraram texto na última escrita
 
+    @com_paciencia
+    def abas(self) -> list[str]:
+        folhas = self.app.ActiveWorkbook.Sheets
+        return [folhas(i).Name for i in range(1, folhas.Count + 1)]
+
+    @com_paciencia
+    def na_aba(self, nome: str) -> Excel:
+        """Passa a trabalhar nesta aba, sem trocar a que a pessoa está vendo. Vazio: a que está aberta."""
+        if nome.strip():
+            nomes = self.abas()
+            certas = [n for n in nomes if n == nome] or [n for n in nomes if normalizar(n) == normalizar(nome)]
+            if len(certas) != 1:
+                raise ValueError(f"não há uma aba “{nome}”. As abas são: {', '.join(nomes)}")
+            self.folha = self.app.ActiveWorkbook.Sheets(nomes.index(certas[0]) + 1)
+        return self
+
     def _faixa(self, intervalo: str):
         limpo = intervalo.replace("$", "").strip().upper()
         if limpo in ("", "SELECAO", "SELEÇÃO"):
             return self.app.Selection
         if limpo == "TUDO":
             return self.folha.UsedRange
+        if limpo in ("ULTIMAS", "ÚLTIMAS"):
+            l1, c1, l2, c2 = self._cantos(self.folha.UsedRange)
+            return self._bloco(max(l1, l2 - ULTIMAS + 1), c1, l2, c2)
         if not re.fullmatch(r"[A-Z]{1,3}\d{1,7}(:[A-Z]{1,3}\d{1,7})?|[A-Z]{1,3}:[A-Z]{1,3}", limpo):
             raise ValueError(f"“{intervalo}” não é um intervalo como A1:C10")
         return self.folha.Range(limpo)
@@ -272,6 +296,7 @@ class Excel:
     @com_paciencia
     def selecionar(self, intervalo: str) -> str:
         faixa = self._faixa(intervalo)
+        self.folha.Activate()  # o Excel recusa selecionar numa aba que não está aberta
         faixa.Select()
         return _endereco(faixa)
 
@@ -290,6 +315,111 @@ class Excel:
             grafico.HasTitle = True
             grafico.ChartTitle.Text = titulo
         return moldura.Name
+
+    # --- rotinas em planilha grande ---
+
+    def _tabela_em(self, linha: int, coluna: int):
+        """A tabela do Excel que tem esta célula, ou que termina logo acima dela."""
+        tabelas = self.folha.ListObjects
+        for i in range(1, tabelas.Count + 1):
+            tabela = tabelas(i)
+            l1, c1, l2, c2 = self._cantos(tabela.Range)
+            if l1 <= linha <= l2 + 1 and c1 <= coluna <= c2:
+                return tabela
+        return None
+
+    @com_paciencia
+    def tamanho(self, intervalo: str) -> tuple[int, int]:
+        l1, c1, l2, c2 = self._cantos(self._faixa(intervalo))
+        return l2 - l1 + 1, c2 - c1 + 1
+
+    @com_paciencia
+    def copiar(self, intervalo: str, destino: str, celula: str) -> str:
+        """Cola só os valores em outra aba. A tabela de lá cresce, e as fórmulas dela acompanham."""
+        origem = self._faixa(intervalo)
+        l1, c1, l2, c2 = self._cantos(origem)
+        linhas, colunas = l2 - l1 + 1, c2 - c1 + 1
+        if linhas * colunas > MAX_COPIA:
+            raise ValueError("é célula demais para copiar de uma vez. Diga o intervalo certo, como A2:X700")
+        la = Excel(self.app).na_aba(destino)
+        faixa = la._a_partir_de(celula, linhas, colunas)
+        linha, coluna, fim, _ = la._cantos(faixa)
+        if tabela := la._tabela_em(linha, coluna):
+            t1, k1, t2, k2 = la._cantos(tabela.Range)
+            if fim > t2:
+                tabela.Resize(la._bloco(t1, k1, fim, k2))
+        origem.Copy()
+        faixa.PasteSpecial(SO_VALORES)
+        self.app.CutCopyMode = False
+        return _endereco(faixa)
+
+    @com_paciencia
+    def linhas_com(self, coluna: str, valor: str) -> list[tuple[int, int]]:
+        """Os trechos de linhas em que esta coluna, achada pelo título, tem este valor."""
+        l1, c1, l2, c2 = self._cantos(self.folha.UsedRange)
+        titulos = [_texto(v) for v in _tabela(self._bloco(l1, c1, l1, c2).Value)[0]]
+        certas = [i for i, t in enumerate(titulos) if normalizar(t) == normalizar(coluna)]
+        if len(certas) != 1:
+            raise ValueError(f"não há uma coluna “{coluna}”. Os títulos são: {', '.join(t for t in titulos if t)}")
+        if l2 == l1 or not valor.strip():
+            return []
+        coluna_ = c1 + certas[0]
+        trechos: list[tuple[int, int]] = []
+        for i, (v,) in enumerate(_tabela(self._bloco(l1 + 1, coluna_, l2, coluna_).Value), l1 + 1):
+            if _texto(v) != valor.strip():
+                continue
+            if trechos and trechos[-1][1] == i - 1:
+                trechos[-1] = (trechos[-1][0], i)
+            else:
+                trechos.append((i, i))
+        return trechos
+
+    @com_paciencia
+    def apagar_linhas(self, trechos: list[tuple[int, int]]) -> None:
+        """De baixo para cima: apagar uma linha muda o número das de baixo."""
+        while trechos:
+            de, ate = trechos[-1]
+            tabela = self._tabela_em(de, self.folha.UsedRange.Column)
+            _, c1, l2, c2 = self._cantos(tabela.Range) if tabela else (0, 0, 0, 0)
+            if tabela and ate <= l2:
+                self._bloco(de, c1, ate, c2).Delete(PARA_CIMA)
+            else:
+                self._bloco(de, 1, ate, 1).EntireRow.Delete()
+            trechos.pop()  # se o Excel se ocupar no meio, a nova tentativa segue daqui
+
+    def atualizar(self) -> int:
+        """Traz os dados novos das tabelas ligadas a arquivos e das tabelas dinâmicas desta aba. Pode levar minutos."""
+        feitas, tabelas = 0, self.folha.ListObjects
+        for i in range(1, tabelas.Count + 1):
+            if tabelas(i).SourceType != 1:  # 1 é a tabela digitada, que não vem de lugar nenhum
+                tabelas(i).QueryTable.Refresh(False)  # espera terminar
+                feitas += 1
+        dinamicas, vistas = self.folha.PivotTables(), set()
+        for i in range(1, dinamicas.Count + 1):
+            memoria = dinamicas.Item(i).PivotCache()
+            if memoria.Index not in vistas:  # as que dividem os mesmos dados são atualizadas juntas
+                vistas.add(memoria.Index)
+                memoria.Refresh()
+            feitas += 1
+        return feitas
+
+    def calculo(self, modo: str) -> None:
+        self.app.Calculation = CALCULO[modo]
+
+    @com_paciencia
+    def arquivo(self) -> str:
+        """O caminho do arquivo aberto. Recusa o que não daria para salvar por cima."""
+        pasta = self.app.ActiveWorkbook
+        if pasta.ReadOnly:
+            raise ExcelIndisponivel("a planilha está aberta só para leitura, e não dá para salvar por cima")
+        if not pasta.Path:
+            raise ExcelIndisponivel("esta planilha ainda não tem arquivo. A pessoa precisa salvar a primeira vez")
+        return pasta.FullName
+
+    def salvar(self) -> bool:
+        """Falso se o Excel não confirmou."""
+        self.app.ActiveWorkbook.Save()
+        return bool(self.app.ActiveWorkbook.Saved)
 
 
 # --- valores ---

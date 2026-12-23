@@ -54,6 +54,8 @@ FEZ = {
     "clicar_em": "Clicar em {descricao}", "preencher": "Preencher {campos}", "apertar_teclas": "Apertar {teclas}",
     "arrastar": "Arrastar", "digitar": "Digitar no campo", "digitar_tabela": "Digitar a tabela",
     "colar_tabela": "Colar a tabela", "excel_escrever": "Escrever em {celula} no Excel",
+    "excel_copiar": "Copiar para {celula} no Excel", "excel_apagar_linhas": "Apagar linhas no Excel",
+    "excel_atualizar": "Atualizar as tabelas do Excel", "excel_salvar": "Salvar a planilha do Excel",
     "excel_grafico": "Montar o gráfico no Excel", "seguir_licao": "Fazer a tarefa que você ensinou",
     "abrir_whatsapp": "Abrir a conversa no WhatsApp", "escrever_email": "Escrever o e-mail",
     "criar_compromisso": "Abrir o compromisso na agenda", "abrir_arquivo": "Abrir o arquivo",

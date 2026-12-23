@@ -12,9 +12,11 @@ import json
 import logging
 import os
 import re
+import threading
 import time
 from collections import Counter
 from collections.abc import Callable
+from concurrent.futures import Future
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -98,7 +100,11 @@ def _ferramenta(nome: str, descricao: str, /, **propriedades) -> dict:
 
 _TABELA = {"type": "array", "items": {"type": "array", "items": {"type": "string"}}}
 _GRAFICO = {"type": "string", "enum": ["nenhum", *GRAFICOS]}
-_FAIXA = "intervalo como A1:C10; “tudo” para a área usada; “selecao” para o que está selecionado"
+_FAIXA = (
+    "intervalo como A1:C10; “tudo” para a área usada; “ultimas” para as 10 últimas linhas; "
+    "“selecao” para o que está selecionado"
+)
+_ABA = "nome da aba, ou vazio para a que está aberta"
 
 ESQUEMAS = [
     _ferramenta("listar_janelas", "Lista as janelas abertas e os perfis salvos. A lista já vem em cada pedido."),
@@ -160,15 +166,50 @@ ESQUEMAS = [
     ),
     _ferramenta(
         "excel_ler",
-        "Lê células da planilha aberta no Excel.",
+        "Lê células da planilha aberta no Excel, em qualquer aba, sem trocar a que está na tela.",
         intervalo=_texto(_FAIXA),
+        aba=_texto(_ABA),
     ),
     _ferramenta(
         "excel_escrever",
         "Escreve valores ou fórmulas em inglês (=SUM(A1:A9)) na planilha aberta no Excel. Não salva o arquivo.",
         celula=_texto("primeira célula, como B2"),
         linhas=_TABELA,
+        aba=_texto(_ABA),
     ),
+    _ferramenta(
+        "excel_copiar",
+        "Copia um bloco de uma aba para outra na planilha aberta, só os valores e de uma vez, com qualquer tamanho. "
+        "Não passe os dados pela conversa: use esta. A tabela de destino cresce sozinha, com as fórmulas.",
+        aba=_texto("aba de onde copiar"),
+        intervalo=_texto("intervalo como A2:X701"),
+        para_aba=_texto("aba onde colar"),
+        celula=_texto("primeira célula do destino, como A500"),
+    ),
+    _ferramenta(
+        "excel_apagar_linhas",
+        "Apaga as linhas em que uma coluna tem um valor, como DATA REAL igual a 23/12/2026. "
+        "A pessoa confirma no cartão.",
+        aba=_texto(_ABA),
+        coluna=_texto("título da coluna, na primeira linha"),
+        valor=_texto("valor exato, como a leitura mostra"),
+    ),
+    _ferramenta(
+        "excel_atualizar",
+        "Atualiza as tabelas ligadas a arquivos e as tabelas dinâmicas de uma aba, e espera terminar. "
+        "Se responder que continua, chame excel_andamento.",
+        aba=_texto(_ABA),
+    ),
+    _ferramenta(
+        "excel_calculo",
+        "Põe o cálculo do Excel em manual, antes de várias mudanças numa planilha pesada, ou de volta em automático.",
+        modo={"type": "string", "enum": ["manual", "automatico"]},
+    ),
+    _ferramenta(
+        "excel_salvar",
+        "Salva por cima a planilha aberta no Excel. A pessoa confirma no cartão. Só diga que salvou se vier salvo.",
+    ),
+    _ferramenta("excel_andamento", "Diz se a atualização, o cálculo ou o salvamento do Excel já terminou."),
     _ferramenta(
         "excel_grafico",
         "Cria um gráfico ao lado dos dados na planilha aberta no Excel.",
@@ -223,12 +264,13 @@ ACEITAM = {e["name"]: set(e["input_schema"]["properties"]) for e in ESQUEMAS}
 NOMES = set(ACEITAM)
 # Só o que mostra coisa de fora. A resposta de preencher repetiria o número que a própria IA inventou.
 LEITURAS = {n for n in NOMES if n.startswith(("ler_", "ver_", "resumir_", "excel_ler", "planilha_de"))}
+PRAZO_DO_EXCEL = 40  # segundos esperando. Passou disso, a IA pergunta de novo: quem chama não espera minutos
 
 
 # Estas não mudam nada no computador.
 SO_OLHAM = LEITURAS | {
     "listar_janelas", "olhar", "procurar_arquivos", "avisos_combinados", "esperar", "rolar", "apontar", "desenhar",
-    "pedir_para_mostrar",
+    "pedir_para_mostrar", "excel_andamento",
 }  # fmt: skip
 # E estas deixam pronto, sem gravar nem enviar.
 SO_PREPARAM = {
@@ -289,6 +331,7 @@ class Ferramentas(Mesa, Pastas, Ensino):
         self.telas: dict[str, Tela] = {}
         self.planilhas: dict[str, Planilha] = {}
         self.excel = Excel
+        self.no_excel: tuple[str, float, Future] | None = None  # o que o Excel está fazendo: nome, começo e resultado
         self.avisos = avisos.Avisos(avisar, self._escrito_em)
         self.pendentes: dict[str, tuple[set[str], bool]] = {}  # janela -> (campos que não ficaram certos, a IA releu?)
         self.conhecidos: set[float] = set()
@@ -597,10 +640,13 @@ class Ferramentas(Mesa, Pastas, Ensino):
             saida["cursor_em"] = tela.foco[1] or tela.foco[0]
         if tela.abertas:
             saida["conteudo_da_tela"]["lista_aberta"] = _caber([o.rotulo[:80] for o in tela.abertas], 3000)
-        if tela.celulas:
+        no_excel = tela.titulo.endswith(" - Excel")  # excel_ler traz as células por inteiro, e com muito menos texto
+        if no_excel:
+            saida["conteudo_da_tela"]["celulas"] = "use excel_ler"
+        if tela.celulas and not no_excel:
             celulas = [c[:60] for c in tela.celulas if serve(c)]
             saida["conteudo_da_tela"]["celulas_de_tabela"] = _caber(celulas, 3000)
-        if tela.colunas and not filtro:
+        if tela.colunas and not filtro and not no_excel:
             saida["conteudo_da_tela"]["colunas_da_tabela"] = [c[:40] for c in tela.colunas[:20]]
         if tela.dentro:
             saida["conteudo_da_tela"]["tela_aberta"] = tela.dentro[:120]
@@ -1391,15 +1437,119 @@ class Ferramentas(Mesa, Pastas, Ensino):
 
     # --- Excel aberto ---
 
-    def _excel_ler(self, intervalo: str) -> dict:
-        lido = self.excel().ler(intervalo)
+    def _demorado(self, nome: str, fazer: Callable[[Excel], dict]) -> dict:
+        """O que pode levar minutos roda à parte, com o seu próprio Excel: a ligação com ele é de cada thread."""
+        self._excel_livre()
+        futuro: Future = Future()
+
+        def rodar() -> None:
+            try:
+                futuro.set_result(fazer(self.excel()))
+            except Exception as erro:
+                futuro.set_exception(erro)
+
+        self.no_excel = (nome, time.monotonic(), futuro)
+        threading.Thread(target=rodar, daemon=True, name="excel").start()
+        return self._excel_andamento()
+
+    def _excel_livre(self) -> None:
+        if self.no_excel and not self.no_excel[2].done():
+            raise NaoDeu(f"o Excel ainda está ocupado: {self.no_excel[0]}. Chame excel_andamento")
+
+    def _excel_andamento(self) -> dict:
+        if not self.no_excel:
+            return {"situacao": "nada em andamento"}
+        nome, comecou, futuro = self.no_excel
+        prazo = time.monotonic() + PRAZO_DO_EXCEL
+        while not futuro.done() and time.monotonic() < prazo and not self.parou():
+            time.sleep(0.05)
+        segundos = round(time.monotonic() - comecou)
+        if not futuro.done():
+            return {"situacao": "continua", "fazendo": nome, "ha_segundos": segundos, "agora": "excel_andamento"}
+        self.no_excel = None
+        try:
+            return {"situacao": "terminou", "fez": nome, **futuro.result(), "levou_segundos": segundos}
+        except Exception as erro:
+            if type(erro).__name__ != "com_error":
+                raise
+            raise NaoDeu(f"o Excel recusou: {nome}. Pode haver uma janela aberta nele, ou o arquivo sumiu") from erro
+
+    def _excel_atualizar(self, aba: str = "") -> dict:
+        def fazer(planilha: Excel) -> dict:
+            quantas = planilha.na_aba(aba).atualizar()
+            if not quantas:
+                raise NaoDeu("esta aba não tem tabela ligada a arquivo nem tabela dinâmica")
+            return {"tabelas_atualizadas": quantas, "arquivo_salvo": False}
+
+        return self._demorado(f"atualizar {aba or 'a aba aberta'}", fazer)
+
+    def _excel_calculo(self, modo: str) -> dict:
+        return self._demorado(f"cálculo {modo}", lambda planilha: planilha.calculo(modo) or {"calculo": modo})
+
+    def _excel_salvar(self) -> dict:
+        self._excel_livre()
+        caminho = self.excel().arquivo()
+        if not self.autorizar("Salvar a planilha por cima?", [("Arquivo", caminho)]):
+            raise NaoDeu("a pessoa não autorizou salvar")
+
+        def fazer(planilha: Excel) -> dict:
+            if planilha.arquivo() != caminho:
+                raise NaoDeu("a planilha aberta mudou depois do cartão, e não salvei")
+            if not planilha.salvar():
+                raise NaoDeu("o Excel não confirmou o salvamento. Tente de novo quando ele estiver parado")
+            return {"salvo": caminho}
+
+        return self._demorado("salvar a planilha", fazer)
+
+    def _excel_copiar(self, aba: str, intervalo: str, para_aba: str, celula: str) -> dict:
+        self._excel_livre()
+        origem = self.excel().na_aba(aba)
+        linhas, colunas = origem.tamanho(intervalo)
+        ocupadas = self.excel().na_aba(para_aba).ocupadas(celula, linhas, colunas)
+        if ocupadas and not self.autorizar(
+            f"Trocar {ocupadas} célula(s) que já têm conteúdo?",
+            [
+                ("De", f"{aba or 'aba aberta'}, {intervalo}"),
+                ("Para", f"{para_aba or 'aba aberta'}, a partir de {celula}"),
+                ("Tamanho", f"{linhas} linhas"),
+                ("Atenção", "o Excel não desfaz isso"),
+            ],
+        ):
+            raise NaoDeu("a pessoa não autorizou trocar o que já estava lá")
+        return {"colado_em": origem.copiar(intervalo, para_aba, celula), "linhas": linhas, "arquivo_salvo": False}
+
+    def _excel_apagar_linhas(self, aba: str, coluna: str, valor: str) -> dict:
+        self._excel_livre()
+        planilha = self.excel().na_aba(aba)
+        trechos = planilha.linhas_com(coluna, valor)
+        quantas = sum(ate - de + 1 for de, ate in trechos)
+        if not quantas:
+            return {"apagadas": 0, "aviso": "nenhuma linha tem esse valor"}
+        onde = ", ".join(f"{de} a {ate}" if de != ate else str(de) for de, ate in trechos[:5])
+        detalhes = [
+            ("Aba", planilha.folha.Name),
+            ("Onde", f"{coluna} = {valor}"),
+            ("Linhas", onde + (f" e mais {len(trechos) - 5} trechos" if len(trechos) > 5 else "")),
+            ("Atenção", "o Excel não desfaz isso"),
+        ]
+        if not self.autorizar(f"Excluir {quantas} linha(s) da planilha?", detalhes):
+            raise NaoDeu("a pessoa não autorizou excluir")
+        if planilha.linhas_com(coluna, valor) != trechos:  # alguém mexeu na planilha com o cartão aberto
+            raise NaoDeu("a planilha mudou depois do cartão, e não excluí. Tente de novo")
+        planilha.apagar_linhas(list(trechos))
+        return {"apagadas": quantas, "linhas": onde, "arquivo_salvo": False}
+
+    def _excel_ler(self, intervalo: str, aba: str = "") -> dict:
+        lido = self.excel().na_aba(aba).ler(intervalo)
+        if aba.strip():
+            del lido["abas"]  # quem disse a aba já sabe quais são
         self._anotar_leitura(f"Excel, {lido['pasta_de_trabalho']}", (v for linha in lido["valores"] for v in linha))
         return {"conteudo_da_tela": lido}
 
-    def _excel_escrever(self, celula: str, linhas: list) -> dict:
+    def _excel_escrever(self, celula: str, linhas: list, aba: str = "") -> dict:
         if not linhas or not any(linhas):
             raise NaoDeu("não há nada para escrever")
-        planilha = self.excel()
+        planilha = self.excel().na_aba(aba)
         ocupadas = planilha.ocupadas(celula, len(linhas), max(len(x) for x in linhas))
         if ocupadas and not self.autorizar(
             f"Trocar {ocupadas} célula(s) que já têm conteúdo?",
