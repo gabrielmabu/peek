@@ -177,7 +177,7 @@ def test_conversa_com_outro_modelo_usa_as_mesmas_regras():
     }
     roteiro = [
         {"role": "assistant", "content": None, "tool_calls": [chamada]},
-        {"role": "assistant", "content": "<think>hum</think>Tudo bem, não salvei."},
+        {"role": "assistant", "content": "<think>hum</think>**Tudo bem**, não salvei."},
     ]
     recebidos = []
 
@@ -417,6 +417,8 @@ def test_acha_o_botao_sem_a_ia_grande():
     assert alvo_na_tela("Onde fica o botão de salvar?") == ("apontar", "salvar")
     assert alvo_na_tela("Clica em Faturar") == ("clicar", "faturar")
     assert alvo_na_tela("Clica no botão novo") == ("clicar", "novo")
+    assert alvo_na_tela("No Painel de Vendas, onde eu clico pra exportar?") == ("apontar", "exportar")
+    assert alvo_na_tela("Em Contas a Receber, aciona gerar remessa.") == ("clicar", "gerar remessa")
     for outro in (
         "Onde está o arquivo do contrato?",
         "Clica em salvar e depois fecha",
@@ -436,7 +438,8 @@ def test_acha_o_botao_sem_a_ia_grande():
     assert "Quantidade" in vistos[0] and "Salvar" in vistos[0]
     assert f.no_alvo("x", "apontar", "emitir a nota", decidir(("Faturar", 0.6))) == ""  # na dúvida, a IA lê a tela
     assert f.no_alvo("x", "apontar", "emitir a nota", None) == ""
-    assert f.no_alvo("x", "clicar", "novo", None).startswith(("Cliquei em Novo.", "Tudo bem"))
+    assert f.no_alvo("No Excel, clica em Novo", "clicar", "novo", None) == ""  # quem está na frente é outro programa
+    assert f.no_alvo("No Pedido, clica em Novo", "clicar", "novo", None).startswith(("Cliquei em Novo.", "Tudo bem"))
     mao.cliques.clear()
     assert f.no_alvo("x", "clicar", "salvar", None) == "Tudo bem, não cliquei."  # o cartão vale aqui também
     assert mao.cliques == [] and "Salvar" in pedidos[-1][0]

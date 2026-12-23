@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 
-from ..texto import normalizar
+from ..texto import na_janela, normalizar
 from .ferramentas import PROGRAMAS
 from .receitas import SITES
 
@@ -67,7 +67,7 @@ _ONDE = re.compile(
     r"(?:clico|aperto|clica|fica|esta|acho|vou)(?: o| a)?(?: botao)?(?: de| do| da)?(?: pra| para)? ?(.+)"
 )
 _CLICA = re.compile(
-    r"(?:clica|clique|clicar|aperta|aperte)(?: no| na| em| o| a| nesse| ai)*(?: botao| menu| aba| link)?(?: de| do| da)? (.+)"
+    r"(?:clica|clique|clicar|aperta|aperte|aciona|acione)(?: no| na| em| o| a| nesse| ai)*(?: botao| menu| aba| link)?(?: de| do| da)? (.+)"
 )
 # Isso é procurar arquivo, tecla ou assunto do mundo, ou é mais de um passo.
 _NAO_E_BOTAO = re.compile(
@@ -77,7 +77,7 @@ _NAO_E_BOTAO = re.compile(
 
 def alvo_na_tela(texto: str) -> tuple[str, str] | None:
     """("apontar" ou "clicar", o que a pessoa disse), quando o pedido inteiro é achar um botão na tela."""
-    limpo = normalizar(texto)
+    limpo = normalizar(na_janela(texto)[1])  # “No Pedido, onde…”: quem confere a janela é `no_alvo`
     while (menor := _ENFEITE.sub("", limpo).strip()) != limpo:
         limpo = menor
     for padrao, acao in ((_ONDE, "apontar"), (_CLICA, "clicar")):

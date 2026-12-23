@@ -5,6 +5,8 @@ Uso: GEMINI_API_KEY=... python tests/e2e/ia_real.py MODELO [MODELO...]
 raciocínio.
 
 Outro serviço, com o mesmo formato: IA_URL e IA_CHAVE. "modelo@direto" pede para responder sem raciocinar antes.
+"juntos", com a chave da NVIDIA, mostra o que ela resolve de graça e o que passaria para o Gemini, que não é chamado.
+"juntos@2" passa adiante depois de duas respostas, e a própria NVIDIA faz o papel dele: mede a passagem no meio.
 CASOS=prova compara muitos modelos em segundos, num programa simulado e em qualquer sistema.
 """
 
@@ -26,14 +28,15 @@ AQUI = Path(__file__).parent
 sys.path[:0] = [str(AQUI.parent.parent / "src"), str(AQUI.parent)]
 from test_documento import pdf_de_texto  # noqa: E402
 
-from piko.assistente import compativel, registro  # noqa: E402
+from piko.assistente import compativel, juntos, registro  # noqa: E402
 from piko.assistente.agente import NADA, SEM_NOME, pergunta  # noqa: E402
-from piko.assistente.decisao import escolher  # noqa: E402
+from piko.assistente.decisao import escolher, escolher_de_graca  # noqa: E402
 from piko.assistente.ferramentas import Ferramentas  # noqa: E402
 from piko.assistente.rapido import alvo_na_tela  # noqa: E402
 from piko.mao import Mao  # noqa: E402
 
-URL = os.environ.get("IA_URL", "") or "https://generativelanguage.googleapis.com/v1beta/openai"
+GEMINI = "https://generativelanguage.googleapis.com/v1beta/openai"
+URL = os.environ.get("IA_URL", "") or GEMINI
 OUTRO = "googleapis" not in URL
 CHAVE = os.environ.get("IA_CHAVE" if OUTRO else "GEMINI_API_KEY", "").strip()
 LIMITE = float(os.environ.get("LIMITE") or 0)  # segundos por resposta. Quem demora mais do que isso não serve aqui
@@ -41,13 +44,20 @@ PRAZO = 3 * LIMITE or 240  # segundos por pedido
 CASA = Path(tempfile.mkdtemp())
 os.environ["PIKO_RELATORIOS"] = str(CASA / "relatorios")
 idas: list[float] = []  # segundos de cada resposta da IA
+suplente = False  # em "juntos@2", quem atende no lugar do Gemini é a NVIDIA
 COPIAS: dict = {}  # as instruções guardadas no Google
-pedir = compativel.pedir
+pedir, VOLTAS = compativel.pedir, juntos.VOLTAS
 
 
-def cronometrado(*a, **k):
+def cronometrado(url, chave, corpo=None, *a, **k):
+    if OUTRO and url.startswith(GEMINI):
+        if not (suplente and "messages" in (corpo or {})):
+            raise RuntimeError("aqui só há a chave da NVIDIA")
+        url, chave = url.replace(GEMINI, URL), CHAVE
+        corpo = {"model": compativel.NVIDIA[0], "messages": corpo["messages"], "tools": compativel.FERRAMENTAS}
+        corpo |= compativel.AJUSTES_DA_NVIDIA
     inicio = time.perf_counter()
-    resposta = pedir(*a, **k)
+    resposta = pedir(url, chave, corpo, *a, **k)
     idas.append(time.perf_counter() - inicio)
     return resposta
 
@@ -105,7 +115,13 @@ def rodar(modelo, nome, pedido, conferir, alvo=None, ajustar=lambda f: None, mao
     nome_do_modelo = {"capaz": compativel.CAPAZ}.get(
         nome_do_modelo, nome_do_modelo
     )  # pela linha de comando, sem espaço
-    agente = compativel.AgenteCompativel(URL, CHAVE, f, nada, nada, nada, nome_do_modelo, gasto=gasto)
+    if nome_do_modelo == "juntos":
+        global suplente
+        suplente, juntos.VOLTAS = bool(raciocinio), int(raciocinio or VOLTAS)
+        raciocinio = ""
+        agente = juntos.AgenteJunto(GEMINI, "", f, nada, nada, nada, compativel.JUNTOS, CHAVE, gasto=gasto)
+    else:
+        agente = compativel.AgenteCompativel(URL, CHAVE, f, nada, nada, nada, nome_do_modelo, gasto=gasto)
     if agente.guardado:  # como no uso normal, em que a mesma cópia serve para vários pedidos
         vars(agente.guardado).update(COPIAS)
         COPIAS.update({k: v for k, v in vars(agente.guardado).items() if k in ("copias", "ocupados", "recusados")})
@@ -121,16 +137,23 @@ def rodar(modelo, nome, pedido, conferir, alvo=None, ajustar=lambda f: None, mao
     falha = ""
     try:
         resposta = ""
-        if agente.automatico and (rapido := alvo_na_tela(pedido)):  # o mesmo atalho que o aplicativo usa
-            resposta = f.no_alvo(pedido, *rapido, lambda p, o: escolher(CHAVE, pedido, p, o, gasto))
+        no_aplicativo = agente.automatico or nome_do_modelo == compativel.NVIDIA[0]
+        if no_aplicativo and (rapido := alvo_na_tela(pedido)):  # o mesmo atalho que o aplicativo usa
+            decidir = lambda p, o: escolher(CHAVE, pedido, p, o, gasto)  # noqa: E731
+            if OUTRO:
+                de_graca = lambda p, o: escolher_de_graca(CHAVE, pedido, p, o)  # noqa: E731
+                decidir = de_graca if rapido[0] == "apontar" else None
+            resposta = f.no_alvo(pedido, *rapido, decidir)
         resposta = resposta or agente.conversar(pedido)
         print("MODELO:", agente.modelo)
     except Exception as erro:
         resposta, falha = "", f"{type(erro).__name__}: {erro}"
     limite.cancel()
     total = time.perf_counter() - inicio
+    if passou := getattr(agente, "porque", ""):
+        print(f"PASSOU: {passou}")
     try:
-        certo = not falha and bool(conferir(resposta))
+        certo = None if passou and not suplente else not falha and bool(conferir(resposta))
     except Exception as erro:
         certo, falha = False, falha or f"conferência: {erro}"
     print(f"RESPOSTA: {resposta}\nFALHA: {falha or 'não'}\nCERTO: {certo}\n::endgroup::", flush=True)
@@ -146,6 +169,7 @@ def rodar(modelo, nome, pedido, conferir, alvo=None, ajustar=lambda f: None, mao
         "tela": sum(passos),
         **uso,
         "falha": falha,
+        "passou": passou,
     }
 
 
@@ -601,6 +625,7 @@ def tabela(medidas):
     for m in medidas:
         tokens = f"{m['entrada']} + {m['lido']} do cache + {m['saida']}"
         certo = "sim" if m["certo"] else f"**não** {m['falha'][:120]}".replace("|", "/")
+        certo = f"para o Gemini: {m['passou']}" if m["certo"] is None else certo
         numeros = [s(m["cartao"]), s(m["total"]), str(m["idas"]), s(m["ida"]), s(m["tela"]), tokens]
         linhas.append("| " + " | ".join([m["modelo"], m["nome"], certo, *numeros]) + " |")
     return linhas
@@ -672,7 +697,7 @@ def main():
     print(resumo, flush=True)
     if destino := os.environ.get("GITHUB_STEP_SUMMARY"):
         Path(destino).write_text(resumo + "\n", encoding="utf-8")
-    return 0 if medidas and all(m["certo"] for m in medidas) else 1
+    return 0 if medidas and all(m["certo"] is not False for m in medidas) else 1
 
 
 if __name__ == "__main__":

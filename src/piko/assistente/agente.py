@@ -15,9 +15,11 @@ from .ferramentas import ESQUEMAS, SO_PREPARAM, Ferramentas
 
 # Um modelo rápido às vezes promete e para, ou termina tudo e ainda fala no futuro. A pessoa não teria como saber.
 PROMETE = re.compile(
-    r"(?:(?:certo|ok|claro|beleza|entendi|combinado|perfeito|pronto) )?(?:eu )?(?:ja |agora )?(?:vou|irei) "
+    r"(?:(?:(?:tudo )?(?:certo|bem)|ok|claro|beleza|entendi(?:do)?|combinado|perfeito|pronto|sim|ta bom) )*"
+    r"(?:eu )?(?:ja |agora )?(?:vou|irei) "
     r"(?!(?:te |lhe )?(?:avis|lembr|esper|aguard|precis|fica|guard|anot))"
 )
+FRASES = re.compile(r"(?<=[.!?])\s+")
 PEDE = re.compile(
     r"\b(?:confirm[ea]|me (?:diga|diz|fala|fale|conta|conte|informe|passa|passe)|informe|preciso (?:saber|que))\b"
 )
@@ -26,10 +28,11 @@ COBRANCA = "Se ainda falta alguma coisa, faça agora. Se já acabou, conte em um
 
 # Já aconteceu de um modelo dizer “preenchi e salvei” sem ter feito nada. Quem sabe o que rodou é o código, não ela.
 FEZ = re.compile(r"\b(?:preenchi|cliquei|escrevi|digitei|coloquei|abri|criei|montei|organizei|movi|apontei)\b")
+_FEITO = r"(?:salv|gravad|lancad|enviad|registrad|cadastrad|baixad|emitid|concluid|finalizad)[oa]s?"
 GRAVOU = re.compile(
     r"\b(?:salvei|gravei|enviei|mandei (?!abrir)|lancei|registrei|cadastrei|finalizei|conclui|baixei|dei baixa|emiti|"
-    r"exclui|apaguei|foi (?:salv|gravad|lancad|enviad|registrad|baixad|emitid|conclui)\w*|"
-    r"(?:salv|gravad|lancad|enviad|registrad|baixad)\w* com sucesso)"
+    rf"exclui|apaguei|(?:foi|foram|esta|estao|ficou|ficaram) {_FEITO}|{_FEITO} (?:com sucesso|agora)|"
+    rf"(?:pedido|titulo|boleto|nota|cadastro|lancamento|registro|mensagem)(?: \S+){{0,3}} {_FEITO})\b"
 )
 NEGA = {"nao", "nem", "nada", "sem", "nunca"}
 # Só cobra quando a pessoa mandou fazer. Em “obrigado” ou “você salvou?”, ela fala do que já passou.
@@ -137,6 +140,7 @@ class Agente:
         self.contexto_pessoal, self.gasto, self.pode_gastar = contexto, gasto, pode_gastar
         self.historico: list[dict] = []
         self.falas: list[tuple[str, str]] = []  # os últimos pedidos e respostas, só o texto
+        self.no_lugar = ""  # o que a pessoa ouviu em vez da última resposta da IA
         self.ultima = 0.0
         self.contexto = 0
         self.max_contexto = MAX_CONTEXTO
@@ -202,6 +206,8 @@ class Agente:
                     continue
                 if not resposta:
                     return self._dizer("Não consegui terminar a resposta. Pode repetir?")
+                if self.ferramentas.falta_perguntar and not pergunta(resposta):
+                    return self._dizer_no_lugar(self.ferramentas.falta_perguntar)
                 if self._inventou(resposta):
                     if cobrado:
                         return self._dizer(NADA_FEITO)
@@ -225,6 +231,7 @@ class Agente:
         agiu, pedido = self.ferramentas.agiu, normalizar(self.ferramentas.pedido)
         if PASSADO.search(pedido) or not ORDEM.search(pedido):
             return False
+        texto = " ".join(f for f in FRASES.split(texto) if not f.rstrip().endswith("?"))  # perguntar não é afirmar
         return agiu <= SO_PREPARAM and _afirma(GRAVOU, texto) or not agiu and _afirma(FEZ, texto)
 
     def _falar(self, frase: str) -> None:
@@ -237,11 +244,15 @@ class Agente:
         self.ferramentas.esquecer_numeros()
         self.ferramentas.fotos.clear()
         self.ferramentas.lidos.clear()  # a IA esqueceu o que viu, então nada disso pode ir parar em outro lugar
+        self.ferramentas.palavras_lidas.clear()
 
     def _abertura(self, pedido: str) -> str:
         agora = dt.datetime.now()
         dias = ("segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo")
         partes = [f"[{dias[agora.weekday()]}, {agora:%d/%m/%Y %H:%M}] {pedido}"]
+        if self.no_lugar and self.historico:
+            partes.append(f"<agora>Sua última resposta não foi dita. A pessoa ouviu isto: “{self.no_lugar}”</agora>")
+        self.no_lugar = ""
         if not self.historico and (pessoal := self.contexto_pessoal()):
             self.ferramentas.ouvir(pessoal, da_pessoa=True)
             partes.append(f"<preferencias>\n{pessoal}\n</preferencias>")
@@ -261,6 +272,11 @@ class Agente:
 
     def _novo_recado(self, texto: str) -> None:
         self.historico.append({"role": "user", "content": f"<agora>{texto}</agora>"})
+
+    def _dizer_no_lugar(self, texto: str) -> str:
+        """A pessoa ouve isto em vez do que a IA escreveu, e a IA fica sabendo no pedido seguinte."""
+        self.no_lugar = texto
+        return self._dizer(texto)
 
     def _dizer(self, texto: str) -> str:
         self.texto(texto)
@@ -366,7 +382,7 @@ def _afirma(padrao: re.Pattern, texto: str) -> bool:
 
 def pergunta(texto: str) -> bool:
     """Ele está esperando uma resposta? “Confirme a quantidade para eu salvar.” também é pergunta."""
-    fim = re.split(r"(?<=[.!?])\s+", texto.strip())[-2:]  # às vezes ele pergunta e ainda explica por quê
+    fim = FRASES.split(texto.strip())[-2:]  # às vezes ele pergunta e ainda explica por quê
     return any("?" in f or PEDE.search(normalizar(f)) and not SE_QUISER.search(normalizar(f)) for f in fim)
 
 

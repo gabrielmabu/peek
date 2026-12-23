@@ -270,6 +270,7 @@ class Mesa:
         self.imagem = ""  # JPEG em base64 para anexar à próxima resposta
         self.digitado: dict[str, str] = {}
         self.lidos: dict[str, set[str]] = {}  # de onde -> textos que a IA viu ali
+        self.palavras_lidas: set[str] = set()  # as desses textos, para saber se um nome veio de algum lugar
         self.levados: set[tuple[str, str]] = set()  # (de, para) que a pessoa já autorizou neste pedido
 
     def novo_pedido(self, texto: str) -> None:
@@ -406,6 +407,8 @@ class Mesa:
         guardados = self.lidos.setdefault(lugar, set())
         for t in textos:
             limpo = normalizar(str(t))
+            if len(self.palavras_lidas) < 5000:
+                self.palavras_lidas.update(p for p in limpo.split() if len(p) > 2 and p.isalpha())
             if len(guardados) < 3000 and (len(limpo) >= 10 or sum(c.isdigit() for c in limpo) >= 5):
                 guardados.add(limpo)
 

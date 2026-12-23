@@ -113,6 +113,7 @@ visitantes e algumas redes de empresa não deixam um aparelho falar com o outro.
 | Gemini, com chave da API | grátis com limite, ou por uso | no grátis, o Google pode usar e ler os dados |
 | Aplicativo do Claude | incluído no seu plano | o pedido é feito no aplicativo, e o Piko executa |
 | NVIDIA, com chave de [build.nvidia.com](https://build.nvidia.com) | grátis para testar | só texto, não olha a tela; não mande dado sigiloso |
+| NVIDIA e Gemini juntos | grátis no que a NVIDIA resolve, por uso no resto | precisa das duas chaves; não mande dado sigiloso |
 | Modelo no próprio computador (Ollama) | grátis | precisa de um computador potente e de um modelo que use ferramentas |
 
 Com o Gemini, o Piko escolhe o modelo pela tarefa. No menu **Modelo**, você decide entre gastar menos e acertar mais:

@@ -33,7 +33,7 @@ from ..planilha import Planilha, PlanilhaInvalida, gravar_relatorio, lancar, ler
 from ..relatorio import OPERACOES, abrir_arquivo, coluna, criar, resumir
 from ..teclado import GRADE, NO_WINDOWS, PessoaNoComando, bloqueada, classes, digitar, opcoes_das_listas
 from ..tela import SEM_NOME, Botao, Caixa, Campo, Tela, TelaMudou, limpar_rotulo
-from ..texto import contem, normalizar, numeros
+from ..texto import contem, na_janela, normalizar, numeros
 from . import ensino, mesa, pastas, receitas, relato
 from .ensino import Ensino
 from .mesa import CONTAM_TUDO, NADA_MUDOU, NAVEGADORES, TECLAS_COM_LICENCA, TECLAS_F, TERMINAIS, Coberto, Mesa
@@ -218,6 +218,10 @@ SO_PREPARAM = {
 # Sem isto, o lançamento sai errado. “Produto 4” fica de fora: é a linha que sobra no fim de uma grade.
 IMPORTANTE = re.compile(r"\b(quantidade|qtde?|quant|valor|preco|produto|item|cliente|fornecedor)\b(?!.*\d)")
 AVISAR = re.compile(r"\b(data|vencimento|prazo)\b(?!.*\d)")  # pode ficar vazio, mas a pessoa vê no cartão
+# A IA já trocou “refrigerante” por “Água 20L”, porque era o que havia na lista. O nome tem de ter vindo de alguém.
+QUEM_OU_O_QUE = re.compile(r"\b(produto|item|mercadoria|material|servico|cliente|fornecedor)\b(?!.*\d)")
+MEDIDA = re.compile(r"(\S+) ?(?:l|litros?|ml|kg|quilos?|g|gramas?)\b")
+LIGAM = {"com", "sem", "para", "por", "dos", "das", "uma", "que", "nao"}  # palavras que não dizem qual é o produto
 NUMERICO = re.compile(r"\b(quantidade|qtde?|quant|valor|preco|desconto|total|parcelas?)\b")
 CERTEZA = {"apontar": 0.8, "clicar": 0.9}  # abaixo disso, quem decide é a IA que lê a tela toda
 LANCAR = re.compile(r"\b(?:lanc|preench|cadastr|registr)(?:a|ar|e|er|o|ue)\b")  # pedidos que começam pela tela
@@ -235,7 +239,7 @@ class Lancamento:
 
     antes: dict[str, str]  # como a tela estava
     escritos: set[str] = field(default_factory=set)
-    palpites: dict[str, str] = field(default_factory=dict)  # campo e número que ninguém disse
+    palpites: dict[str, str] = field(default_factory=dict)  # campo e o número, produto ou cliente que ninguém disse
     apagados: set[str] = field(default_factory=set)  # a lição escreve neles, mas desta vez vão em branco
     avisada: bool = False  # a IA já foi mandada perguntar
     ensinado: bool = False  # foi por uma lição: o que a pessoa deixou vazio ao ensinar é assim mesmo
@@ -266,6 +270,7 @@ class Ferramentas(Mesa, Pastas, Ensino):
         self.letras = Letras(mao)
         letras.aquecer()
         self.contar: Callable[[str, str, str, bool], None] = lambda nome, onde, saida, erro: None
+        self.falta_perguntar = ""  # a gravação parou por falta disto, e a IA ainda não perguntou
         self.agiu: set[str] = set()  # o que deu certo neste pedido, para a IA não dizer que fez o que não fez
         self.donos: dict[str, int] = {}  # janela -> processo, para saber se a que abriu é do mesmo programa
         self.iniciar_mesa()
@@ -278,6 +283,7 @@ class Ferramentas(Mesa, Pastas, Ensino):
         self.pendentes.clear()
         self.lancamentos.clear()
         self.agiu.clear()
+        self.falta_perguntar = ""
         self.trocados.clear()
         self.ultimo_alvo = None
         self.ouvir(texto, da_pessoa=True)
@@ -301,6 +307,9 @@ class Ferramentas(Mesa, Pastas, Ensino):
             return ""
         if not tela or tela.escondida:
             return ""
+        dita = na_janela(pedido)[0]
+        if dita and not contem(dita, f"{tela.titulo} {frente['programa']}"):
+            return ""  # é em outra janela, ou num menu dela: a IA vai até lá
         nomes = [b.rotulo for b in tela.botoes if b.caixa and not b.travado and b.rotulo.strip()]
         if acao == "apontar":
             nomes += [c.rotulo for c in tela.campos if c.caixa and c.rotulo.strip()]
@@ -771,7 +780,7 @@ class Ferramentas(Mesa, Pastas, Ensino):
             for i in itens:
                 feito.escritos.add(i.campo.rotulo)
                 feito.palpites.pop(i.campo.rotulo, None)
-                if NUMERICO.search(normalizar(i.campo.rotulo)) and numeros(i.valor) - self.conhecidos - {0.0}:
+                if self._palpite(i.campo.rotulo, i.valor):
                     feito.palpites[i.campo.rotulo] = i.valor
         faltou = set(self.pendentes.pop(tela.janela, (set(), False))[0])
         faltou -= {r.rotulo for r in resultados if r.ok}
@@ -935,10 +944,12 @@ class Ferramentas(Mesa, Pastas, Ensino):
         motivos += [f"já estava na tela, de antes do pedido, {', '.join(sobras)}"] if sobras else []
         if motivos and not feito.avisada:
             feito.avisada = True
+            self.falta_perguntar = _pergunta(feito.palpites, faz_falta, sobras)
             raise NaoDeu(
                 f"não {fiz}: {'; '.join(motivos)}. Se ela não disse, ou se a opção que ela pediu não existe, pergunte "
                 "a ela. Só repita se tiver certeza de que é para ficar assim"
             )
+        self.falta_perguntar = ""
         ressalvas = (
             ("Você falou, e ficou de fora", esquecidos),
             ("Você não disse", palpites),
@@ -958,6 +969,21 @@ class Ferramentas(Mesa, Pastas, Ensino):
             if c.valor.strip() in ("", "não") and not c.travado and c.rotulo not in feito.escritos
             if len(normalizar(c.rotulo)) > 3 and contem(c.rotulo, self.pedido) and not contem(c.rotulo, titulo)
         ]
+
+    def _palpite(self, campo: str, valor: str) -> bool:
+        """Ninguém disse isso, nem estava escrito em algum lugar que a IA leu?"""
+        nome, dito = normalizar(campo), normalizar(self.falado)
+        if NUMERICO.search(nome):
+            return bool(numeros(valor) - self.conhecidos - {0.0})
+        if not QUEM_OU_O_QUE.search(nome):
+            return False
+        palavras = {p for p in normalizar(valor).split() if len(p) > 2 and p.isalpha()} - LIGAM
+        if not palavras:  # um código
+            return bool(numeros(valor) - self.conhecidos)
+        tamanho, pedido = (_medidas(t) for t in (normalizar(valor), dito))
+        if tamanho and pedido:  # “de vinte litros” escolhe a Água 20L, e não a de 500ml
+            return not tamanho & pedido
+        return not any(_parecidas(p, q) for p in palavras for q in {*dito.split(), *self.palavras_lidas})
 
     def _falou_de(self, valor: str) -> bool:
         """A pessoa citou isso, com alguma palavra ou número igual?"""
@@ -1318,3 +1344,26 @@ def _caber(itens: list[str], limite: int) -> list[str]:
         comeco.append(item)
         usado += len(item)
     return [*comeco, "[…]", *reversed(fim)]
+
+
+def _medidas(limpo: str) -> set[float]:
+    """Os tamanhos citados: “agua de vinte litros” e “agua 20l” dão 20."""
+    return {n for m in MEDIDA.finditer(limpo) for n in numeros(m[1])}
+
+
+def _parecidas(a: str, b: str) -> bool:
+    """“refri” e “refrigerante”, “galoes” e “galao”."""
+    a, b = (re.sub(r"(?:oes|aes|aos|ao|eis|es|l|s)$", "", p) for p in (a, b))
+    return len(min(a, b, key=len)) > 2 and (a == b or min(len(a), len(b)) > 3 and (a.startswith(b) or b.startswith(a)))
+
+
+def _pergunta(palpites: dict[str, str], faltam: list[str], sobras: list[str]) -> str:
+    """O que perguntar à pessoa quando a gravação parou e a IA não perguntou."""
+    nomes = [n for n in palpites if QUEM_OU_O_QUE.search(normalizar(n)) and not NUMERICO.search(normalizar(n))]
+    valores = list(dict.fromkeys([*(n for n in palpites if n not in nomes), *faltam]))
+    frases = [f"Em {n}, o mais parecido que achei foi “{palpites[n]}”. É esse mesmo?" for n in nomes]
+    if valores:
+        frases.append(f"Qual é o valor de {' e de '.join(valores)}?")
+    if sobras:
+        frases.append(f"Já estava na tela: {', '.join(sobras)}. É para gravar com isso?")
+    return " ".join(["Ainda não gravei.", *frases])

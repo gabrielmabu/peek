@@ -9,7 +9,7 @@ on:
         options: [gemini, nvidia]
         default: gemini
       modelos:
-        description: Modelos desse serviço, separados por espaço
+        description: "Modelos desse serviço, separados por espaço. Com a NVIDIA, juntos mostra o que iria para o Gemini"
         default: Gemini
       casos:
         description: "Só estes: prova decisao pedidos licoes cliques grade arquivos sala. Vazio mede tudo"

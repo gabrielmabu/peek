@@ -39,11 +39,12 @@ from .atalho import DoisEsc, escutar_atalho
 from .atencao import HA_FALA, PARAR, Atencao, resposta, tirar_nome
 from .aula import LARGA_ISSO, Aula
 from .avatar import Avatar, Balao, Escrever, atravessar, desenhar
-from .compativel import AUTOMATICO, CAPAZ, FILAS, NVIDIA, AgenteCompativel, Recusado, pedir
+from .compativel import AUTOMATICO, CAPAZ, FILAS, JUNTOS, NVIDIA, AgenteCompativel, Recusado, pedir
 from .config import Config, abrir_com_o_windows, apagar_chave, guardar_chave, ler_chave, ligar_ao_claude
-from .decisao import escolher
+from .decisao import escolher, escolher_de_graca
 from .ferramentas import Ferramentas
 from .janelas import ESCUTAS, Ajustes, BoasVindas, Escuta, aviso, pedir_texto, sim_ou_nao
+from .juntos import AgenteJunto
 from .painel import Painel
 from .pelo_celular import PeloCelular
 from .quadro import Quadro
@@ -300,6 +301,8 @@ class Assistente(Aula, PeloCelular, QObject):
         escolhido = {
             "claude": self.pedir_chave,
             "gemini": self.usar_gemini,
+            "nvidia": self.usar_nvidia,
+            "juntos": self.usar_juntos,
             "app": self.ligar_ao_claude,
             "local": self.pedir_outro_modelo,
         }[janela.escolha]()
@@ -359,6 +362,15 @@ class Assistente(Aula, PeloCelular, QObject):
         self._testar_chave()
         return True
 
+    def usar_juntos(self) -> bool:
+        """A NVIDIA começa, de graça, e o Gemini entra no que ela não dá conta."""
+        for conta, texto in (("nvidia", CHAVE_DA_NVIDIA), ("gemini", CHAVE_DO_GEMINI)):
+            if not ler_chave(conta) and not self._pedir_chave(texto, conta):
+                return False
+        self.trocar_modelo(JUNTOS, GEMINI[1])
+        self._testar_chave()
+        return True
+
     def _nome_do_modelo(self) -> str:
         return "NVIDIA" if self._conta() == "nvidia" else self.config.modelo
 
@@ -390,28 +402,36 @@ class Assistente(Aula, PeloCelular, QObject):
     def _testar_chave(self) -> None:
         """Confere a chave na hora, sem gastar: pede a lista de modelos, ou uma palavra a quem é de graça."""
         modelo, url, conta = self.config.modelo, self.config.url, self._conta()
-        self.balao.mostrar("", "Conferindo a chave…")
+        juntos = url == GEMINI[1] and modelo == JUNTOS
+        self.balao.mostrar("", "Conferindo as duas chaves…" if juntos else "Conferindo a chave…")
+
+        def conferir(conta: str) -> None:
+            if conta == "nvidia":  # a lista de modelos deles aparece até sem chave
+                oi = {"model": NVIDIA[0], "messages": [{"role": "user", "content": "oi"}], "max_tokens": 1}
+                pedir(NVIDIA[1] + "/chat/completions", ler_chave(conta), oi, prazo=20 if juntos else 60)
+            elif url:
+                lista = pedir(url.rstrip("/") + "/models", ler_chave(conta), prazo=30).get("data") or []
+                nomes = [str(m.get("id", "")).removeprefix("models/") for m in lista]
+                if nomes and modelo not in (*nomes, *FILAS):
+                    raise RuntimeError(f"A chave funciona, mas não achei o modelo {modelo}")
+            else:
+                cliente_do_claude(ler_chave(), 30).models.retrieve(modelo)
 
         def fio() -> None:
-            try:
-                if conta == "nvidia":  # a lista de modelos deles aparece até sem chave
-                    oi = {"model": modelo, "messages": [{"role": "user", "content": "oi"}], "max_tokens": 1}
-                    pedir(url + "/chat/completions", ler_chave(conta), oi, prazo=60)
-                elif url:
-                    lista = pedir(url.rstrip("/") + "/models", ler_chave(conta), prazo=30).get("data") or []
-                    nomes = [str(m.get("id", "")).removeprefix("models/") for m in lista]
-                    if nomes and modelo not in (*nomes, *FILAS):
-                        raise RuntimeError(f"A chave funciona, mas não achei o modelo {modelo}")
-                else:
-                    cliente_do_claude(ler_chave(), 30).models.retrieve(modelo)
-                self.chave_testada.emit("")
-            except Exception as erro:
-                self.registro.warning("teste da chave (%s): %s", conta, registro.sem_chave(explicar(erro)))
-                quem = {"gemini": "Gemini", "nvidia": "NVIDIA"}.get(conta, "")
-                outra = quem and self._esquecer_chave_recusada(erro, conta)
-                self.chave_testada.emit(
-                    explicar(erro) + (f" Para colar outra, escolha Modelo > {quem}." if outra else "")
-                )
+            for da_vez in ("nvidia", "gemini") if juntos else (conta,):
+                try:
+                    conferir(da_vez)
+                except Exception as erro:
+                    self.registro.warning("teste da chave (%s): %s", da_vez, registro.sem_chave(explicar(erro)))
+                    if juntos and da_vez == "nvidia" and not isinstance(erro, Recusado):
+                        continue  # ela está cheia ou lenta agora. Enquanto isso, quem atende é o Gemini
+                    dela = {"gemini": "Gemini", "nvidia": "NVIDIA"}.get(da_vez, "")
+                    dito = f"{dela}: {explicar(erro)}" if juntos else explicar(erro)
+                    if dela and self._esquecer_chave_recusada(erro, da_vez):
+                        dito += f" Para colar outra, escolha Modelo > {JUNTOS + ' juntos' if juntos else dela}."
+                    self.chave_testada.emit(dito)
+                    return
+            self.chave_testada.emit("")
 
         threading.Thread(target=fio, daemon=True).start()
 
@@ -545,10 +565,9 @@ class Assistente(Aula, PeloCelular, QObject):
         falas = (self._falar, self.pedaco.emit, self.passo.emit)
         comum = {"contexto": self.config.pessoal, "gasto": self.gastos.somar, "pode_gastar": self._cabe_no_limite}
         if self.config.url:
-            chave = ler_chave(self._conta())
-            self.agente = AgenteCompativel(
-                self.config.url, chave, self._ferramentas(), *falas, self.config.modelo, **comum
-            )
+            dados = self.config.url, ler_chave(self._conta()), self._ferramentas(), *falas, self.config.modelo
+            gratis = ler_chave("nvidia") if self.config.modelo == JUNTOS else ""
+            self.agente = AgenteJunto(*dados, gratis, **comum) if gratis else AgenteCompativel(*dados, **comum)
             return self.agente
         if not self.cliente:
             chave = ler_chave()
@@ -940,7 +959,10 @@ class Assistente(Aula, PeloCelular, QObject):
         agente = self._agente()
         if self.ferramentas:
             self.ferramentas.parada = None  # daqui em diante, “continua” é com a IA
-        return agente.conversar(pedido if com_ele else f"{pedido}\n{SEM_NOME}"), agente.modelo
+        dito = agente.conversar(pedido if com_ele else f"{pedido}\n{SEM_NOME}")
+        if isinstance(agente, AgenteJunto) and not agente.pagas:
+            self.gastos.de_graca()
+        return dito, getattr(agente, "quem", agente.modelo)
 
     def _cabe_no_limite(self) -> bool:
         """Passou do limite do dia, só continua com o sim da pessoa. Vale também no meio de um pedido comprido."""
@@ -1082,9 +1104,12 @@ class Assistente(Aula, PeloCelular, QObject):
 
     def _no_alvo(self, pedido: str, acao: str, nome: str) -> str:
         """“Onde eu clico?” e “clica em…”: acha o botão sem a IA grande. Vazio quando não dá para ter certeza."""
-        decidir = None
-        if self.config.url == GEMINI[1] and self.config.modelo in FILAS:
-            chave = ler_chave(self._conta())
+        decidir, conta, chave = None, self._conta(), ler_chave(self._conta())
+        gratis = ler_chave("nvidia") if "nvidia" == conta or self.config.modelo == JUNTOS else ""
+        if gratis and not (isinstance(self.agente, AgenteJunto) and self.agente.fora_do_ar):
+            if acao == "apontar":  # clicar pelo sentido pede certeza, e a NVIDIA não diz a dela
+                decidir = lambda pergunta, opcoes: escolher_de_graca(gratis, pedido, pergunta, opcoes)  # noqa: E731
+        elif conta == "gemini" and self.config.modelo in FILAS:
             decidir = lambda pergunta, opcoes: escolher(chave, pedido, pergunta, opcoes, self.gastos.somar)  # noqa: E731
         dito = self._ferramentas().no_alvo(pedido, acao, nome, decidir)
         return self._dizer(dito) if dito else ""
@@ -1598,6 +1623,8 @@ class Assistente(Aula, PeloCelular, QObject):
         for nome, modelo in MODELOS.items():
             ativo = self.config.modelo == modelo and not self.config.url
             item(m, nome, lambda x=modelo: self._escolher_claude(x), ativo)
+        juntos = self.config.url == GEMINI[1] and self.config.modelo == JUNTOS
+        item(m, "NVIDIA e Gemini juntos, para gastar menos", self.usar_juntos, juntos)
         for nome, modelo in (("Gemini, econômico", AUTOMATICO), ("Gemini, mais capaz e mais caro", CAPAZ)):
             ativo = self.config.url == GEMINI[1] and self.config.modelo == modelo
             item(m, nome, lambda x=modelo: self.usar_gemini(x), ativo)

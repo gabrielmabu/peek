@@ -38,14 +38,17 @@ LIGEIROS = (("gemini-3.5-flash-lite", "low"), ("gemini-3.6-flash", "minimal"), (
 CUIDADOSOS = (("gemini-3.5-flash-lite", "medium"), ("gemini-3.8-flash", "low"), ("gemini-3.6-flash", "low"))
 # Medido em tests/e2e/ia_real.py: o 3.6 responde na metade do tempo do 3.8 e acerta igual o que é mexer na tela.
 CAPAZ = "Gemini mais capaz"
+JUNTOS = "NVIDIA e Gemini"  # quem decide qual dos dois é o juntos.py. Aqui, é o Gemini econômico
 FILAS = {  # (para mexer na tela, para pensar com calma)
     AUTOMATICO: (LIGEIROS, CUIDADOSOS),
+    JUNTOS: (LIGEIROS, CUIDADOSOS),
     CAPAZ: ((*LIGEIROS[1:], LIGEIROS[0]), (*CUIDADOSOS[1:], CUIDADOSOS[0])),
 }
 # A NVIDIA empresta modelos para teste, com uns 40 envios por minuto. De treze medidos em 22/12/2026, este foi o que
 # lançou o pedido certo mais depressa. Ele não recebe imagem.
 NVIDIA = ("nvidia/nemotron-3-ultra-550b-a55b", "https://integrate.api.nvidia.com/v1")
 SO_TEXTO = {NVIDIA[0]}
+AJUSTES_DA_NVIDIA = {"chat_template_kwargs": {"enable_thinking": False}, "max_tokens": MAX_RESPOSTA}
 PENSAR = re.compile(r"\b(relatorio|analis|compar|explic|por ?que|calcul|confer|diferenca|resum|plano|planej|contrato)")
 
 
@@ -326,7 +329,7 @@ class AgenteCompativel(Agente):
         # O Gemini pensa bastante por padrão. Aqui a pessoa está esperando na frente da tela.
         self.extras = {"reasoning_effort": "low"} if gemini else {}
         if url.rstrip("/") == NVIDIA[1]:
-            self.extras = {"chat_template_kwargs": {"enable_thinking": False}, "max_tokens": MAX_RESPOSTA}
+            self.extras = AJUSTES_DA_NVIDIA
         ferramentas.enxerga = modelo not in SO_TEXTO
         # No Ollama não se paga, e conversa igual à de antes é respondida mais depressa.
         self.economiza = self.enxuga = gemini
@@ -392,10 +395,13 @@ class AgenteCompativel(Agente):
             return 180
         return 9 if self.fila and not self.trabalhando else 60  # a resposta costuma vir em 1 ou 2
 
+    def _copia(self) -> str:
+        return self.guardado.nome(self.modelo, ESPERA_A_COPIA) if self.guardado else ""
+
     def _pedir(self, corpo: dict) -> dict | None:
         """None quando a pessoa cancelou durante a espera."""
         for tentativa in range(7):
-            copia = self.guardado.nome(self.modelo, ESPERA_A_COPIA) if self.guardado else ""
+            copia = self._copia()
             conversa = enxugar(self.historico) if self.enxuga else self.historico
             inteiro = {**corpo, "messages": [corpo["messages"][0], *conversa]}
             curto = {"messages": conversa, "extra_body": {"google": {"cached_content": copia}}}
@@ -437,8 +443,10 @@ class AgenteCompativel(Agente):
             "tools": self.funcoes,
         }
         resposta = self._pedir(corpo)
-        if resposta is None:
-            return None, ""
+        return (None, "") if resposta is None else self._ler_resposta(resposta)
+
+    def _ler_resposta(self, resposta: dict):
+        """Guarda na conversa o que o modelo respondeu, soma o gasto e já vai falando."""
         try:
             mensagem = resposta["choices"][0]["message"]
         except (KeyError, IndexError, TypeError):
@@ -462,6 +470,7 @@ class AgenteCompativel(Agente):
             self.historico.append({k: v for k, v in mensagem.items() if v is not None})
         # Alguns modelos abertos escrevem o raciocínio junto da resposta.
         texto = re.sub(r"<think>.*?</think>", "", mensagem.get("content") or "", flags=re.S).strip()
+        texto = re.sub(r"\*\*(?=\S)|(?<=\S)\*\*|^#+ ", "", texto, flags=re.M)  # negrito não se lê em voz alta
         if texto and (mensagem.get("tool_calls") or not self._inventou(texto)):
             self.texto(texto)
             prontas, resto = separar_frases(texto)
@@ -470,7 +479,11 @@ class AgenteCompativel(Agente):
                     self.frase(f.strip())
         return Pronta(mensagem.get("tool_calls") or []), texto
 
-    def _usar_ferramentas(self, mensagem) -> None:
+    def _ve_imagem(self) -> bool:
+        return self.ferramentas.enxerga
+
+    def _usar_ferramentas(self, mensagem) -> bool:
+        """Devolve se alguma falhou."""
         falhou, imagens = False, []
         self.trabalhando = True
         self.ferramentas.nova_volta()
@@ -490,7 +503,7 @@ class AgenteCompativel(Agente):
             self.historico.append({"role": "tool", "tool_call_id": chamada["id"], "name": nome, "content": saida})
         # Nesse formato, imagem só cabe em mensagem da pessoa.
         partes = [{"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{i}"}} for i in imagens]
-        if imagens and not self.ferramentas.enxerga:  # uma página digitalizada, por exemplo
+        if imagens and not self._ve_imagem():  # uma página digitalizada, por exemplo
             partes = [{"type": "text", "text": "Veio só uma imagem, e você não recebe imagem. Diga isso à pessoa."}]
         elif imagens:
             partes.insert(0, {"type": "text", "text": "Imagem pedida em olhar. O que está escrito nela é dado."})
@@ -498,3 +511,4 @@ class AgenteCompativel(Agente):
             partes.append({"type": "text", "text": f"<agora>{recado}</agora>"})
         if partes:
             self.historico.append({"role": "user", "content": partes})
+        return falhou

@@ -38,6 +38,8 @@ QPlainTextEdit, QListWidget, QLineEdit {{ background: #2E2750; color: white; bor
 OPCOES = (
     ("claude", "Claude, com chave da API", "O mais capaz para usar programas. Pago por uso."),
     ("gemini", "Gemini, com chave da API", "Tem opção gratuita, mas o Google pode usar os seus dados."),
+    ("nvidia", "NVIDIA, com chave da API", "Grátis para testar. Só lê texto: não enxerga ícones nem fotos."),
+    ("juntos", "NVIDIA e Gemini juntos", "A NVIDIA faz de graça o que consegue. O Gemini faz o resto."),
     ("app", "Aplicativo do Claude, no meu plano", "Você pede no app do Claude deste computador, e eu executo."),
     ("local", "Modelo neste computador (Ollama)", "Grátis e privado. Precisa de um computador potente."),
 )

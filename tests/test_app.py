@@ -253,6 +253,112 @@ def test_nvidia_confere_a_chave_de_verdade_e_fica_fora_do_limite(app, monkeypatc
     assert not app._cabe_no_limite() and cartoes
 
 
+def test_nvidia_e_gemini_juntos(app, monkeypatch):
+    import time
+
+    from PySide6.QtWidgets import QApplication
+
+    from piko.assistente import app as modulo
+    from piko.assistente.compativel import JUNTOS, NVIDIA, Demorou, Recusado
+    from piko.assistente.juntos import AgenteJunto
+
+    chaves, pediu, erros = {}, [], {}
+
+    def pedir(url, chave, corpo=None, prazo=0):
+        conta = "nvidia" if url.startswith(NVIDIA[1]) else "gemini"
+        assert chave == chaves[conta] and (corpo or {}).get("model") in (NVIDIA[0], None)
+        if conta in erros:
+            raise erros[conta]
+        return {"data": [{"id": "models/gemini-3.5-flash-lite"}]}
+
+    def escolher():
+        pediu.clear()
+        assert app.usar_juntos()
+        fim = time.monotonic() + 5
+        while "Conferindo" in app.balao.texto.text() and time.monotonic() < fim:
+            QApplication.processEvents()
+            time.sleep(0.01)
+        return app.balao.texto.text()
+
+    monkeypatch.setattr(modulo, "pedir", pedir)
+    monkeypatch.setattr(modulo, "ler_chave", lambda conta="anthropic": chaves.get(conta, ""))
+    monkeypatch.setattr(modulo, "apagar_chave", lambda conta: chaves.pop(conta))
+    monkeypatch.setattr(
+        app, "_pedir_chave", lambda texto, conta: pediu.append(conta) or bool(chaves.setdefault(conta, "k"))
+    )
+    assert "Tudo certo" in escolher() and pediu == ["nvidia", "gemini"]
+    assert (modulo.Config.ler().modelo, modulo.Config.ler().url) == (JUNTOS, modulo.GEMINI[1])
+    assert app._para_onde() == JUNTOS and any(a.isChecked() and "juntos" in a.text() for a in _itens(app._menu()))
+    erros["nvidia"] = Demorou("o modelo demorou demais para responder")  # a fila deles emperra: o Gemini atende
+    assert "Tudo certo" in escolher() and not pediu and len(chaves) == 2
+    del erros["nvidia"]
+    erros["gemini"] = Recusado("a chave não foi aceita", 401)
+    dito = escolher()
+    assert dito.startswith("Gemini: A chave não foi aceita.") and "Modelo > NVIDIA e Gemini juntos" in dito
+    assert list(chaves) == ["nvidia"]  # só a errada foi esquecida
+    erros.clear()
+    assert "Tudo certo" in escolher() and pediu == ["gemini"]
+    app.mao = type("Mao", (), {"janelas": lambda self: []})()
+    agente = app._agente()
+    assert isinstance(agente, AgenteJunto)
+    # O que saiu de graça aparece na conta do dia.
+    vezes = iter([(0, "abri"), (2, "lancei")])
+
+    def conversar(pedido):
+        agente.pagas, dito = next(vezes)
+        agente.porque = "há itens para uma tabela" if agente.pagas else ""
+        return dito
+
+    monkeypatch.setattr(agente, "conversar", conversar)
+    app.gastos.somar("gemini-3.5-flash-lite", {"entrada": 100_000})  # 0,03
+    app._atender("monta um resumo disso", True)
+    assert app._atender("lança estes produtos no pedido", True)[1].endswith("porque há itens para uma tabela")
+    assert app.gastos.hoje().endswith("em 2 pedidos, 1 de graça")
+    chaves.pop("nvidia")
+    app.agente = None
+    assert not isinstance(app._agente(), AgenteJunto)  # sem a chave dela, o Gemini atende tudo
+
+
+def test_quem_acha_o_botao_na_tela(app, monkeypatch):
+    from piko.assistente import app as modulo
+    from piko.assistente.compativel import AUTOMATICO, JUNTOS, NVIDIA
+
+    chaves, quem = {"nvidia": "n", "gemini": "g"}, []
+    monkeypatch.setattr(modulo, "ler_chave", lambda conta="anthropic": chaves.get(conta, ""))
+    monkeypatch.setattr(modulo, "escolher", lambda chave, *a: quem.append(chave) or (0, 1.0))
+    monkeypatch.setattr(modulo, "escolher_de_graca", lambda chave, *a: quem.append(chave) or (0, 0.85))
+
+    class Ferramentas:
+        def no_alvo(self, pedido, acao, nome, decidir):
+            if decidir:
+                decidir("Qual?", ["Salvar"])
+            return ""
+
+    monkeypatch.setattr(app, "_ferramentas", Ferramentas)
+
+    def usado(modelo, url, acao="apontar"):
+        quem.clear()
+        app.config.modelo, app.config.url = modelo, url
+        app._no_alvo("onde eu gravo?", acao, "gravar")
+        return quem
+
+    google = modulo.GEMINI[1]
+    assert usado(*NVIDIA) == ["n"] and usado(JUNTOS, google) == ["n"]
+    assert usado(AUTOMATICO, google) == ["g"] and usado("claude-opus-5-6", "") == []
+    assert usado(*NVIDIA, "clicar") == [] and usado(JUNTOS, google, "clicar") == []
+    assert usado(AUTOMATICO, google, "clicar") == ["g"]
+    app.agente = object.__new__(modulo.AgenteJunto)
+    app.agente.fora_ate = float("inf")  # a NVIDIA não está respondendo: o Gemini acha, por quase nada
+    assert usado(JUNTOS, google) == ["g"] and usado(JUNTOS, google, "clicar") == ["g"]
+
+
+def _itens(menu):
+    for a in menu.actions():
+        yield a
+        if a.menu():
+            yield from _itens(a.menu())
+
+
 def test_escolher_quem_ouve(app, monkeypatch):
     from piko.assistente import app as modulo
 

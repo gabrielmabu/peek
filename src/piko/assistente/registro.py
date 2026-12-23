@@ -147,6 +147,13 @@ class Gastos:
             hoje["pedidos"] = hoje.get("pedidos", 0) + 1
             self._guardar()
 
+    def de_graca(self) -> None:
+        """Um pedido que nem chegou ao modelo pago."""
+        with self.trava:
+            hoje = self._de_hoje()
+            hoje["de_graca"] = hoje.get("de_graca", 0) + 1
+            self._guardar()
+
     def mes(self) -> str:
         mes = dt.date.today().isoformat()[:7]
         dias = [d for data, d in self.dias.items() if data.startswith(mes)]
@@ -170,6 +177,7 @@ class Gastos:
         partes = [f"cerca de {dolar(dia['dolares'])}"] if dia["dolares"] else []
         if partes and dia.get("pedidos"):
             partes[0] += f" em {dia['pedidos']} pedido" + "s" * (dia["pedidos"] > 1)
+            partes[0] += f", {dia['de_graca']} de graça" if dia.get("de_graca") else ""
         if dia["tokens"]:
             partes.append(f"{max(1, dia['tokens'] // 1000)} mil tokens de outro modelo")
         return "Hoje: " + " e ".join(partes or ["nada gasto"])
