@@ -31,7 +31,8 @@ class Guardados(private val contexto: Context) {
                 achados += Contato(it.getString(0) ?: continue, it.getString(2) ?: it.getString(1) ?: continue, tipo)
             }
         }
-        return achados
+        // O mesmo número costuma vir da conta do Google e do WhatsApp.
+        return achados.distinctBy { it.nome to it.telefone.filter(Char::isDigit) }
     }
 
     fun arquivos(nome: String, tipo: String): List<Arquivo>? {

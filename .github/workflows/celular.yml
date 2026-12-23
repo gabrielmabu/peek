@@ -55,7 +55,7 @@ jobs:
         run: python3 celular/testes/e2e.py apks
         env: { FOTOS: fotos }
       - if: always()
-        run: mkdir -p fotos; adb logcat -d > fotos/logcat.txt; cp emulador.log fotos/
+        run: mkdir -p fotos; cp emulador.log fotos/; timeout 60 adb logcat -d > fotos/logcat.txt
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: "fotos-android-${{ matrix.android }}", path: fotos, if-no-files-found: ignore }

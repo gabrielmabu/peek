@@ -5,19 +5,38 @@ imagem="system-images;android-$1;google_apis;x86_64"
 sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
 export PATH="$ANDROID_HOME/platform-tools:$PATH"
 yes 2>/dev/null | "$sdk/sdkmanager" --licenses >/dev/null || true
-"$sdk/sdkmanager" --install emulator platform-tools "$imagem" >/dev/null
-echo no | "$sdk/avdmanager" create avd --force -n piko -k "$imagem" -d pixel_6 >/dev/null
-"$ANDROID_HOME/emulator/emulator" -avd piko -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics \
+"$sdk/sdkmanager" --install emulator platform-tools "$imagem" | grep -v '%' || true
+echo no | "$sdk/avdmanager" create avd --force -n piko -k "$imagem" -d pixel_6
+"$ANDROID_HOME/emulator/emulator" -version | head -1
+"$ANDROID_HOME/emulator/emulator" -accel-check || true
+adb start-server
+"$ANDROID_HOME/emulator/emulator" -avd piko -no-window -no-audio -no-boot-anim -no-snapshot \
   -gpu swiftshader_indirect -camera-back emulated -camera-front emulated -memory 4096 -cores 4 >emulador.log 2>&1 &
+emulador=$!
 
-ligou() {
-  timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 1; done'
+pronto() { [ "$(timeout 10 adb shell getprop "$1" 2>/dev/null | tr -d '\r')" = 1 ]; }
+
+# Espera o Android dizer que ligou, e desiste cedo se o emulador morreu.
+ligar() {
+  for _ in $(seq 1 120); do
+    if pronto sys.boot_completed; then return; fi
+    kill -0 $emulador 2>/dev/null || break
+    sleep 3
+  done
+  echo "O celular de teste não ligou"
+  adb devices
+  tail -40 emulador.log
+  exit 1
 }
-ligou
-adb root >/dev/null; sleep 3; adb wait-for-device
+
+ligar
+echo "Ligou em $SECONDS s"
+adb root; sleep 3; timeout 60 adb wait-for-device
 adb shell 'setprop persist.sys.locale pt-BR; setprop persist.sys.timezone America/Sao_Paulo; setprop sys.boot_completed 0; stop; start'
-ligou
-adb unroot >/dev/null; sleep 3; adb wait-for-device
-adb shell 'while ! pm path android >/dev/null 2>&1; do sleep 1; done; input keyevent 82; svc power stayon true'
+ligar
+adb unroot; sleep 3; timeout 60 adb wait-for-device
+ligar
+adb shell 'input keyevent 82; svc power stayon true'
 sleep 10
+echo "Pronto em $SECONDS s"
 adb shell 'getprop ro.build.version.release; getprop persist.sys.locale; wm size; wm density'
