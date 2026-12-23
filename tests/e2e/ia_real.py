@@ -26,6 +26,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 AQUI = Path(__file__).parent
@@ -177,12 +178,16 @@ def rodar(modelo, nome, pedido, conferir, alvo=None, ajustar=lambda f: None, mao
     }
 
 
-def abrir(script, titulo, saida):
-    programa = subprocess.Popen(
-        ["powershell", "-STA", "-ExecutionPolicy", "Bypass", "-File", str(AQUI / script), str(saida)]
-    )
+def abrir(script, titulo, *dados):
+    roteiro = ["powershell", "-STA", "-ExecutionPolicy", "Bypass", "-File", str(AQUI / script)]
+    return na_frente([*roteiro, *map(str, dados)], titulo)
+
+
+def na_frente(comando, titulo):
+    """O programa aberto, com a janela dele na frente."""
+    programa = subprocess.Popen(comando)
     mao, limite = Mao(), time.time() + 60
-    while not (j := next((j for j in mao.janelas() if j.get("title") == titulo), None)):
+    while not (j := next((j for j in mao.janelas() if (j.get("title") or "").startswith(titulo)), None)):
         if time.time() > limite:
             programa.kill()
             raise RuntimeError(f"{titulo} não abriu")
@@ -269,6 +274,61 @@ def cliques(modelo):
         yield rodar(modelo, "Clica ali (pela imagem)", "No Painel de Vendas, clica em Filtrar.", certo("Filtrar"), alvo)
     finally:
         programa.kill()
+
+
+def exportar(modelo):
+    """O pedido que mais importa para quem testa: exportar, trocar o nome no “Salvar como” e salvar."""
+    nome, saida, pasta = "Vendas de dezembro", arquivo("exportar", modelo, ".json"), Path(tempfile.mkdtemp())
+    for i in range(20):
+        (pasta / f"vendas {i:03}.csv").write_text("cliente;valor", encoding="utf-8")
+    programa = abrir("relatorio_windows.ps1", "Vendas do dia", saida, pasta)
+
+    def do_programa(_):
+        salvo = json.loads(saida.read_text(encoding="utf-8")) if saida.exists() else {}
+        print("SALVO:", salvo)
+        return salvo == {"nome": f"{nome}.csv"}
+
+    try:
+        texto = f"Exporta o relatório, troca o nome do arquivo para {nome} e salva."
+        yield rodar(modelo, "Exportar de um programa", texto, do_programa)
+    finally:
+        programa.kill()
+
+    recebidos = []
+
+    class Pagina(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("content-type", "text/html; charset=utf-8")
+            self.end_headers()
+            self.wfile.write((AQUI / "relatorio.html").read_bytes())
+
+        def do_POST(self):
+            recebidos.append(json.loads(self.rfile.read(int(self.headers["content-length"]))))
+            self.send_response(204)
+            self.end_headers()
+
+    def do_site(_):
+        print("O SITE RECEBEU:", recebidos)
+        return [r["tipo"] for r in recebidos] == ["arquivo"] and Path(recebidos[0]["nome"]).stem == nome
+
+    servidor = ThreadingHTTPServer(("127.0.0.1", 0), Pagina)
+    threading.Thread(target=servidor.serve_forever, daemon=True).start()
+    navegador = [r"C:\Program Files\Google\Chrome\Application\chrome.exe", f"--user-data-dir={tempfile.mkdtemp()}"]
+    navegador += ["--no-first-run", "--no-default-browser-check", "--disable-sync", "--start-maximized"]
+    navegador += ["--disable-background-networking", "--disable-component-update", "--disable-default-apps"]
+    endereco = f"http://127.0.0.1:{servidor.server_port}/?demora=500&resposta=1200"
+    programa = na_frente([*navegador, endereco], "Piko Relatório 500")
+    time.sleep(3)
+    try:
+        texto = f"Exporta o relatório em Excel, troca o nome do arquivo para {nome} e salva."
+        yield rodar(modelo, "Exportar de um site", texto, do_site)
+    finally:
+        programa.kill()
+        servidor.shutdown()
 
 
 def licoes(modelo):
@@ -748,7 +808,7 @@ def main():
         print("MODELOS:", *(m["name"].removeprefix("models/") for m in lista["models"]))
     casos = [arquivos, sala]
     if sys.platform == "win32":
-        casos = [pedidos, licoes, cliques, grade, antigo, itens_antigos, *casos]
+        casos = [exportar, pedidos, licoes, cliques, grade, antigo, itens_antigos, *casos]
     if quais := os.environ.get("CASOS", "").split():
         casos = [c for c in [prova, prova_de_olho, *casos] if c.__name__ in quais]  # menos pedidos, menos gasto
     if "decisao" in os.environ.get("CASOS", ""):
