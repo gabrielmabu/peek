@@ -36,7 +36,17 @@ from ..tela import SEM_NOME, Botao, Caixa, Campo, Tela, TelaMudou, limpar_rotulo
 from ..texto import contem, na_janela, normalizar, numeros
 from . import ensino, mesa, pastas, receitas, relato
 from .ensino import Ensino
-from .mesa import CONTAM_TUDO, NADA_MUDOU, NAVEGADORES, TECLAS_COM_LICENCA, TECLAS_F, TERMINAIS, Coberto, Mesa
+from .mesa import (
+    CONTAM_TUDO,
+    NADA_MUDOU,
+    NAVEGADORES,
+    TECLAS_COM_LICENCA,
+    TECLAS_F,
+    TERMINAIS,
+    Coberto,
+    Mesa,
+    celula_do_cursor,
+)
 from .pastas import Pastas
 
 # Só navegação. O resto pede licença para a janela, e o que grava ou envia pede sempre.
@@ -220,6 +230,7 @@ IMPORTANTE = re.compile(r"\b(quantidade|qtde?|quant|valor|preco|produto|item|cli
 AVISAR = re.compile(r"\b(data|vencimento|prazo)\b(?!.*\d)")  # pode ficar vazio, mas a pessoa vê no cartão
 # A IA já trocou “refrigerante” por “Água 20L”, porque era o que havia na lista. O nome tem de ter vindo de alguém.
 QUEM_OU_O_QUE = re.compile(r"\b(produto|item|mercadoria|material|servico|cliente|fornecedor)\b(?!.*\d)")
+CODIGO = re.compile(r"\b(cod|codigo|id|ref|referencia)\b")
 MEDIDA = re.compile(r"(\S+) ?(?:l|litros?|ml|kg|quilos?|g|gramas?)\b")
 LIGAM = {"com", "sem", "para", "por", "dos", "das", "uma", "que", "nao"}  # palavras que não dizem qual é o produto
 NUMERICO = re.compile(r"\b(quantidade|qtde?|quant|valor|preco|desconto|total|parcelas?)\b")
@@ -549,6 +560,8 @@ class Ferramentas(Mesa, Pastas, Ensino):
         if tela.celulas:
             celulas = [c[:60] for c in tela.celulas if serve(c)]
             saida["conteudo_da_tela"]["celulas_de_tabela"] = _caber(celulas, 3000)
+        if tela.colunas and not filtro:
+            saida["conteudo_da_tela"]["colunas_da_tabela"] = [c[:40] for c in tela.colunas[:20]]
         if tela.dentro:
             saida["conteudo_da_tela"]["tela_aberta"] = tela.dentro[:120]
         if tela.atras:
@@ -969,6 +982,32 @@ class Ferramentas(Mesa, Pastas, Ensino):
             if c.valor.strip() in ("", "não") and not c.travado and c.rotulo not in feito.escritos
             if len(normalizar(c.rotulo)) > 3 and contem(c.rotulo, self.pedido) and not contem(c.rotulo, titulo)
         ]
+
+    @staticmethod
+    def _colunas_da_tabela(tela: Tela, quantas: int) -> list[str]:
+        """Os títulos das colunas em que os valores vão cair, a partir do cursor. Vazio quando a tela não diz."""
+        nome = re.sub(r"\s*(?:\b(?:row|linha)\b)?\s*\d*\s*$", "", tela.foco[1] if tela.foco else "", flags=re.I)
+        titulos = [normalizar(c) for c in tela.colunas]
+        if normalizar(nome) in titulos:
+            onde = titulos.index(normalizar(nome))
+            return list(tela.colunas[onde : onde + quantas])
+        return [nome] if nome and celula_do_cursor(tela) else []
+
+    def _conferir_colunas(self, tela: Tela, linhas: list) -> None:
+        """A IA já mandou “50, Água 20L” numa tabela que começa pelo produto, e o pedido foi gravado trocado."""
+        colunas, trocadas = self._colunas_da_tabela(tela, len(linhas[0])), []
+        numero = [all(re.fullmatch(r"[\d.,\s]+", str(linha[i])) for linha in linhas) for i in range(len(linhas[0]))]
+        for titulo, e_numero, valor in zip(colunas, numero, linhas[0], strict=False):
+            nome = normalizar(titulo)
+            produto = QUEM_OU_O_QUE.search(nome) and not CODIGO.search(nome)
+            if produto and e_numero and not all(numero) or NUMERICO.search(nome) and not numeros(str(valor)):
+                trocadas.append(f"{titulo} receberia {valor}")
+        if trocadas and self.insistiu != (igual := json.dumps(linhas)):
+            self.insistiu = igual
+            raise NaoDeu(
+                f"não digitei nada: os valores não combinam com as colunas ({', '.join(trocadas)}). Na tela, a ordem é "
+                f"{', '.join(colunas)}. Mande cada linha nessa ordem. Só repita igual se for isso mesmo"
+            )
 
     def _palpite(self, campo: str, valor: str) -> bool:
         """Ninguém disse isso, nem estava escrito em algum lugar que a IA leu?"""

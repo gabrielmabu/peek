@@ -928,7 +928,8 @@ def _o_que_falta(passo: Passo, cursor: str | None) -> str:
     """O que a IA faz num passo que muda a cada vez e não cabe num campo com nome."""
     if cursor is not None:
         onde = f", “{cursor}”" if cursor else ""
-        return f"o cursor já está na célula em que a pessoa começou{onde}: escreva os itens com digitar_tabela"
+        como = "escreva os itens com digitar_tabela, um por linha, com os valores na ordem das colunas"
+        return f"o cursor já está na célula em que a pessoa começou{onde}: {como}"
     if passo.alvo == PLANILHA:
         return (
             f"a planilha está aberta no Excel. Na aula, a pessoa fez isto nela: {passo.valor}. Faça o mesmo nesta, com "

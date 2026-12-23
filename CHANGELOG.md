@@ -1,5 +1,18 @@
 # Novidades
 
+## 0.4.1
+
+- **NVIDIA e Gemini juntos**, no menu Modelo. A NVIDIA faz de graça o que consegue. O Gemini econômico entra no resto:
+  vários itens numa tabela, foto, correção, ou quando ela erra, demora ou sai do ar. O histórico diz quem atendeu e por
+  quê, e o gasto do dia mostra quantos pedidos saíram de graça.
+- **NVIDIA na primeira janela**, sozinha ou junto com o Gemini. "Onde eu clico?" agora aponta o botão também com ela.
+- **"Pelo celular" na escolha de quem ouve.** Em computador sem microfone, é a opção que aparece.
+- **A página do celular não diz mais que caiu** quando você sai dela e volta. Antes, o aviso ficava por 20 segundos.
+- **Não diz que gravou sem ter gravado.** Se faltar um dado e a IA não perguntar, o próprio Piko pergunta.
+- **Produto ou cliente que você não disse** aparece no cartão, como já acontecia com a quantidade. Num teste, não havia
+  refrigerante na lista, e a IA pôs água.
+- "No Painel de Vendas, clica em Filtrar" é feito na hora, sem IA, se essa janela estiver na frente.
+
 ## 0.4.0
 
 - **Ensinar passo a passo, com a lista na tela.** Enquanto você faz a tarefa, cada coisa aparece com um número: abrir o

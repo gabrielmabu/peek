@@ -88,6 +88,7 @@ Precisa de Windows 10 ou 11 de 64 bits.
 | --- | --- | --- | --- |
 | Neste computador | ouve o tempo todo e atende pelo nome; o som não sai daqui | 620 MB | 1,3 GB |
 | Gemini, com chave da API | só ouve depois que você toca no mascote ou usa o atalho; esse som vai para o Google | 124 MB, enquanto você já usa | 500 MB |
+| Celular | você fala numa página, e quem transforma em texto é o teclado do celular | nada | nenhuma |
 
 Com o Gemini, o microfone fecha poucos segundos depois do pedido e só reabre sozinho quando ele faz uma pergunta. Com a
 escuta no computador, você tem 12 segundos depois da resposta para continuar sem repetir o nome.
@@ -128,6 +129,17 @@ Com o Gemini, o Piko escolhe o modelo pela tarefa. No menu **Modelo**, você dec
 O econômico custa menos da metade do outro, e um quinto a partir de janeiro de 2027, quando o Google dobra o preço do
 3.6 e do 3.8. Ele ainda não foi medido com o Piko: se errar muito, passe para o mais capaz. Se um modelo estiver cheio,
 demorar ou não existir na sua conta, o Piko tenta outro.
+
+Com **NVIDIA e Gemini juntos**, a NVIDIA atende primeiro, de graça. O Gemini econômico assume quando o pedido:
+
+- tem vários itens para uma tabela, como "50 de Água 20L e 10 de Água 500ml";
+- depende de uma imagem: "o que é isso aqui?", uma foto, uma nota digitalizada;
+- corrige o anterior: "errou, não era esse cliente";
+- não anda com a NVIDIA: ela erra duas vezes, dá voltas, desiste ou leva mais de 15 segundos numa resposta.
+
+A resposta que não serve é descartada antes de agir na tela, e o Gemini recebe o que já foi feito, para não repetir. O
+histórico diz quem atendeu cada pedido e por quê. O texto do pedido e das telas vai para a NVIDIA, e o que ela não
+resolve vai também para o Google.
 
 Em dezembro de 2026, com telas de verdade, o 3.6 e o 3.8 Flash, cada pedido custou cerca de US$ 0,08 na versão 0.3.0. A
 0.3.1 manda bem menos coisa em cada resposta, mas ainda falta medir com uso real. O gasto do seu dia aparece no fim do
@@ -215,8 +227,8 @@ pastas e arquivos, avisos, Chrome e Edge com uma página que imita ERP, conversa
 em 150%, programas no estilo dos antigos, com menu do Windows, campos sem nome, grade de itens e número gerado pelo
 sistema, uma pessoa de mentira ensinando tarefas, também num computador lento, uma tarefa inteira do Chrome ao arquivo
 salvo, repetida com outro nome e com a sessão vencida, a página do celular, o tour, a oferta de ajuda e o instalador.
-As respostas da IA, a transcrição do Gemini e o Excel são simulados nesses testes. Com o Gemini de verdade, a medição é à parte,
-só quando alguém manda (`tests/e2e/ia_real.py`), e gasta a chave.
+As respostas da IA, a transcrição do Gemini e o Excel são simulados nesses testes. Com o Gemini e a NVIDIA de verdade, a
+medição é à parte, só quando alguém manda (`tests/e2e/ia_real.py`), e usa a chave de quem mandou.
 
 Ainda não foi testado com contas reais de WhatsApp, Instagram, Gmail e Outlook, com o Excel de verdade nem com ERPs do
 mercado. Quer ajudar? O [roteiro de teste](TESTAR.md) leva uns 40 minutos. Depois,

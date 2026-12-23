@@ -1013,3 +1013,58 @@ def test_sempre_num_site_vale_so_para_o_endereco_curto_dele(bancada):
     # Endereço comprido pode levar dado embora: pergunta até no site liberado. E outro site é outro site.
     assert f.usar("abrir_site", {"endereco": "https://notas.exemplo.com.br/?d=" + "x" * 90})[1]
     assert f.usar("abrir_site", {"endereco": "https://notas.exemplo.com.br.mau.com"})[1] and len(cartoes) == 3
+
+
+def test_nao_digita_a_tabela_com_as_colunas_trocadas(monkeypatch):
+    """Aconteceu na medição: a tabela começava pelo produto, a IA mandou “50, Água 20L”, e o pedido saiu trocado."""
+    m, cartoes, digitados = MaoDeMesa(titulo="Pedido", programa="erp.exe"), [], []
+    f = Ferramentas(m, lambda titulo, detalhes, *_: cartoes.append((titulo, detalhes)) or True)
+    f.novo_pedido("lança 50 de Água 20L e 10 de Copo, e grava")
+    f.usar("listar_janelas", {})
+    monkeypatch.setattr(mesa.time, "sleep", lambda _: None)
+    monkeypatch.setattr(f, "_preparar", lambda j: j)
+    monkeypatch.setattr(mesa, "digitar", lambda texto, *a, **k: digitados.append(texto))
+    linhas_feitas = []
+
+    def apertar(nome, pid):
+        linhas_feitas.append(nome)
+        m.foco = f"Produto Row {len(linhas_feitas) // 2}"
+
+    monkeypatch.setattr(mesa, "tecla", apertar)
+    m.foco = "Produto Row 0"
+    trocada = {"janela": "j1", "linhas": [["50", "Água 20L"], ["10", "Copo"]], "fim_da_linha": "tab"}
+    saida, erro = f.usar("digitar_tabela", trocada)
+    assert erro and "Produto receberia 50" in saida and "ordem é Produto" in saida and not digitados
+    certa = {**trocada, "linhas": [["Água 20L", "50"], ["Copo", "10"]]}
+    assert not f.usar("digitar_tabela", certa)[1] and digitados == ["Água 20L", "50", "Copo", "10"]
+    # Os itens não aparecem entre os campos da janela: o cartão de gravar conta o que foi digitado.
+    f.usar("apertar_teclas", {"janela": "j1", "teclas": "f10"})
+    detalhes = dict(cartoes[-1][1])
+    assert detalhes["Item 1"] == "Produto: Água 20L, 50" and detalhes["Item 2"] == "Produto: Copo, 10"
+    f.novo_pedido("grava")  # “Quer que eu grave?” “Sim”: é outro pedido, e os itens continuam no cartão
+    f.usar("apertar_teclas", {"janela": "j1", "teclas": "f10"})
+    assert dict(cartoes[-1][1])["Item 2"] == "Produto: Copo, 10"
+
+
+def test_colunas_da_tabela():
+    from dataclasses import replace
+
+    from piko.assistente.ferramentas import NaoDeu
+
+    f = Ferramentas(MaoDeMesa(), lambda *_: True)
+    f.novo_pedido("teste")
+    f.usar("listar_janelas", {})
+    tela = replace(
+        f._ler("w-1"), foco=("cell", "Produto Linha 0"), colunas=("Código", "Produto", "Quantidade", "Preço")
+    )
+    assert f._colunas_da_tabela(tela, 2) == ["Produto", "Quantidade"]
+    assert f._descrever(tela)["conteudo_da_tela"]["colunas_da_tabela"] == ["Código", "Produto", "Quantidade", "Preço"]
+    f._conferir_colunas(tela, [["Copo", "3", "4,00"]])
+    f._conferir_colunas(tela, [["101", "3", "4,00"]])  # só números: o produto pode ir pelo código
+    trocada = [["3", "Copo", "4,00"]]
+    with pytest.raises(NaoDeu, match="Produto receberia 3, Quantidade receberia Copo"):
+        f._conferir_colunas(tela, trocada)
+    f._conferir_colunas(tela, trocada)  # a IA insistiu: passa, e a pessoa vê no cartão
+    do_codigo = replace(tela, foco=("cell", "Código do produto Row 0"), colunas=("Código do produto", "Descrição"))
+    f._conferir_colunas(do_codigo, [["101", "Água 20L"]])
+    f._conferir_colunas(replace(tela, foco=("cell", "A1"), colunas=()), [["50", "Água"]])  # Excel: não diz nada

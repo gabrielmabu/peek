@@ -223,11 +223,15 @@ class PorCima(NaoDeu):
         self.lida = lida
 
 
-def _celula(tela: Tela) -> tuple[str, int] | None:
+def celula_do_cursor(tela: Tela) -> tuple[str, int] | None:
     """“Produto Row 0” -> ("Produto Row #", 0). None quando a grade não diz a linha."""
     nome = tela.foco[1] if tela.foco else ""
     achado = re.fullmatch(r"(.*\D)(\d+)", nome)
     return (f"{achado[1]}#", int(achado[2])) if achado and tela.foco[0] != "document" else None
+
+
+ITENS_VALEM = 900  # segundos em que o cartão ainda mostra os itens digitados
+MAX_ITENS = 10
 
 
 def _em_texto(linhas: list) -> str:
@@ -269,12 +273,19 @@ class Mesa:
         self.sem_tab: set[str] = set()  # grades em que o Tab não passa para a linha de baixo
         self.imagem = ""  # JPEG em base64 para anexar à próxima resposta
         self.digitado: dict[str, str] = {}
+        self.itens: dict[
+            str, tuple[int, float, list[str]]
+        ] = {}  # janela -> (pedido, quando, o que foi posto na tabela)
+        self.n_pedido = 0
+        self.insistiu = ""  # a última tabela recusada por não combinar com as colunas
         self.lidos: dict[str, set[str]] = {}  # de onde -> textos que a IA viu ali
         self.palavras_lidas: set[str] = set()  # as desses textos, para saber se um nome veio de algum lugar
         self.levados: set[tuple[str, str]] = set()  # (de, para) que a pessoa já autorizou neste pedido
 
     def novo_pedido(self, texto: str) -> None:
         self.pedido = texto
+        self.n_pedido += 1
+        self.insistiu = ""
         self.licencas.clear()
         self.digitado.clear()
         self.levados.clear()
@@ -772,6 +783,10 @@ class Mesa:
         sem_quebra = lambda t: " ".join(t.split())  # noqa: E731
         if ultimo and not any(sem_quebra(ultimo) in sem_quebra(v) for _, v in linhas):
             linhas.append(("Texto digitado", ultimo))
+        _, quando, itens = self.itens.get(id_, (0, 0.0, []))
+        if itens and time.monotonic() - quando < ITENS_VALEM:  # a grade não aparece entre os campos
+            linhas += [(f"Item {n}", item) for n, item in enumerate(itens[:MAX_ITENS], 1)]
+            linhas += [("E mais", f"{len(itens) - MAX_ITENS} itens")] if len(itens) > MAX_ITENS else []
         pergunta = sem_quebra(" ".join(tela.textos))
         if not linhas and len(tela.botoes) <= 6 and len(pergunta) <= 300:
             linhas = [("Está escrito", pergunta)] if pergunta else []  # “Confirma a gravação?”
@@ -814,7 +829,7 @@ class Mesa:
         j, tela = self._com_o_cursor(janela)
         self._conferir_lugar_da_tabela(j, tela, linhas)
         self._preparar(j)
-        total, inicio = len(linhas), _celula(tela)
+        total, inicio = len(linhas), celula_do_cursor(tela)
         if inicio:  # a grade diz em que célula está o cursor: dá para conferir, em vez de confiar no palpite
             fim_da_linha = "enter" if j["id"] in self.sem_tab else "tab"
         for n, linha in enumerate(linhas, 1):
@@ -828,7 +843,7 @@ class Mesa:
             if inicio and n in (1, total):
                 time.sleep(0.15)
                 agora = self._ler(j["id"])
-                if _celula(agora) != (inicio[0], inicio[1] + n):
+                if celula_do_cursor(agora) != (inicio[0], inicio[1] + n):
                     self.vez.terminei()
                     self.sem_tab.add(j["id"])
                     onde = agora.foco[1] if agora.foco else "outro lugar"
@@ -837,6 +852,7 @@ class Mesa:
                         "Olhe a grade, conserte o que caiu fora do lugar e continue da linha que falta"
                     )
         self.vez.terminei()
+        self._anotar_itens(j["id"], tela, linhas)
         saida = self._depois(janela, set(tela.textos), {k["id"] for k in self.mao.janelas()}, tela)
         if not inicio:  # um salvar no mesmo lote espera a IA olhar
             self.pendentes[j["id"]] = ({"a tabela digitada"}, False)
@@ -856,14 +872,24 @@ class Mesa:
         self.mao.trazer_para_frente(j["id"])
         self.mao.teclas("ctrl+v", j["id"], trazer=False)
         self.vez.terminei()
+        self._anotar_itens(j["id"], tela, linhas)
         return self._depois(janela, set(tela.textos), {k["id"] for k in self.mao.janelas()}, tela)
 
     def _conferir_lugar_da_tabela(self, j: dict, tela: Tela, linhas: list) -> None:
         if tela.foco_secreto or tela.foco_na_barra or self._num_botao(tela):
             raise NaoDeu("o cursor não está numa tabela. Clique na primeira célula antes")
+        self._conferir_colunas(tela, linhas)
         texto = _em_texto(linhas)
         self._conferir_destino(j, tela, texto)
         self._conferir_terminal(j, texto)
+
+    def _anotar_itens(self, id_: str, tela: Tela, linhas: list) -> None:
+        """Para o cartão de gravar mostrar também o que foi posto na tabela, com o nome de cada coluna."""
+        colunas = self._colunas_da_tabela(tela, len(linhas[0]))
+        rotulos = [f"{c}: " for c in colunas] + [""] * (len(linhas[0]) - len(colunas))
+        novos = [", ".join(f"{r}{v}" for r, v in zip(rotulos, linha, strict=True)) for linha in linhas]
+        pedido, _, antes = self.itens.get(id_, (0, 0.0, []))
+        self.itens[id_] = (self.n_pedido, time.monotonic(), [*(antes if pedido == self.n_pedido else []), *novos])
 
     def _conferir_terminal(self, j: dict, texto: str) -> None:
         """Num terminal, texto é comando: a pessoa lê antes, sempre."""
