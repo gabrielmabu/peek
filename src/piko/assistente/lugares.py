@@ -36,6 +36,9 @@ DE_DOCUMENTO = {
     "foxitpdfreader", "sumatrapdf", "notepad++",
 }  # fmt: skip
 EM_BRANCO = re.compile(r"(pasta|livro|book|planilha|documento?|apresentacao|presentation|sem titulo|untitled) ?\d*")
+# A caixa que o Office mostra antes do arquivo: “o formato e a extensão não correspondem. Deseja abrir?”.
+AVISO = re.compile(r"microsoft (office|excel|word|powerpoint)")
+HABILITA = {"habilitar edicao", "enable editing"}  # a faixa amarela do arquivo que veio da internet
 SEPARA = re.compile(r"\s+[-–—|·•]\s+|\s*[|·•]\s*|:\s+")
 COMUNS = {
     "www", "app", "web", "com", "br", "net", "org", "gov", "login", "portal", "sistema", "sistemas", "erp", "home",
@@ -112,6 +115,10 @@ def documento_do_titulo(titulo: str) -> str:
     pedacos = re.split(r"\s+[-–—]\s+", titulo.strip().lstrip("*"))
     nome = re.sub(r"\s*\[[^\]]*\]$|\s*\((Somente leitura|Read-Only)\)$", "", pedacos[0]).strip()
     return nome if len(pedacos) > 1 and nome else ""
+
+
+def e_aviso(titulo: str) -> bool:
+    return bool(AVISO.fullmatch(normalizar(titulo)))
 
 
 @lru_cache(64)

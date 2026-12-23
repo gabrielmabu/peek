@@ -22,6 +22,8 @@ class Computador:
         self.foco = ""
         self.numero = 0
         self.diario = []  # o que chegou às mãos do Piko
+        self.pergunta = self.protege = False  # o que o Excel faz ao abrir um arquivo da internet
+        self.extensao, self.salvos = "txt", []
 
     # --- janelas ---
 
@@ -62,8 +64,34 @@ class Computador:
         chrome.update(title=f"Saibweb - {nome} - Google Chrome", pagina=ENDERECO + caminho)
         self.valores = {"Usuário": "", "De": "", "Até": ""}
 
+    # --- o Excel ---
+
+    def abrir_no_excel(self, caminho, vazio=False):
+        """O que ele faz com arquivo da internet: abre vazio, às vezes pergunta, e o mostra sem deixar mexer."""
+        self.chegando = str(caminho).replace(chr(92), "/").split("/")[-1]
+        j = self.nova("Excel", "excel")
+        if self.pergunta:
+            self.nova("Microsoft Excel", "excel")
+        elif not vazio:
+            self.mostrar_no_excel()
+        return j
+
+    def mostrar_no_excel(self):
+        self.abertas = [j for j in self.abertas if j["title"] != "Microsoft Excel"]
+        j = next(j for j in reversed(self.abertas) if j["title"] == "Excel")
+        j["title"] = f"{self.chegando}{'  -  Modo de Exibição Protegido' if self.protege else ''} - Excel"
+        self.frente = j["id"]
+
+    def itens_do_excel(self, j):
+        if j["title"] == "Microsoft Excel":
+            return [("Sim", "button", 40, 200), ("Não", "button", 220, 200), ("Deseja abri-lo?", "texto", 40, 90)]
+        faixa = [("Página Inicial", "tab", 10, 40), ("Inserir", "tab", 180, 40), ("Fórmulas", "tab", 350, 40)]
+        return faixa + ([("Habilitar Edição", "button", 600, 80)] if "Protegido" in j["title"] else [])
+
     def itens(self, j):
         """(nome, papel, x, y) do que a página mostra. O menu é feito de blocos soltos, como em muito sistema."""
+        if j["app_name"] == "excel.exe":
+            return self.itens_do_excel(j)
         pagina = j["pagina"].removeprefix(ENDERECO)
         if j["pagina"].startswith("https://www.google"):
             return [("Saibweb | Sistema de gestão", "link", 40, 140)]
@@ -86,7 +114,13 @@ class Computador:
 
     def arvore(self, id_, prazo_ms=0):
         j = self.de(id_)
-        filhos = self.arvore_do_chrome(j) if j["app_name"] == "chrome.exe" else self.arvore_da_nota(j)
+        if j["app_name"] == "excel.exe":
+            filhos = [
+                texto(nome, x, y) if papel == "texto" else no(papel, nome, x, y, 160, ref_id=f"@s:{nome}")
+                for nome, papel, x, y in self.itens(j)
+            ]
+        else:
+            filhos = self.arvore_do_chrome(j) if j["app_name"] == "chrome.exe" else self.arvore_da_nota(j)
         raiz = no("window", j["title"], 0, 0, 1000, 700, children=filhos)
         return {"complete": True, "window": {"id": id_, "title": j["title"]}, "tree": raiz}
 
@@ -131,12 +165,19 @@ class Computador:
             self.ir_para(ENDERECO + "/vendas")
         elif nome.startswith("Saibweb |"):
             self.ir_para(ENDERECO + "/")
+        elif nome == "Sim":
+            self.mostrar_no_excel()
+        elif nome == "Habilitar Edição":  # ele fecha a janela protegida e abre outra, com o mesmo arquivo
+            self.abertas = [j for j in self.abertas if j["id"] != self.frente]
+            self.nova(f"{self.chegando} - Excel", "excel")
         elif nome == "Exportar para Excel":
             self.exportados.append((self.valores["De"], self.valores["Até"]))
-            arquivo = self.downloads / f"base_vendas_{20261222 + len(self.exportados)}.txt"
+            arquivo = self.downloads / f"base_vendas_{20261222 + len(self.exportados)}.{self.extensao}"
             arquivo.write_text("Produto;Valor\nÁgua 20L;12,50\n", encoding="utf-8")
 
     def abrir_arquivo(self, caminho):
+        if str(caminho).endswith((".xls", ".xlsx")):
+            return self.abrir_no_excel(caminho)
         with open(caminho, encoding="utf-8") as f:
             escrito = f.read()
         return self.nova(
@@ -172,6 +213,9 @@ class Computador:
             self.salvar(self.de(id_))
 
     def salvar(self, j):
+        if j["app_name"] == "excel.exe":
+            self.salvos.append(j["title"])
+            return
         (self.downloads / j["title"].removesuffix(" - Bloco de Notas")).write_text(j["texto"], encoding="utf-8")
 
     def abrir(self, programa, argumentos, prazo, pasta=""):
@@ -239,6 +283,19 @@ class Pessoa:
         self.pela_barra_de_tarefas()
         self.pc.abrir_arquivo(caminho)
         self.espera()
+
+    def abre_no_excel(self, caminho):
+        """Dois cliques no arquivo baixado. O Excel leva um tempo vazio antes de mostrar."""
+        self.pela_barra_de_tarefas()
+        self.pc.abrir_no_excel(caminho, vazio=True)
+        self.espera(0.2)
+        if self.pc.pergunta:
+            self.clica("Sim")
+        else:
+            self.pc.mostrar_no_excel()
+            self.espera()
+        if self.pc.protege:
+            self.clica("Habilitar Edição")
 
     def muda_a_nota(self, escrito):
         j = self.pc.de(self.pc.frente)

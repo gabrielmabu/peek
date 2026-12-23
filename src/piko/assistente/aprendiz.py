@@ -137,6 +137,7 @@ class Olheiro:
         # A lista que ela vê: cada etapa junta alguns passos. “”: o próximo passo começa uma, e o nome é com ele.
         self.titulo_novo: str | None = ""
         self.baixados: set[str] = set()  # os arquivos que chegaram durante a aula
+        self.meus_nomes: set[str] = set()  # os nomes de passo que ela disse, para não se perderem
         self.ordens: queue.SimpleQueue[tuple] = queue.SimpleQueue()  # o que ela pediu na lista
         self.folha_antes: Folha | None = None  # como a planilha estava no último passo
         self.folha_agora: Folha | None = None
@@ -705,8 +706,10 @@ class Olheiro:
         self.passou_por.add(chave)
         passo = Passo("abrir", aqui.nome, self.janelas[id_].get("title", ""), endereco=aqui.endereco)
         if aqui.documento and antes and antes.programa == aqui.programa and id_ in self.primeiros:
-            if not self.primeiros[id_].mesmo(aqui):
+            if not self.primeiros[id_].mesmo(aqui) and not self._so_abrindo(id_, aqui.programa):
                 return  # a mesma janela com outro nome: ela salvou com esse nome, ou abriu por dentro do programa
+            self.primeiros[id_] = aqui
+        avisos = self._soltar_avisos(aqui.programa) if aqui.documento and not voltou else []
         if aqui.documento and not voltou:
             passo = self._documento(id_, aqui, passo, do_clique)
         elif aqui.endereco and antes and antes.programa == aqui.programa and do_clique and not voltou:
@@ -721,13 +724,39 @@ class Olheiro:
             self.titulo_novo = f"{verbo} {self._nome_do_lugar(aqui)}"
         self._somar(id_, passo)
         self.titulo_novo = ""
+        if avisos:
+            self.passos += avisos
+            self.contar(self.passos)
+
+    def _so_abrindo(self, id_: str, programa: str) -> bool:
+        """O Excel abre vazio, e o arquivo em que ela deu dois cliques só aparece depois. Mas, se ela já mexeu ali, foi
+        por dentro que ela o abriu, e os cliques é que contam."""
+        if self.primeiros[id_].documento:
+            return False
+        for p in reversed(self.passos):
+            if p.programa != programa or _vazio(p):
+                return True
+            if p.acao != "clicar" or not lugares.e_aviso(p.janela):
+                return False
+        return True
+
+    def _soltar_avisos(self, programa: str) -> list[Passo]:
+        """O “Sim” que ela deu numa caixa do Excel antes de o arquivo aparecer. Outro dia, ela também só vem depois de
+        mandar abrir: fica depois desse passo. E não pede cartão, porque é parte de abrir."""
+        avisos: list[Passo] = []
+        while self.passos:
+            p = self.passos[-1]
+            if p.programa != programa or p.acao != "clicar" or not lugares.e_aviso(p.janela):
+                break
+            avisos.insert(0, replace(self.passos.pop(), etapa="", abre=True))
+        return avisos
 
     def _documento(self, id_: str, aqui: Onde, passo: Passo, do_clique: bool) -> Passo:
         """O arquivo aberto, e como achar outro igual a ele outro dia."""
         caminho = self.achar(id_, aqui)
         # A pasta em que ela o procurou e o programa que abriu vazio, antes dele, eram só o caminho.
-        self._largar(lambda p: p.programa == "explorer" and aqui.programa != "explorer")
-        self._largar(lambda p: (p.acao, p.programa, p.arquivo) == ("abrir", aqui.programa, ""))
+        pasta = "" if aqui.programa == "explorer" else "explorer"
+        self._largar(lambda p: p.programa == pasta or p.programa == aqui.programa and _vazio(p))
         if caminho:
             nasceu = caminho.is_file() and lugares.acabou_de_nascer(caminho, self.dia)
             if nasceu:
@@ -738,8 +767,8 @@ class Olheiro:
     def _largar(self, serve: Callable[[Passo], bool]) -> None:
         """Tira do fim da lista os passos que não vão fazer falta."""
         while self.passos and serve(self.passos[-1]):
-            self.titulo_novo = self.titulo_novo or ""
-            self.passos.pop()
+            tirado = self.passos.pop()
+            self.titulo_novo = self.titulo_novo or (tirado.etapa if tirado.etapa in self.meus_nomes else "")
 
     # --- o que ela pede na lista ---
 
@@ -754,10 +783,12 @@ class Olheiro:
             mudou = True
             if o_que == "novo":
                 self.titulo_novo = dados[0]
+                self.meus_nomes.add(dados[0])
                 continue
             i = dados[0]
             if o_que == "nome" and 0 <= i < len(self.passos):
                 self.passos[i] = replace(self.passos[i], etapa=dados[1])
+                self.meus_nomes.add(dados[1])
             elif o_que == "apagar":
                 # Enquanto ela clicava no ×, pode ter chegado mais um passo: vale o que estava escrito na linha.
                 iguais = [k for k, p in enumerate(self.passos) if p == dados[1]]
@@ -849,6 +880,11 @@ class Olheiro:
     def _nome_do_lugar(self, aqui: Onde) -> str:
         """O arquivo baixado tem outro número a cada dia. O de hoje, na lista, confundiria."""
         return "o arquivo baixado" if aqui.nome in self.baixados else lugares.com_artigo(aqui)
+
+
+def _vazio(p: Passo) -> bool:
+    """O passo que só abriu o programa, sem arquivo nenhum."""
+    return p.acao == "abrir" and not p.arquivo
 
 
 def _sem_atalho(nome: str) -> str:

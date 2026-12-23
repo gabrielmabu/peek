@@ -246,6 +246,65 @@ def test_continua_de_onde_parou(mesa):
     assert not f.parada and andou[-1] == (13, "pronto")
 
 
+@pytest.mark.parametrize("protege", [False, True])
+@pytest.mark.parametrize("pergunta", [False, True])
+def test_o_arquivo_baixado_abre_no_excel(mesa, pergunta, protege):
+    """O Excel abre vazio, pode perguntar da extensão e mostra o que veio da internet sem deixar mexer. Outro dia ele
+    pode não perguntar nada, e a tarefa segue do mesmo jeito."""
+    f, ensinar = mesa
+    f.pc.logado, f.pc.extensao, f.pc.pergunta, f.pc.protege = True, "xls", pergunta, protege
+
+    def gestos(p):
+        p.abre_o_chrome()
+        p.vai_para(ENDERECO + "/")
+        p.clica("Base de vendas")
+        p.clica("Exportar para Excel")
+        p.abre_no_excel(sorted(p.pc.downloads.iterdir())[-1])
+        p.aperta("ctrl+s")
+
+    licao = ensinar("exportar a base para o Excel", gestos)
+    depois = [("clicar", "Sim")] * pergunta + [("clicar", "Habilitar Edição")] * protege + [("teclas", "ctrl+s")]
+    assert resumo(licao)[4:] == [("abrir", "base_vendas_20261223.xls"), *depois], licao.descrever()
+    assert [n for n, _ in etapas(licao.passos)][3:] == ["Abrir o arquivo baixado", "No arquivo baixado"]
+    assert licao.passos[4].arquivo.endswith("base_vendas*.xls") and interpretar(escrever(licao), "x") == licao
+
+    for pergunta_agora, protege_agora in {(pergunta, protege), (False, False), (pergunta, False)}:
+        f.pc.pergunta, f.pc.protege = pergunta_agora, protege_agora
+        outro_dia(f)
+        f.pc.nova("Metas do ano.xlsx - Excel", "excel")  # outra planilha dela, que não tem nada com isso
+        assert f.repetir(licao, {})["feito"]
+        novo = sorted(f.pc.downloads.iterdir())[-1].name
+        assert f.pc.salvos[-1].startswith(novo) and "Metas" not in f.pc.salvos[-1]
+        assert len(f.cartoes) == 1 and "ctrl+s" in f.cartoes[0]  # abrir não pergunta: ela já abriu assim na aula
+
+
+def test_ligar_macro_sempre_pede_o_cartao(mesa):
+    """“Habilitar Conteúdo” roda o que vier dentro do arquivo baixado."""
+    from piko.licoes import Passo
+
+    f, _ = mesa
+    passos = [Passo("clicar", "Habilitar Conteúdo", "a - Excel"), Passo("completar", "x", "b - Excel")]
+    assert f._grava("Habilitar conteúdo") and not f._grava("Habilitar Edição")
+    assert not ensino._marcar_o_que_abre(passos)[0].abre
+
+
+def test_o_nome_que_ela_deu_nao_se_perde_quando_o_excel_abre_vazio(mesa):
+    f, ensinar = mesa
+    f.pc.logado, f.pc.extensao = True, "xlsx"
+
+    def gestos(p):
+        p.abre_o_chrome()
+        p.vai_para(ENDERECO + "/vendas")
+        p.clica("Base de vendas")
+        p.clica("Exportar para Excel")
+        p.olheiro.pedir("novo", "Abrir no Excel")
+        p.espera(0.1)
+        p.abre_no_excel(sorted(p.pc.downloads.iterdir())[-1])
+
+    licao = ensinar("exportar", gestos)
+    assert etapas(licao.passos)[-1][0] == "Abrir no Excel" and licao.passos[-1].arquivo
+
+
 def test_o_caminho_pela_busca_nao_vira_passo(mesa):
     """Ela procura o sistema no Google e clica no resultado. Outro dia, basta abrir o sistema."""
     f, ensinar = mesa

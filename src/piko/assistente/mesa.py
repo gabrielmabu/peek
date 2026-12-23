@@ -33,6 +33,7 @@ GRAVAM = set(PERIGOSOS) | {
     "efetiva", "finaliza", "conclui", "envia", "transmite", "exclui", "apaga", "cancela", "estorna",
     "send", "delete", "pay", "buy", "submit", "post", "share", "publish", "accept", "allow", "confirm", "save", "yes",
 }  # fmt: skip
+LIGA_MACRO = {"habilitar conteudo", "enable content", "habilitar macros", "enable macros"}  # roda o que vem no arquivo
 COFRES = {"1password", "bitwarden", "keepass", "keepassxc", "lastpass", "dashlane", "credentialuibroker"}
 TERMINAIS = {"cmd", "powershell", "pwsh", "windowsterminal", "conhost", "wt", "bash", "regedit", "mmc", "ssh"}
 NAVEGADORES = {"chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "chromium", "google-chrome", "arc"}
@@ -427,7 +428,7 @@ class Mesa:
 
     @staticmethod
     def _grava(nome: str) -> bool:
-        return bool(set(normalizar(nome).split()) & GRAVAM)
+        return bool(set(normalizar(nome).split()) & GRAVAM) or normalizar(nome) in LIGA_MACRO
 
     def _preparar(self, j: dict) -> dict:
         """Licença, vez da pessoa e janela na frente, nessa ordem."""
