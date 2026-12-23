@@ -9,7 +9,7 @@ jobs:
     name: Fala no Android ${{ matrix.android }}
     strategy:
       fail-fast: false
-      matrix: { android: [30, 34, 36] }
+      matrix: { android: [34, 36] }
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -24,7 +24,51 @@ jobs:
         working-directory: celular
         run: |
           export JAVA_HOME=$JAVA_HOME_21_X64
-          sed -i '/EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS/d' app/src/main/kotlin/piko/celular/Voz.kt
+          python3 - <<'P'
+          arquivo = "app/src/main/kotlin/piko/celular/Voz.kt"
+          texto = open(arquivo, encoding="utf-8").read()
+          antes = ".putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, contexto.packageName),"
+          assert texto.count(antes) == 1
+          texto = texto.replace(antes, antes[:-1] + ".let(::microfoneDeMentira),")
+          open(arquivo, "w", encoding="utf-8").write(texto + """
+          /** Só neste teste: um microfone que fica mudo até alguém deixar uma gravação na pasta. */
+          private fun microfoneDeMentira(pedido: Intent): Intent {
+              val minha = VEZ.incrementAndGet()
+              val (le, escreve) = android.os.ParcelFileDescriptor.createPipe()
+              kotlin.concurrent.thread {
+                  val gravada = java.io.File("/sdcard/Download/fala.pcm")
+                  var som = ByteArray(0)
+                  var dito = 0
+                  var n = 0
+                  val comeco = System.nanoTime()
+                  try {
+                      android.os.ParcelFileDescriptor.AutoCloseOutputStream(escreve).use { saida ->
+                          while (VEZ.get() == minha && n < 2500) {
+                              if (dito >= som.size && gravada.exists()) {
+                                  som = gravada.readBytes()
+                                  dito = 0
+                                  gravada.delete()
+                                  android.util.Log.i("Gravada", "comecei a dizer")
+                              }
+                              saida.write(if (dito < som.size) java.util.Arrays.copyOfRange(som, dito, dito + 640) else ByteArray(640))
+                              dito += 640
+                              val falta = ++n * 20 - (System.nanoTime() - comeco) / 1_000_000
+                              if (falta > 0) Thread.sleep(falta)
+                          }
+                      }
+                  } catch (_: java.io.IOException) {
+                      android.util.Log.i("Gravada", "ninguem mais ouve")
+                  }
+              }
+              return pedido.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, le)
+                  .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
+                  .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, android.media.AudioFormat.ENCODING_PCM_16BIT)
+                  .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, 16000)
+          }
+
+          private val VEZ = java.util.concurrent.atomic.AtomicInteger()
+          """)
+          P
           yes 2>/dev/null | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
           ./gradlew --no-daemon -q :app:assembleDebug :mentira:assembleDebug
       - name: Prepara a voz
@@ -60,6 +104,7 @@ jobs:
           import emulator_controller_pb2 as p
           import emulator_controller_pb2_grpc as g
           import grpc
+          import numpy as np
           from google.protobuf import empty_pb2
           from piper import PiperVoice
 
@@ -72,6 +117,21 @@ jobs:
               with wave.open(caixa, "wb") as w:
                   boca.synthesize_wav(frase, w)
               return caixa.getvalue()
+
+
+          class Entregue:
+              """A gravação vai direto para quem reconhece a fala, no lugar do microfone. O Android deixa desde o 13."""
+
+              def __init__(self, som):
+                  with wave.open(io.BytesIO(som)) as w:
+                      taxa, dados = w.getframerate(), np.frombuffer(w.readframes(w.getnframes()), "<i2")
+                  quando = np.arange(0, len(dados), taxa / 16000)
+                  Path("fala.pcm").write_bytes(np.interp(quando, np.arange(len(dados)), dados).astype("<i2").tobytes())
+                  print("  ", adb("push", "fala.pcm", "/sdcard/Download/vem.pcm")[-90:])
+                  celular("mv", "/sdcard/Download/vem.pcm", "/sdcard/Download/fala.pcm")
+
+              def acabar(self):
+                  celular("rm", "-f", "/sdcard/Download/fala.pcm")
 
 
           class Injetada:
@@ -98,12 +158,15 @@ jobs:
               def __init__(self, som):
                   Path("fala.wav").write_bytes(som)
                   self.vai = subprocess.Popen(["paplay", "--device=boca", "fala.wav"])
+                  time.sleep(0.5)
+                  print("   QUEM GRAVA:", subprocess.getoutput("pactl list short source-outputs; pactl list short clients"))
+                  print(subprocess.getoutput("grep -iE 'audio|pulse' emulador.log | tail -20"), flush=True)
 
               def acabar(self):
                   self.vai.terminate()
 
 
-          jeito = Injetada
+          jeito = Entregue
 
 
           def dizer(frase, demora=0.0, chama=False):
@@ -137,7 +200,7 @@ jobs:
           ligar(diario)
           pessoa = Pessoa(diario)
 
-          for tentativa in (Injetada, Tocada, Injetada):
+          for tentativa in (Entregue, Tocada, Injetada):
               jeito = tentativa
               print(f"\n=== {tentativa.__name__}", flush=True)
               if tentativa is Tocada:
@@ -218,7 +281,7 @@ jobs:
       - if: always()
         run: |
           timeout 60 adb logcat -d > logcat.txt
-          grep -iE "RecognitionServiceImpl|RecognitionClient|NetworkSpeech|SodaSpeech|SILENCE_LENGTH|GoogleRecognition" logcat.txt | tail -60 | cut -c1-230
+          grep -iE "Gravada|AUDIO_SOURCE|RecognitionServiceImpl|RecognitionClient|NetworkSpeech|SodaSpeech|SILENCE_LENGTH|GoogleRecognition" logcat.txt | tail -60 | cut -c1-230
           /usr/bin/python3 - <<'P'
           import base64, io, pathlib
           from PIL import Image
