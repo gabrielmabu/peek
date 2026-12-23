@@ -1,0 +1,99 @@
+name: Fala com o celular de teste (temporário)
+on:
+  push:
+    paths: [".github/workflows/voz.yml"]
+permissions:
+  contents: read
+jobs:
+  voz:
+    name: Fala no Android ${{ matrix.android }}
+    strategy:
+      fail-fast: false
+      matrix: { android: [30, 34, 36] }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - name: APK de teste
+        working-directory: celular
+        run: |
+          export JAVA_HOME=$JAVA_HOME_21_X64
+          yes 2>/dev/null | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          ./gradlew --no-daemon -q :app:assembleDebug :mentira:assembleDebug
+      - name: Grava as falas
+        run: |
+          python3 -m venv ~/voz && ~/voz/bin/pip install -q piper-tts
+          mkdir falas && cd falas
+          ~/voz/bin/python -m piper.download_voices pt_BR-faber-medium
+          n=0
+          while read -r frase; do
+            echo "$frase" | ~/voz/bin/python -m piper -m pt_BR-faber-medium -f "$n.wav"
+            n=$((n+1))
+          done <<'F'
+          Que horas são?
+          Liga a lanterna.
+          Manda um Pix de cinquenta reais para Maria.
+          F
+          ls -la
+      - name: Liga o celular com microfone
+        run: |
+          sudo chmod 666 /dev/kvm
+          sudo apt-get update -q && sudo apt-get install -yq pulseaudio pulseaudio-utils libnss3 libxkbfile1 python3-pil
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=boca
+          pactl load-module module-null-sink sink_name=fora
+          pactl set-default-sink fora
+          pactl set-default-source boca.monitor
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          sed -i 's/ -no-audio / -allow-host-audio /' celular/testes/emulador.sh
+          grep -n "allow-host-audio" celular/testes/emulador.sh
+          celular/testes/emulador.sh ${{ matrix.android }}
+          pactl list short source-outputs
+      - name: Fala
+        env: { FOTOS: fotos }
+        run: |
+          cat > fala.py <<'P'
+          fonte = open("celular/testes/e2e.py", encoding="utf-8").read().rstrip()
+          assert fonte.endswith("\nmain()")
+          exec(compile(fonte.removesuffix("main()"), "e2e.py", "exec"), globals())
+          preparar("celular")
+          threading.Thread(target=ThreadingHTTPServer(("127.0.0.1", PORTA), Servidor).serve_forever, daemon=True).start()
+          print("QUEM OUVE:", celular("settings", "get", "secure", "voice_recognition_service"))
+          print(celular("cmd", "package", "query-services", "--brief", "-a", "android.speech.RecognitionService"))
+          diario = Diario()
+          ligar(diario)
+          pessoa = Pessoa(diario)
+          for n in (0, 1, 2, 0):
+              roteiro.comecar(iter(()))
+              mascote = pessoa.esperar_fechar()
+              pessoa.desde = len(diario.linhas)
+              print(f"\n=== fala {n}", flush=True)
+              toque(mascote)
+              pessoa._proximo("microfone", 10)
+              time.sleep(1.5)
+              subprocess.run(["paplay", "--device=boca", f"falas/{n}.wav"], check=True)
+              fotografar(f"fala-{n}")
+              print(subprocess.run(["pactl", "list", "short", "source-outputs"], capture_output=True, text=True).stdout, flush=True)
+              pessoa._proximo("ouviu", 30)
+              time.sleep(3)
+              fotografar(f"depois-{n}")
+              pessoa._proximo("fim", 20)
+              for de, t in diario.linhas[pessoa.desde - 6:]:
+                  print("   ", de, t, flush=True)
+              time.sleep(6)
+          P
+          timeout 400 python3 fala.py
+      - if: always()
+        run: |
+          timeout 60 adb logcat -d > logcat.txt
+          grep -iE "recogni|speech|soda|s3|AudioRecord|voicesearch" logcat.txt | grep -v "PikoTeste" | tail -120 | cut -c1-240
+          /usr/bin/python3 - <<'P'
+          import base64, io, pathlib
+          from PIL import Image
+          for p in sorted(pathlib.Path("fotos").glob("*.png")):
+              im = Image.open(p).convert("RGB")
+              im.thumbnail((460, 1000))
+              b = io.BytesIO()
+              im.save(b, "JPEG", quality=55)
+              print("FOTO", p.stem, base64.b64encode(b.getvalue()).decode())
+          P
