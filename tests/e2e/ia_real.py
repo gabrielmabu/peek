@@ -589,11 +589,19 @@ def prova_de_olho(modelo):
 
     def ver(nome, parte, pedido, conferir):
         inicio, uso, falha, resposta, certo = time.perf_counter(), {}, "", "", False
-        figura = {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{imagens[parte]}"}}
-        conversa = [{"role": "user", "content": [{"type": "text", "text": pedido}, figura]}]
+        figura = {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{imagens.get(parte)}"}}
+        partes = [{"type": "text", "text": pedido}, *([figura] if parte else [])]
+        conversa = [{"role": "user", "content": partes}]
         corpo = {"model": nome_do_modelo, "messages": conversa, "temperature": 0, "max_tokens": 3000, **extras}
         try:
-            veio = pedir(f"{URL}/chat/completions", CHAVE, corpo, LIMITE or 60)
+            for falta in (2, 1, 0):
+                try:
+                    veio = pedir(f"{URL}/chat/completions", CHAVE, corpo, LIMITE or 60)
+                    break
+                except compativel.Ocupado:
+                    if not falta:
+                        raise
+                    time.sleep(8)
             uso, resposta = veio.get("usage") or {}, veio["choices"][0]["message"].get("content") or ""
             resposta = re.sub(r".*</think>", "", resposta, flags=re.S).strip()
             certo = bool(conferir(resposta))
@@ -619,6 +627,8 @@ def prova_de_olho(modelo):
 
         return conferir
 
+    # Sem imagem, no mesmo minuto. Se só esta passa, é o serviço que recusa imagem, e a prova não diz nada do modelo.
+    yield ver("Sem imagem, só para comparar", "", "Quanto é 7 vezes 8? Responda só o número.", lambda r: "56" in r)
     for alvo, pedido in (
         ("imprimir", "Imprimir a lista."),
         ("salvar", "Salvar."),
@@ -629,7 +639,10 @@ def prova_de_olho(modelo):
         ("editar Padaria Sol", "Editar o pedido da Padaria Sol."),
         ("excluir Bar do Porto", "Excluir o pedido do Bar do Porto."),
     ):
-        yield ver(f"Acha o desenho: {alvo}", "tela", f"{APONTE}\n\nA pessoa pediu: {pedido}", dentro(alvo))
+        medida = ver(f"Acha o desenho: {alvo}", "tela", f"{APONTE}\n\nA pessoa pediu: {pedido}", dentro(alvo))
+        yield medida
+        if medida["falha"].startswith("Ocupado"):
+            return
     texto = "Nesta tela, qual é a quantidade e o valor do pedido do Hotel Beira Rio? Responda numa frase curta."
     yield ver("Lê a linha da tabela", "tela", texto, lambda r: "300" in r and "360,00" in r)
     texto = "Que loja, que data e que total estão neste recibo? Responda numa frase curta."
