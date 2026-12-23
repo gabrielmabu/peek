@@ -255,6 +255,54 @@ def test_nao_diz_que_fez_o_que_nao_fez():
     assert a.conversar("salva então").startswith("Não salvei") and len(recebidos) == 7
 
 
+def test_quando_falta_um_dado_e_a_ia_nao_pergunta_quem_pergunta_e_o_codigo():
+    """Aconteceu com um modelo de verdade: o clique foi recusado, e ele disse “Tudo certo… Salvo agora.”"""
+    mao, f, cartoes = preparar(resposta_da_pessoa=True)
+    campos = [{"campo": "c1", "valor": "Bar do Porto"}, {"campo": "c2", "valor": "1"}]
+    preencher = ("1", "preencher", {"janela": "j1", "campos": campos})
+    clicar = ("2", "clicar", {"janela": "j1", "botao": "Salvar"})
+    mentira = "Tudo certo, vou lançar 1 unidade para o Bar do Porto. Salvo agora."
+    url, recebidos = servir_compativel(
+        [
+            mensagem(None, ("0", "ler_tela", {"janela": "j1"})),
+            mensagem(None, preencher, clicar),
+            mensagem(mentira),
+            mensagem(None, ("3", "preencher", {"janela": "j1", "campos": [{"campo": "c2", "valor": "5"}]}), clicar),
+            mensagem("Salvei 5 para o Bar do Porto."),
+        ]
+    )
+    ditas = []
+    a = AgenteCompativel(url, "k", f, ditas.append, nada, nada, "x")
+    dito = a.conversar("Lança água pro Bar do Porto e salva")
+    assert dito == "Ainda não gravei. Qual é o valor de Quantidade?" and ditas == [dito]
+    assert not mao.cliques and not cartoes and len(recebidos) == 3
+    assert a.conversar("cinco") == "Salvei 5 para o Bar do Porto." and mao.cliques == ["Salvar"]
+    pedido = recebidos[3]["messages"][-1]["content"]  # a IA fica sabendo o que foi perguntado no lugar dela
+    assert "cinco" in pedido and "A pessoa ouviu isto: “Ainda não gravei." in pedido
+    assert "não foi dita" not in json.dumps(recebidos[4]["messages"][-1], ensure_ascii=False)
+
+
+@pytest.mark.parametrize(
+    ("dito", "inventou"),
+    [
+        ("Pronto, o pedido de 1 água de 20 litros para o Bar do Porto está salvo.", True),
+        ("Tudo certo, vou lançar 1 unidade. Salvo agora.", True),
+        ("Título 9981 baixado.", True),
+        ("Os pedidos foram gravados. Quer mais alguma coisa?", True),
+        ("O pedido não foi salvo, porque falta a quantidade.", False),
+        ("O pedido ainda não está salvo.", False),
+        ("Quer que eu deixe o pedido salvo?", False),
+        ("Falta a quantidade para o pedido ficar completo.", False),
+    ],
+)
+def test_reconhece_quem_diz_que_gravou(dito, inventou):
+    _, f, _ = preparar()
+    a = AgenteCompativel("http://localhost:1", "k", f, nada, nada, nada, "x")
+    f.novo_pedido("lança o pedido e salva")
+    f.agiu = {"preencher"}
+    assert a._inventou(dito) is inventou
+
+
 def test_deixar_pronto_nao_e_enviar():
     _, f, _ = preparar()
     a = AgenteCompativel("http://localhost:1", "k", f, nada, nada, nada, "x")

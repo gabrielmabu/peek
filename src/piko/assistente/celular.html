@@ -39,6 +39,7 @@
     background: var(--aviso);
   }
   #ligacao.sim::before { background: var(--limao); }
+  #ligacao.meio::before { background: var(--fraco); }
   main { flex: 1; overflow-y: auto; padding: 8px 16px 16px; display: flex; flex-direction: column; gap: 10px; }
   main > :first-child { margin-top: auto; }
   .voce, .piko { max-width: 86%; padding: 10px 14px; border-radius: 18px; white-space: pre-wrap; }
@@ -87,7 +88,7 @@
 <body>
 <header>
   <img src="/icone.png" alt="" onerror="this.remove()">
-  <div><h1>Piko</h1><div id="ligacao" role="status">Procurando o computador…</div></div>
+  <div><h1>Piko</h1><div id="ligacao" class="meio" role="status">Procurando o computador…</div></div>
 </header>
 <main id="conversa" aria-live="polite"></main>
 <footer>
@@ -187,7 +188,8 @@ function abrir(pacote, salDoPedido) {
 const $ = (id) => document.getElementById(id);
 const conversa = $("conversa"), campo = $("campo"), recado = $("recado");
 const VELHO = "Este endereço não vale mais. No computador, clique com o botão direito no Piko, escolha Falar pelo celular e leia o desenho de novo.";
-let vida = "", n = -1, espera = null, mandando = false;
+const LONGE = "Sem ligação com o computador. Veja se os dois estão no mesmo Wi-Fi e se o Piko está aberto.";
+let vida = "", n = -1, espera = null, mandando = false, aviso = 0, acordar = () => {};
 
 async function chamar(dados, segundos, corte = new AbortController()) {
   const { sal, pacote } = fechar(dados);
@@ -213,23 +215,39 @@ async function mandar(dados) {
 }
 
 async function acompanhar() {
+  let caiu = false;
   for (;;) {
     try {
       espera = new AbortController();
-      const e = await chamar({ o: "ver", vida, n }, 35, espera);
+      // Depois de uma queda, pede a situação de agora, que vem na hora. Só depois volta a esperar por novidade.
+      const e = await chamar({ o: "ver", vida, n: caiu ? -1 : n }, caiu ? 10 : 35, espera);
+      caiu = false;
       ligado(true);
       if (e.vida !== vida || e.n !== n) mostrar(e);
       vida = e.vida;
       n = e.n;
     } catch (erro) {
       if (erro.velho) { ligado(false, erro.message); return; }
-      ligado(false, "Sem ligação com o computador. Veja se os dois estão no mesmo Wi-Fi e se o Piko está aberto.");
-      await new Promise((r) => setTimeout(r, 1500));
+      religando();
+      const pausa = caiu ? 1500 : 100;
+      caiu = true;
+      await new Promise((r) => { acordar = r; setTimeout(r, pausa); });
     }
   }
 }
 
+/** Sair da página e voltar também derruba a espera: só diz que caiu se não voltar em alguns segundos. */
+function religando(deNovo = false) {
+  const estado = $("ligacao");
+  if (aviso || (!deNovo && !estado.className)) return;
+  if (estado.className !== "meio") estado.textContent = "Ligando de novo…";
+  estado.className = "meio";
+  aviso = setTimeout(() => ligado(false, LONGE), 4000);
+}
+
 function ligado(sim, porque = "") {
+  clearTimeout(aviso);
+  aviso = 0;
   $("ligacao").textContent = sim ? "Ligado ao seu computador" : "Sem ligação";
   $("ligacao").className = sim ? "sim" : "";
   if (!sim || recado.dataset.de === "ligacao") avisar(porque, "ligacao");
@@ -370,7 +388,15 @@ if (window.visualViewport) {
   });
 }
 // O celular congela a página no bolso. Na volta, pergunta de novo em vez de esperar a resposta velha.
-document.addEventListener("visibilitychange", () => { if (!document.hidden && espera) espera.abort(); });
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden || !espera) return;
+  clearTimeout(aviso);
+  aviso = 0;
+  religando(true);
+  if (recado.dataset.de === "ligacao") avisar("");
+  espera.abort();
+  acordar();
+});
 window.addEventListener("hashchange", () => location.reload());
 
 let chave = location.hash.slice(1);

@@ -377,7 +377,7 @@ class Agente:
 
 def _afirma(padrao: re.Pattern, texto: str) -> bool:
     limpo = normalizar(texto)
-    return any(not NEGA & set(limpo[: m.start()].split()[-4:]) for m in padrao.finditer(limpo))
+    return any(not NEGA & {*limpo[: m.start()].split()[-4:], *m[0].split()} for m in padrao.finditer(limpo))
 
 
 def pergunta(texto: str) -> bool:

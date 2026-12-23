@@ -410,6 +410,51 @@ def test_nao_salva_lancamento_com_quantidade_vazia():
     assert mao.cliques == ["Salvar"] and ("Em branco", "Quantidade") in pedidos[0][1]
 
 
+@pytest.mark.parametrize(
+    ("pedido", "produto", "disse"),
+    [
+        ("Lança 10 caixas de refrigerante pro Bar do Porto e salva", "Água 20L", False),  # aconteceu na medição
+        ("Lança 20 caixas de refrigerante pro Bar do Porto e salva", "Água 20L", False),
+        ("Lança 10 galões de água de vinte litros pro Bar do Porto e salva", "Água 20L", True),
+        ("Lança 10 galões de água de 20 litros pro Bar do Porto e salva", "Água 500ml", False),
+        ("Lança 10 de 500 ml pro Bar do Porto e salva", "Água 500ml", True),
+        ("Lança 10 refri pro Bar do Porto e salva", "Refrigerante 2L", True),
+        ("Lança 10 copos pro Bar do Porto e salva", "Copo descartável", True),
+        ("Lança 10 galões pro Bar do Porto e salva", "Galão Mineral", True),
+    ],
+)
+def test_produto_que_ninguem_disse_nao_passa_calado(pedido, produto, disse):
+    mao, f, cartoes = preparar(True)
+    mao.valores["Produto"] = ""
+    f.novo_pedido(pedido)
+    f.usar("ler_tela", {"janela": "j1"})
+    valores = {"c1": "Bar do Porto", "c2": "20" if "20 caixas" in pedido else "10", "c3": produto}
+    f.usar("preencher", {"janela": "j1", "campos": [{"campo": c, "valor": v} for c, v in valores.items()]})
+    saida, erro = f.usar("clicar", {"janela": "j1", "botao": "Salvar"})
+    if disse:
+        assert not erro and mao.cliques == ["Salvar"] and "Você não disse" not in dict(cartoes[0][1])
+        return
+    assert erro and f"a pessoa não disse Produto {produto}" in saida and not cartoes
+    assert (
+        f.falta_perguntar == f"Ainda não gravei. Em Produto, o mais parecido que achei foi “{produto}”. É esse mesmo?"
+    )
+    f.usar("clicar", {"janela": "j1", "botao": "Salvar"})  # a IA insistiu: a pessoa decide, avisada
+    assert dict(cartoes[0][1])["Você não disse"] == f"Produto {produto}" and not f.falta_perguntar
+
+
+def test_produto_lido_em_outro_lugar_nao_e_palpite():
+    """“Lança o pedido dessa conversa”: a pessoa não disse o produto, mas ele estava escrito."""
+    mao, f, cartoes = preparar(True)
+    mao.valores["Produto"] = ""
+    f.novo_pedido("Lança o pedido que está nessa conversa e salva")
+    f._anotar_leitura("WhatsApp", ["me manda 10 caixas de refri", "aqui é do Bar do Porto"])
+    f.ouvir("10")
+    f.usar("ler_tela", {"janela": "j1"})
+    valores = {"c1": "Bar do Porto", "c2": "10", "c3": "Refrigerante"}
+    f.usar("preencher", {"janela": "j1", "campos": [{"campo": c, "valor": v} for c, v in valores.items()]})
+    assert not f.usar("clicar", {"janela": "j1", "botao": "Salvar"})[1] and "Você não disse" not in dict(cartoes[0][1])
+
+
 def test_acha_o_botao_sem_a_ia_grande():
     from piko.assistente.rapido import alvo_na_tela
 
