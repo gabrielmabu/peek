@@ -24,6 +24,8 @@ class ConectorTeste {
     private val memoria = MemoriaDeMentira()
     private val relatos = mutableListOf<String>()
     private var agora = 1_000_000L
+
+    @Volatile
     private var sobra = ""
 
     /** O conector sozinho, com um relógio que só anda quando o teste manda. */
@@ -47,6 +49,13 @@ class ConectorTeste {
     private fun Conector.tocar(alvo: String) = pedir("tocar", """{"alvo":"$alvo","segurar":false}""")
 
     private fun Conector.terminar(fala: String) = pedir("terminar", """{"fala":"$fala"}""")
+
+    /** O que outra linha de execução ainda vai fazer. */
+    private fun esperar(oque: () -> Boolean) {
+        val ate = System.nanoTime() + 5_000_000_000
+        while (!oque() && System.nanoTime() < ate) Thread.sleep(5)
+        assertTrue(oque())
+    }
 
     private fun Saida.campo(qual: String) = json(texto)[qual]?.jsonPrimitive?.content
 
@@ -119,8 +128,7 @@ class ConectorTeste {
         val c = conector(parado = 80)
         c.pedir("ver_tela")
         c.ouvir("apaga a luz")
-        val ate = System.nanoTime() + 3_000_000_000
-        while (c.aberto && System.nanoTime() < ate) Thread.sleep(10)
+        esperar { sobra.isNotEmpty() } // é a última coisa que ele faz
         assertFalse(c.aberto)
         assertEquals("apaga a luz", sobra)
         assertEquals(1, relatos.size)
@@ -131,9 +139,7 @@ class ConectorTeste {
     fun `se ela ficou na conversa com o Claude, o fim do pedido e calado`() {
         val c = conector(foto("Claude", "com.anthropic.claude", texto("Que horas são?")), parado = 80)
         c.pedir("ver_tela")
-        val ate = System.nanoTime() + 3_000_000_000
-        while (c.aberto && System.nanoTime() < ate) Thread.sleep(10)
-        assertFalse(c.aberto)
+        esperar { !c.aberto }
         assertEquals(emptyList(), presenca.falas)
     }
 
@@ -445,12 +451,6 @@ class ConectorTeste {
         val zap = App("WhatsApp", "com.whatsapp")
         celular = CelularDeMentira(foto(zap.nome, zap.pacote, texto("João"), campo("Mensagem"), botao("Enviar")))
         return Conversa(celular, pessoa, memoria, presenca, Relator(guardar = relatos::add), levar, chegada = chegada) { null }
-    }
-
-    private fun esperar(oque: () -> Boolean) {
-        val ate = System.nanoTime() + 5_000_000_000
-        while (!oque() && System.nanoTime() < ate) Thread.sleep(5)
-        assertTrue(oque())
     }
 
     @Test
