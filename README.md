@@ -161,7 +161,8 @@ usar o seu plano, feche o aplicativo do Claude por completo, escolha essa opçã
   devolve tudo ao lugar. Para ler o conteúdo de um arquivo, pede licença para a pasta.
 - Apagar, pagar e usar o terminal só aceitam clique. Para enviar por voz, diga "pode enviar": um "sim" solto, que
   pode ser de outra conversa, não basta.
-- Se você clicar ou digitar no meio, ele para e olha a tela de novo.
+- Se você clicar ou digitar no meio, ele olha a tela de novo antes de seguir. Isso acontece uma vez por pedido: depois,
+  ele só espera uma pausa sua e continua. Numa tarefa ensinada, ele para, e você diz "continua".
 - Para interromper: toque no mascote, aperte **Esc** duas vezes ou, com a escuta no computador, diga "para".
 - Senhas, gerenciadores de senha e sites de banco ficam fora do alcance.
 - Pelo celular, só entra quem leu o QR code. As mensagens vão cifradas com a chave que está nele, e o "sim" vale só para

@@ -8,6 +8,7 @@ está com o foco. Aqui a janela é conferida antes de cada pedaço de texto.
 from __future__ import annotations
 
 import contextlib
+import logging
 import os
 import re
 import subprocess
@@ -24,10 +25,14 @@ NO_WINDOWS = sys.platform == "win32"
 
 
 class PessoaNoComando(Exception):
-    """A pessoa mexeu no mouse ou no teclado. Quem manda é ela."""
+    """A pessoa clicou ou digitou no meio, ou trocou de janela: o que se sabia da tela pode não valer mais."""
 
-    def __init__(self):
-        super().__init__("a pessoa está usando o mouse ou o teclado. Olhe a tela de novo antes de continuar")
+    def __init__(
+        self,
+        porque: str = "a pessoa clicou ou digitou há pouco, e a tela pode ter mudado. Leia a tela e tente de novo. Não "
+        "peça para ela parar de mexer",
+    ):
+        super().__init__(porque)
 
 
 @dataclass(frozen=True)
@@ -641,6 +646,10 @@ if NO_WINDOWS:
         """Algum botão do mouse foi apertado desde a última vez que perguntamos?"""
         return any([_u.GetAsyncKeyState(b) & 0x8001 for b in (1, 2, 4)])  # lista: precisa zerar os três
 
+    def _teclou() -> bool:
+        """Alguma tecla foi apertada desde a última vez? Só se houve uma: qual foi não interessa, nem sai daqui."""
+        return any([_u.GetAsyncKeyState(t) & 0x8001 for t in range(0x08, 0xFF)])
+
     def som(acao: str) -> None:
         """As teclas de volume e de música do teclado. O Windows entrega a quem está tocando, mesmo em segundo plano."""
         teclas = {"mudo": 0xAD, "abaixar": 0xAE, "aumentar": 0xAF, "proxima": 0xB0, "anterior": 0xB1, "pausar": 0xB3}
@@ -711,6 +720,9 @@ else:
     def _clicou() -> bool:
         return False
 
+    def _teclou() -> bool:
+        return False
+
     def som(acao: str) -> None:
         raise OSError("som só no Windows")
 
@@ -732,44 +744,64 @@ def parada_ha() -> float:
 
 
 class Vez:
-    """De quem é a vez de mexer: a pessoa sempre ganha.
+    """De quem é a vez de mexer.
 
-    Se ela só passou o mouse, basta esperar ela parar. Se clicou ou digitou, a
-    tela pode ter mudado, e quem pediu a ação precisa olhar de novo.
+    Se a pessoa só passou o mouse, basta esperar ela parar. Se clicou ou digitou, a tela pode ter mudado, e quem pediu a
+    ação precisa olhar de novo. Isso acontece uma vez por pedido: dali em diante, ele espera uma pausa e segue, porque
+    foi ela quem mandou fazer. Para parar, há o Esc duas vezes e o toque no mascote.
+
+    O Windows também conta como entrada o sinal de um mouse sem fio parado na mesa. Sem clique, sem tecla e sem o cursor
+    andar, não foi ninguém.
     """
 
-    def __init__(self, entrada=None, cursor=None, clicou=None):
+    TREMOR = 4  # pixels que um mouse parado pode andar sozinho
+
+    def __init__(self, entrada=None, cursor=None, clicou=None, teclou=None):
         self.entrada = entrada or _parado_ha
         self.cursor = cursor or mouse_em
         self.clicou = clicou or _clicou
+        self.teclou = teclou or _teclou
         self.nossa = 0  # hora em que a nossa última ação terminou
         self.onde = (-1, -1)
+        self.avisou = self.ignorou = False  # neste pedido
+
+    def novo_pedido(self) -> None:
+        """O que ela fez antes de pedir não é interrupção."""
+        self.avisou = self.ignorou = False
+        self.terminei()
 
     def esperar(self, paciencia: float = 20) -> None:
-        mudou = mexeu = False
-        limite = time.monotonic() + paciencia
+        usou = andou = False
+        comeco = time.monotonic()
         while True:
             ultima, agora = self.entrada()
             if ultima <= self.nossa + 120:
                 break
-            mexeu = True
-            # Entrada sem o cursor sair do lugar é teclado.
-            mudou = mudou or self.clicou() or self.cursor() == self.onde
-            if agora - ultima > (900 if mudou else 350):
+            clicou, teclou = self.clicou(), self.teclou()  # os dois: perguntar é o que zera a marca
+            usou = usou or clicou or teclou
+            andou = andou or max(abs(a - b) for a, b in zip(self.cursor(), self.onde, strict=True)) > self.TREMOR
+            if not (usou or andou):
+                if not self.ignorou:
+                    self.ignorou = True
+                    logging.getLogger("piko").info("sinal do mouse ou do teclado sem ninguém mexer: segui")
                 break
-            if time.monotonic() > limite:
-                mudou = True
+            if agora - ultima > (900 if usou else 350):
+                break
+            if time.monotonic() - comeco > (paciencia if usou and not self.avisou else min(paciencia, 3)):
                 break
             time.sleep(0.08)
-        if mexeu:
+        if usou or andou:
             self.terminei()
-        if mudou:
+        if usou and not self.avisou:
+            self.avisou = True
+            logging.getLogger("piko").info("a pessoa clicou ou digitou: olho a tela de novo")
             raise PessoaNoComando
 
     def terminei(self) -> None:
         self.nossa = self.entrada()[1]
         self.onde = self.cursor()
         self.clicou()  # zera a marca dos nossos próprios cliques
+        self.teclou()  # e das nossas teclas
 
 
 def digitar(texto: str, pid: int, nova_linha: str = "shift+enter") -> None:
@@ -794,4 +826,4 @@ def tecla(nome: str, pid: int) -> None:
 
 def _conferir(pid: int) -> None:
     if janela_da_frente() != pid:
-        raise PessoaNoComando
+        raise PessoaNoComando("outra janela passou para a frente, e parei de digitar. Leia a tela antes de continuar")

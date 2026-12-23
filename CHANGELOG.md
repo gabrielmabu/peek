@@ -1,5 +1,15 @@
 # Novidades
 
+## Próxima versão
+
+- **Não diz mais que você está mexendo quando ninguém mexeu.** Um mouse ou teclado sem fio pode mandar sinal parado, e o
+  Piko tomava isso por digitação e travava. Agora só conta clique, tecla ou o cursor andando. Se você clicar ou digitar,
+  ele olha a tela de novo uma vez. No resto do pedido, a vez é dele: espera uma pausa curta e segue.
+- **A atividade com nome aparece na tela.** Diga "vamos fazer uma tarefa chamada exportar base de vendas", e cada pedido
+  vira uma etapa na lista, com o que ele fez e o que não deu. Ela continua de um pedido para o outro, e aparece também no
+  celular. Toque no nome para trocar. "Mostra as etapas" traz a lista de volta, e "encerra a atividade" termina.
+- **Clica na caixinha, e não na frase em cima dela,** quando o campo ou a lista do site tem o nome escrito ao lado.
+
 ## 0.4.1
 
 - **NVIDIA e Gemini juntos**, no menu Modelo. A NVIDIA faz de graça o que consegue. O Gemini econômico entra no resto:

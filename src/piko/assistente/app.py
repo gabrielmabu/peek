@@ -37,6 +37,7 @@ from . import modelos, registro
 from .agente import NADA, SEM_NOME, Agente, pergunta
 from .atalho import DoisEsc, escutar_atalho
 from .atencao import HA_FALA, PARAR, Atencao, resposta, tirar_nome
+from .atividade import Atividade
 from .aula import LARGA_ISSO, Aula
 from .avatar import Avatar, Balao, Escrever, atravessar, desenhar
 from .compativel import AUTOMATICO, CAPAZ, FILAS, JUNTOS, NVIDIA, AgenteCompativel, Recusado, pedir
@@ -145,7 +146,7 @@ ENQUANTO_ISSO = ("Deixa comigo.", "Um instante.", "Já estou vendo.", "Tá, vou 
 MESES = "janeiro fevereiro março abril maio junho julho agosto setembro outubro novembro dezembro".split()
 
 
-class Assistente(Aula, PeloCelular, QObject):
+class Assistente(Aula, Atividade, PeloCelular, QObject):
     """As threads só conversam com a janela por estes sinais."""
 
     parcial = Signal(str)
@@ -166,6 +167,7 @@ class Assistente(Aula, PeloCelular, QObject):
     passos_vistos = Signal(object)  # (passos, o nome da etapa que vai começar)
     pede_conferir = Signal(list)
     licao_andou = Signal(object, int, str)
+    fez = Signal(str, str)  # o que ele fez, e o que impediu
     sugestao = Signal(object)
     pede_arquivo = Signal()
     faz_na_janela = Signal(str)
@@ -212,6 +214,7 @@ class Assistente(Aula, PeloCelular, QObject):
         self.avatar, self.balao, self.escrever, self.quadro = Avatar(), Balao(), Escrever(), Quadro()
         self.painel = Painel()
         self._preparar_aula()
+        self._preparar_atividade()
         self._preparar_celular()
         self.balao.acompanhar(self.avatar)
         self.avatar.tocado.connect(self.tocar)
@@ -489,7 +492,7 @@ class Assistente(Aula, PeloCelular, QObject):
             f.liberados, f.liberar = set(self.config.liberados), self._liberar
             f.falar, f.mostrar_lugar, f.acompanhar = self._falar, self.mostrar_lugar, self.acompanhar
             f.conferir_aula, f.andou = self.conferir_aula, self.licao_andou.emit
-            f.contar = self.relato.ferramenta
+            f.contar, f.fez = self.relato.ferramenta, self.fez.emit
             self.ferramentas = f
         self.ferramentas.devagar = self.config.devagar
         self.ferramentas.licoes.apelidos = self.config.apelidos()
@@ -554,7 +557,7 @@ class Assistente(Aula, PeloCelular, QObject):
         try:
             f = self._ferramentas()
             if time.monotonic() - self.ultimo_uso > 10:
-                f.vez.terminei()  # a pessoa estava conversando no Claude, não interrompendo
+                f.vez.novo_pedido()  # a pessoa estava conversando no Claude, não interrompendo
             texto, erro = f.usar(nome, dados)
             self.ultimo_uso = time.monotonic()
             return texto, erro, f.imagem
@@ -897,6 +900,8 @@ class Assistente(Aula, PeloCelular, QObject):
         """`com_ele` é falso quando ninguém disse o nome: a IA pode decidir que a conversa era outra."""
         if self._ao_decidir:
             self.decidir("ignorou")  # a pessoa pediu outra coisa: a oferta sai da frente
+        if com_ele and mostrar is None and self._ordem_da_atividade(pedido):
+            return
         if self.ocupado:
             if self.agente:
                 self._acrescentar(pedido)
@@ -909,6 +914,8 @@ class Assistente(Aula, PeloCelular, QObject):
         self._no_fio("voce", pedido if mostrar is None else mostrar)
         self.balao.mostrar(pedido if mostrar is None else mostrar, "")
         self.vigia.start(50)
+        if com_ele and mostrar is None:
+            self._nova_etapa(pedido)
         if com_ele:
             self.demora.start(1800)
         self.fila.put((pedido, com_ele))
@@ -918,6 +925,7 @@ class Assistente(Aula, PeloCelular, QObject):
         self.agente.acrescentar(texto)
         self.relato.anotar(f"a pessoa disse no meio: “{texto}”")
         self._no_fio("voce", texto)
+        self._nova_etapa(texto)
         self.balao.mostrar(ouvido=texto, texto="Certo, vou considerar isso.")
 
     def _trabalhar(self) -> None:
@@ -1231,6 +1239,7 @@ class Assistente(Aula, PeloCelular, QObject):
     def _respondeu(self, texto: str) -> None:
         self._acabou()
         self._acabou_a_licao()
+        self._acabou_a_etapa()
         self.resposta_anterior = texto.strip()
         if texto.strip() == NADA and self.fio:
             self.fio.pop()  # não era com ele: a conversa da sala não vai para o celular
@@ -1254,6 +1263,7 @@ class Assistente(Aula, PeloCelular, QObject):
     def _falhou(self, texto: str) -> None:
         self._acabou()
         self._acabou_a_licao(texto)
+        self._acabou_a_etapa(falhou=True)
         self.conversa = False
         self._no_fio("piko", texto)
         self._descansar()

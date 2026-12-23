@@ -290,7 +290,7 @@ class Mesa:
         self.digitado.clear()
         self.levados.clear()
         self.imagem, self.recusado = "", SEM_RECUSA
-        self.vez.terminei()  # o que ela fez antes de pedir não é interrupção
+        self.vez.novo_pedido()
 
     def nova_volta(self) -> None:
         """Vem mais um lote de ações. Os pontos dele foram escolhidos nas imagens de antes, não nas que saírem agora."""

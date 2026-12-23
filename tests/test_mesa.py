@@ -366,30 +366,96 @@ def test_dois_esc():
     assert [toque(t) for t in (1, 3, 3.6, 3.9, 9)] == [False, False, True, False, False]
 
 
-def test_mouse_passando_espera_e_clique_interrompe():
-    """Relógio do Windows em milissegundos, com uma pessoa de mentira."""
-    estado = {"agora": 10_000, "ultima": 0, "onde": (5, 5), "clicou": False}
+@pytest.fixture
+def mexer():
+    """(a vez, o que a pessoa de mentira faz agora), no relógio do Windows em milissegundos."""
+    estado = {"agora": 10_000, "ultima": 0, "onde": (5, 5), "clicou": False, "teclou": False}
 
     def entrada():
         estado["agora"] += 100
         return estado["ultima"], estado["agora"]
 
-    def clicou():
-        antes, estado["clicou"] = estado["clicou"], False
+    def tirar(qual):
+        antes, estado[qual] = estado[qual], False
         return antes
 
-    vez = Vez(entrada, lambda: estado["onde"], clicou)
-    vez.terminei()
+    vez = Vez(entrada, lambda: estado["onde"], lambda: tirar("clicou"), lambda: tirar("teclou"))
+    vez.novo_pedido()
+    return vez, lambda **o_que: estado.update(ultima=estado["agora"] + 300, **o_que)
+
+
+@pytest.mark.parametrize("como", [{"onde": (20, 20), "clicou": True}, {"teclou": True}])
+def test_mouse_passando_espera_e_clique_ou_tecla_interrompe_uma_vez(mexer, como):
+    vez, mexe = mexer
     vez.esperar()  # ninguém mexeu
-    estado.update(ultima=estado["agora"] + 300, onde=(9, 9))
+    mexe(onde=(12, 12))
     vez.esperar()  # só passou o mouse
-    estado.update(ultima=estado["agora"] + 300, onde=(20, 20), clicou=True)
+    mexe(**como)
     with pytest.raises(PessoaNoComando):
         vez.esperar()
     vez.esperar()  # depois do aviso, segue
-    estado["ultima"] = estado["agora"] + 300  # teclado: entrada sem o cursor sair do lugar
+    mexe(**como)
+    vez.esperar()  # e, no mesmo pedido, a vez é dele
+    vez.novo_pedido()
+    mexe(**como)
     with pytest.raises(PessoaNoComando):
         vez.esperar()
+
+
+def test_mouse_sem_fio_parado_nao_e_a_pessoa(mexer, monkeypatch):
+    """Mouse Bluetooth manda sinal sozinho. Antes, cursor parado com entrada contava como teclado, e travava tudo."""
+    vez, mexe = mexer
+    monkeypatch.setattr("piko.teclado.time.sleep", lambda s: pytest.fail("esperou por ninguém"))
+    for onde in ((5, 5), (6, 5), (5, 7), (5, 5)):
+        mexe(onde=onde)
+        vez.esperar()
+
+
+def test_quem_nao_para_de_mexer_o_mouse_nao_trava_o_pedido(mexer, monkeypatch):
+    vez, mexe = mexer
+    relogio, x = [0.0], [5]
+
+    def dormir(s):
+        relogio[0] += s
+        x[0] += 9
+        mexe(onde=(x[0], 5))
+
+    monkeypatch.setattr("piko.teclado.time", SimpleNamespace(sleep=dormir, monotonic=lambda: relogio[0]))
+    dormir(0)
+    vez.esperar()
+    assert 3 <= relogio[0] < 4
+
+
+def test_clica_na_caixinha_e_nao_no_nome_escrito_em_cima(mesa_da_lista):
+    f, mao, janela = mesa_da_lista
+    f.usar("ler_tela", {"janela": janela})
+    f.usar("clicar", {"janela": janela, "botao": "Escolha um módulo do sistema"})
+    cliques = [c for c in mao.feito if c[0] == "clicar_no_ponto"]
+    assert len(cliques) == 1 and 230 <= cliques[0][2] <= 260, cliques  # o nome está em 200, e a lista, em 230
+
+
+@pytest.fixture
+def mesa_da_lista(monkeypatch):
+    monkeypatch.setattr("piko.assistente.mesa.ponto_livre", lambda *_: True)
+    nome = "Escolha um módulo do sistema"
+
+    class Mao(MaoDeMesa):
+        def arvore(self, janela, prazo_ms=0):
+            pagina = [
+                texto(nome, 100, 200),
+                campo(nome, 100, 230, "@s:lista", "", 200, "combobox"),
+                no("button", "Executar", 700, 540, ref_id="@s:b"),
+            ]
+            return arvore(
+                campo(BARRA, 100, 0, "@s:url", "erp.exemplo.com"),
+                no("document", self.titulo, 100, 60, 780, 560, children=pagina, native_id={"value": "RootWebArea"}),
+                titulo=self.titulo,
+            )
+
+    mao = Mao(titulo="ERP - Google Chrome")
+    f = Ferramentas(mao, lambda *a: True)
+    f.novo_pedido("clica na caixinha")
+    return f, mao, f.usar("listar_janelas", {}) and "j1"
 
 
 def test_ferramentas_estritas():

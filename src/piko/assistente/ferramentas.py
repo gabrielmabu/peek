@@ -281,6 +281,7 @@ class Ferramentas(Mesa, Pastas, Ensino):
         self.letras = Letras(mao)
         letras.aquecer()
         self.contar: Callable[[str, str, str, bool], None] = lambda nome, onde, saida, erro: None
+        self.fez: Callable[[str, str], None] = lambda acao, problema: None  # para a lista na tela
         self.falta_perguntar = ""  # a gravação parou por falta disto, e a IA ainda não perguntou
         self.agiu: set[str] = set()  # o que deu certo neste pedido, para a IA não dizer que fez o que não fez
         self.donos: dict[str, int] = {}  # janela -> processo, para saber se a que abriu é do mesmo programa
@@ -367,9 +368,12 @@ class Ferramentas(Mesa, Pastas, Ensino):
 
     def usar(self, nome: str, dados: dict) -> tuple[str, bool]:
         """Devolve (resposta em JSON, deu erro?). Uma imagem, se houver, fica em `self.imagem`."""
-        onde = relato.descrever(dados, self.telas.get(str(dados.get("janela", ""))))
+        tela = self.telas.get(str(dados.get("janela", "")))
+        onde = relato.descrever(dados, tela)
         saida, erro = self._usar(nome, dados)
         self.contar(nome, onde, saida, erro)
+        if acao := relato.acao(nome, dados, tela):
+            self.fez(acao, relato.no_que_deu(nome, saida, erro) if erro else "")
         return saida, erro
 
     def _usar(self, nome: str, dados: dict) -> tuple[str, bool]:
@@ -1047,6 +1051,8 @@ class Ferramentas(Mesa, Pastas, Ensino):
             if not alvo or alvo.guardado:
                 raise NaoDeu(f"“{botao}” fica dentro de um menu que não abriu. Leia a tela de novo")
         iguais = sum(normalizar(b.rotulo) == normalizar(botao) for b in tela.botoes)
+        if not alvo and not iguais and (campo := tela.campo_a_vista(botao)):  # a caixa, e não o nome escrito ao lado
+            return self._clicar_no_escrito(j, tela, campo, botao, pede)
         if not alvo and not iguais and (escrito := self._onde_esta_escrito(j, tela, botao)):
             return self._clicar_no_escrito(j, tela, escrito, botao, pede)
         if not isinstance(alvo, Botao) or alvo.travado:

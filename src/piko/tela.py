@@ -148,6 +148,15 @@ class Tela:
         a_vista = a.x <= c.x + c.largura / 2 <= a.direita and a.y <= c.meio <= a.base
         return c if a_vista else None
 
+    def campo_a_vista(self, nome: str) -> Caixa | None:
+        """A caixa em que se escreve ou que abre a lista, se só uma tiver esse nome e ela estiver à vista."""
+        achados = [c for c in self.campos if normalizar(c.rotulo) == normalizar(nome) and c.tipo in ("texto", "lista")]
+        if not normalizar(nome) or len(achados) != 1 or achados[0].travado or not (c := achados[0].caixa):
+            return None
+        a = self.area
+        a_vista = not a or a.x <= c.x + c.largura / 2 <= a.direita and a.y <= c.meio <= a.base
+        return c if a_vista else None
+
     def botao(self, nome: str) -> Botao | None:
         """O botão com esse nome, só se houver exatamente um."""
         achados = [b for b in self.botoes if normalizar(b.rotulo) == normalizar(nome)]
