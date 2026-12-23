@@ -70,6 +70,23 @@ def test_o_reserva_atende_quando_o_principal_emperra(ela):
     assert len(ela.avisos) == 1
 
 
+def test_so_o_reserva_recebe_os_lembretes(ela):
+    """Ele travava pedindo o CNPJ, que ninguém tinha citado."""
+    ela.montar([Demorou("demorou")], [diz("Oi!")])
+    ela.conversar("oi")
+    principal, reserva = (corpo["messages"][0]["content"] for *_, corpo in ela.idas)
+    assert reserva.startswith(principal) and "CNPJ" in reserva and "CNPJ" not in principal
+
+
+def test_avisa_tambem_quando_o_pedido_ja_comeca_pelo_reserva(ela):
+    """A conferência da chave, ou o “onde eu clico?”, pode ter visto antes que a fila encheu."""
+    ela.lotacao.emperrou()
+    ela.montar([], [diz("Oi!"), diz("Oi!")])
+    ela.conversar("oi")
+    ela.conversar("oi de novo")
+    assert quem(ela) == [RESERVA] * 2 and len(ela.avisos) == 1 and "acerta menos" in ela.avisos[0]
+
+
 def test_o_principal_so_volta_quando_um_pedido_inteiro_mostra_que_ele_esta_rapido(ela):
     """Com a fila cheia, um “oi” sozinho já veio em menos de um segundo, e o pedido seguinte levou trinta."""
     ela.montar([Ocupado("cheio", 300)], [diz("Oi!")])

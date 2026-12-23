@@ -708,6 +708,29 @@ def test_nao_salva_numero_que_ninguem_disse():
     assert not erro and mao.cliques == ["Salvar"] and "Você não disse" not in dict(pedidos[0][1])
 
 
+@pytest.mark.parametrize(
+    ("fala", "vale"),
+    [
+        ("Lança água de 20 litros pro Bar do Porto e salva", False),
+        ("Lança galão de vinte litros pro Bar do Porto e salva", False),
+        ("Lança 20 galões de água de 20 litros pro Bar do Porto e salva", True),
+        ("Lança 20 litros de óleo pro Bar do Porto e salva", True),
+        ("Lança um pedido de 20 litros de óleo pro Bar do Porto e salva", True),
+    ],
+)
+def test_o_tamanho_do_produto_nao_e_a_quantidade(fala, vale):
+    """Medido com um modelo de verdade: faltou a quantidade, e ele pôs o 20 de “água de 20 litros”."""
+    mao, f, pedidos = preparar(True)
+    mao.valores["Quantidade"] = ""
+    campos = [{"campo": "c1", "valor": "Bar do Porto"}, {"campo": "c2", "valor": "20"}]
+    f.novo_pedido(fala)
+    f.usar("ler_tela", {"janela": "j1", "procurar": ""})
+    f.usar("preencher", {"janela": "j1", "campos": campos})
+    saida, erro = f.usar("clicar", {"janela": "j1", "botao": "Salvar"})
+    assert erro is not vale and (mao.cliques == ["Salvar"]) is vale, saida
+    assert vale or "Quantidade 20" in saida and "Quantidade" in f.falta_perguntar
+
+
 def test_numeros_do_jeito_brasileiro():
     from piko.texto import numeros
 

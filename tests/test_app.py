@@ -329,7 +329,7 @@ def test_nvidia_e_gemini_juntos(app, monkeypatch):
 
 def test_quem_acha_o_botao_na_tela(app, monkeypatch):
     from piko.assistente import app as modulo
-    from piko.assistente.compativel import AUTOMATICO, JUNTOS, NVIDIA, RESERVA
+    from piko.assistente.compativel import AUTOMATICO, JUNTOS, NVIDIA, RESERVA, Demorou
 
     chaves, quem = {"nvidia": "n", "gemini": "g"}, []
     monkeypatch.setattr(modulo, "ler_chave", lambda conta="anthropic": chaves.get(conta, ""))
@@ -362,6 +362,15 @@ def test_quem_acha_o_botao_na_tela(app, monkeypatch):
     app.lotacao.emperrou()  # a NVIDIA não está respondendo: o Gemini acha, por quase nada
     assert usado(JUNTOS, google) == ["g"] and usado(JUNTOS, google, "clicar") == ["g"]
     assert usado(*NVIDIA) == ["n"] and usou[2:] == [RESERVA]  # só com ela, acha o reserva
+    app.lotacao = modulo.Lotacao()
+
+    def emperrada(chave, *a):
+        raise Demorou("a NVIDIA não respondeu em 6 segundos")
+
+    monkeypatch.setattr(modulo, "escolher_de_graca", emperrada)
+    with pytest.raises(Demorou):  # quem chama segue para a IA, que já não espera de novo pelo principal
+        usado(*NVIDIA)
+    assert app.lotacao.cheia
 
 
 def test_a_troca_avisa_que_nao_ha_credito_ou_que_a_fila_esta_cheia(app, monkeypatch):

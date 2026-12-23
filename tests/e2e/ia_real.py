@@ -102,6 +102,7 @@ def rodar(modelo, nome, pedido, conferir, alvo=None, ajustar=lambda f: None, mao
         f.quadro.mostrar = lambda formas, s=20: (marcar(*formas[0]["pontos"][:2]), mostrar(formas, s))[1]
         f.mao.clicar_no_ponto = lambda x, y, *a: (marcar(x, y), clicar(x, y, *a))[1]
     ajustar(f)
+    inicio = time.perf_counter()  # abrir o programa de novo não conta
     original = f.usar
 
     def usar(ferramenta, dados):
@@ -336,8 +337,7 @@ def licoes(modelo):
     """A IA usa o que a pessoa ensinou, e pede para mostrar quando não acha."""
     from piko.licoes import ITENS, Licao, Licoes, Lugar, Passo
 
-    saida = CASA / "licoes.jsonl"
-    programa = abrir("erp_windows.ps1", "Contas a Receber", saida)
+    saida, abertos = CASA / "licoes.jsonl", []
     guardadas = Licoes(CASA / "licoes", prontas=None)
     tela = "Baixar título"
     passos = (
@@ -384,6 +384,10 @@ def licoes(modelo):
 
     def ligar(f):
         f.licoes, f.mostrar_lugar, f.pode_ver = guardadas, mostrar, lambda: False
+        for aberto in abertos:  # a tela que ficou aberta num caso travava os seguintes
+            aberto.kill()
+            aberto.wait()
+        abertos[:] = [abrir("erp_windows.ps1", "Contas a Receber", saida)]
 
     try:
         yield rodar(modelo, "Segue a lição ensinada", "Baixa o título 9981.", baixou, ajustar=ligar)
@@ -411,7 +415,8 @@ def licoes(modelo):
         texto = "Em Contas a Receber, aciona gerar remessa."
         yield rodar(modelo, "Botão que é só desenho", texto, acionou, ajustar=ligar)
     finally:
-        programa.kill()
+        for aberto in abertos:
+            aberto.kill()
 
 
 def grade(modelo):

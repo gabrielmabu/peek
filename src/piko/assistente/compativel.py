@@ -54,6 +54,15 @@ NVIDIA = ("nvidia/nemotron-3-ultra-550b-a55b", "https://integrate.api.nvidia.com
 # imagem: também fica só com o texto.
 RESERVA = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 SO_TEXTO = {NVIDIA[0], RESERVA}
+# Ele travava pedindo o CNPJ, que ninguém citou, ou pedindo para a pessoa preencher.
+LEMBRETES = """
+
+Confira antes de responder:
+- Quem lê, preenche e clica é você, com as ferramentas. Não peça para a pessoa preencher nem abrir uma tela: se ela não
+  está aberta, abra pelo menu.
+- Preencha só o que a pessoa disse. Um campo que ela não citou, como CNPJ, código ou observação, fica em branco, sem
+  perguntar. Pergunte só se faltar o cliente, o produto, a quantidade ou o valor.
+- Em “água de 20 litros”, 20 é o tamanho do produto, e não a quantidade."""
 AJUSTES_DA_NVIDIA = {"chat_template_kwargs": {"enable_thinking": False}, "max_tokens": MAX_RESPOSTA}
 PENSAR = re.compile(r"\b(relatorio|analis|compar|explic|por ?que|calcul|confer|diferenca|resum|plano|planej|contrato)")
 
@@ -423,7 +432,7 @@ class AgenteCompativel(Agente):
     ):  # fmt: skip
         super().__init__(None, ferramentas, frase, texto, passo, modelo, **resto)
         self.lotacao = lotacao or Lotacao()
-        self.tem_reserva = (modelo, url.rstrip("/")) == NVIDIA
+        self.tem_reserva, self.avisou = (modelo, url.rstrip("/")) == NVIDIA, False
         if not re.match(r"https://|http://(localhost|127\.0\.0\.1)[:/]", url + "/"):
             raise RuntimeError("O endereço do modelo precisa ser https, ou http só neste computador.")
         self.url, self.chave = url.rstrip("/") + "/chat/completions", chave
@@ -456,7 +465,10 @@ class AgenteCompativel(Agente):
         if self.automatico:
             self._escolher(pedido)
         elif self.tem_reserva:
-            self.modelo = RESERVA if self.lotacao.cheia else NVIDIA[0]
+            if self.lotacao.cheia:
+                self._usar_o_reserva()
+            else:
+                self.modelo, self.avisou = NVIDIA[0], False
             self.lotacao.provar(self.chave)
         try:
             return super().conversar(pedido)
@@ -509,15 +521,19 @@ class AgenteCompativel(Agente):
     def _o_outro_da_nvidia(self, erro: RuntimeError) -> bool:
         """Os dois leem a mesma conversa: dá para trocar até no meio do pedido, sem repetir nada."""
         if self.modelo == NVIDIA[0] and isinstance(erro, Ocupado | Demorou):
-            if not self.lotacao.lenta:
-                self.ferramentas.avisar("O principal da NVIDIA está cheio. Agora atende o reserva, que acerta menos.")
             self.lotacao.emperrou(getattr(erro, "espera", 0))
-            self.modelo = RESERVA
+            self._usar_o_reserva()
             return True
         if self.modelo == RESERVA and isinstance(erro, Recusado) and erro.codigo in (403, 404):
             self.tem_reserva, self.modelo = False, NVIDIA[0]  # esta conta não tem o reserva
             return True
         return False
+
+    def _usar_o_reserva(self) -> None:
+        self.modelo = RESERVA
+        if not self.avisou:  # uma vez, até o principal voltar
+            self.avisou = True
+            self.ferramentas.avisar("O principal da NVIDIA está cheio. Agora atende o reserva, que acerta menos.")
 
     def _prazo(self) -> float:
         """Um modelo que emperrou não pode prender a pessoa por minutos, se há outro para tentar."""
@@ -537,7 +553,7 @@ class AgenteCompativel(Agente):
         for tentativa in range(7):
             copia = self._copia()
             conversa = enxugar(self.historico) if self.enxuga else self.historico
-            inteiro = {**corpo, "messages": [corpo["messages"][0], *conversa]}
+            inteiro = {**corpo, "messages": [self._instrucoes(), *conversa]}
             curto = {"messages": conversa, "extra_body": {"google": {"cached_content": copia}}}
             try:
                 return pedir_sem_prender(
@@ -574,13 +590,11 @@ class AgenteCompativel(Agente):
                 self.extras = {}  # esse modelo não aceita o ajuste: segue sem ele
         raise RuntimeError("o modelo recusou o pedido")
 
+    def _instrucoes(self) -> dict:
+        return {"role": "system", "content": INSTRUCAO + LEMBRETES * (self.modelo == RESERVA)}
+
     def _turno(self):
-        corpo = {
-            "model": self.modelo,
-            "messages": [{"role": "system", "content": INSTRUCAO}, *self.historico],
-            "tools": self.funcoes,
-        }
-        resposta = self._pedir(corpo)
+        resposta = self._pedir({"tools": self.funcoes})
         return (None, "") if resposta is None else self._ler_resposta(resposta)
 
     def _somar(self, modelo: str, resposta: dict) -> dict:
@@ -615,7 +629,7 @@ class AgenteCompativel(Agente):
         # Alguns modelos abertos escrevem o raciocínio junto da resposta.
         texto = re.sub(r"<think>.*?</think>", "", mensagem.get("content") or "", flags=re.S).strip()
         texto = re.sub(r"\*\*(?=\S)|(?<=\S)\*\*|^#+ ", "", texto, flags=re.M)  # negrito não se lê em voz alta
-        if texto and (mensagem.get("tool_calls") or not self._inventou(texto)):
+        if texto and (mensagem.get("tool_calls") or not (self._inventou(texto) or self._nem_olhou(texto))):
             self.texto(texto)
             prontas, resto = separar_frases(texto)
             for f in [*prontas, resto]:

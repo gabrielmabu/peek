@@ -46,6 +46,14 @@ NAO_FEZ = (
     "Você disse que fez, mas nenhuma ação sua mudou isso neste pedido. Faça agora, ou conte o que impediu. Nunca diga "
     "que fez sem ter feito."
 )
+# E de outro dizer “não achei o relatório” com ele aberto na frente, sem ter lido tela nenhuma.
+NAO_ACHOU = re.compile(
+    r"\bnao (?:achei|encontrei|localizei|vi|vejo|(?:estou|to) vendo|(?:consegui|consigo) (?:achar|encontrar|ver|ler))\b"
+)
+NAO_OLHOU = (
+    "Você disse que não achou, mas não leu nenhuma tela neste pedido. Se o que falta pode estar numa janela aberta, "
+    "use ler_tela nela e faça o que foi pedido. Se não, responda de novo."
+)
 NADA_FEITO = "Ainda não fiz isso: nada mudou na tela. Quer que eu tente de novo?"
 NO_LIMITE = "Parei, para não passar do limite de gasto de hoje. Dá para mudar o limite em Ajustes."
 
@@ -149,6 +157,7 @@ class Agente:
         self.max_contexto = MAX_CONTEXTO
         self.imagens = 0
         self.cancelado = threading.Event()
+        self.olhou = False  # se a IA já viu alguma tela neste pedido
         self._agora: list[str] = []
         self._trava = threading.Lock()
 
@@ -212,6 +221,10 @@ class Agente:
                     return self._dizer("Não consegui terminar a resposta. Pode repetir?")
                 if self.ferramentas.falta_perguntar and not pergunta(resposta):
                     return self._dizer_no_lugar(self.ferramentas.falta_perguntar)
+                if self._nem_olhou(resposta):
+                    self.olhou = True  # cobra uma vez só: pode ser verdade
+                    self._novo_recado(NAO_OLHOU)
+                    continue
                 if self._inventou(resposta):
                     if cobrado:
                         return self._dizer(NADA_FEITO)
@@ -224,6 +237,7 @@ class Agente:
                     continue
                 return resposta
             self._usar_ferramentas(mensagem)
+            self.olhou = True
             if self.cancelado.is_set():
                 return resposta
             if self.imagens >= MAX_IMAGENS:
@@ -238,8 +252,12 @@ class Agente:
         texto = " ".join(f for f in FRASES.split(texto) if not f.rstrip().endswith("?"))  # perguntar não é afirmar
         return agiu <= SO_PREPARAM and _afirma(GRAVOU, texto) or not agiu and _afirma(FEZ, texto)
 
+    def _nem_olhou(self, texto: str) -> bool:
+        """Ela diz que não achou, sem ter usado ferramenta nenhuma nem recebido uma tela neste pedido."""
+        return not self.olhou and bool(NAO_ACHOU.search(normalizar(texto)))
+
     def _falar(self, frase: str) -> None:
-        if not self._inventou(frase):  # o que não é verdade nem chega a ser dito
+        if not (self._inventou(frase) or self._nem_olhou(frase)):  # o que não é verdade nem chega a ser dito
             self.frase(frase)
 
     def recomecar(self) -> None:
@@ -256,7 +274,7 @@ class Agente:
         partes = [f"[{dias[agora.weekday()]}, {agora:%d/%m/%Y %H:%M}] {pedido}"]
         if self.no_lugar and self.historico:
             partes.append(f"<agora>Sua última resposta não foi dita. A pessoa ouviu isto: “{self.no_lugar}”</agora>")
-        self.no_lugar = ""
+        self.no_lugar, self.olhou = "", False
         if not self.historico and (pessoal := self.contexto_pessoal()):
             self.ferramentas.ouvir(pessoal, da_pessoa=True)
             partes.append(f"<preferencias>\n{pessoal}\n</preferencias>")
@@ -271,6 +289,7 @@ class Agente:
         if SEM_NOME not in pedido and (licoes := self.ferramentas.tarefas_ensinadas(pedido)):
             partes.append(f"<licoes>{compacto(licoes)}</licoes>")
         if SEM_NOME not in pedido and (leitura := self.ferramentas.adiantar(pedido)):
+            self.olhou = True
             partes.append(f"<leitura>{compacto(json.loads(leitura))}</leitura>")
         return "\n\n".join(partes)
 

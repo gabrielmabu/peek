@@ -255,6 +255,32 @@ def test_nao_diz_que_fez_o_que_nao_fez():
     assert a.conversar("salva então").startswith("Não salvei") and len(recebidos) == 7
 
 
+def test_nao_diz_que_nao_achou_sem_ter_olhado():
+    """Medido com um modelo de verdade: “Não achei o relatório”, com ele aberto na frente e nenhuma tela lida."""
+    mao, f, _ = preparar()
+    chute, visto = "Não achei o relatório. Pode me mostrar onde ele está?", "Não achei Exportar nessa tela."
+    url, recebidos = servir_compativel(
+        [
+            mensagem(chute),
+            mensagem(None, ("1", "ler_tela", {"janela": "j1"})),
+            mensagem(visto),
+            mensagem(chute),
+            mensagem(chute),
+            mensagem("Não achei esse cliente na lista."),
+        ]
+    )
+    ditas = []
+    a = AgenteCompativel(url, "k", f, ditas.append, nada, nada, "x")
+    assert a.conversar("Exporta o relatório") == visto and ditas == [visto]
+    assert "ler_tela" in recebidos[1]["messages"][-1]["content"]
+    ditas.clear()
+    assert a.conversar("Exporta o relatório") == chute and ditas == chute.replace(". ", ".|").split("|")
+    assert len(recebidos) == 5  # insistiu: pode ser verdade
+    mao.valores["Produto"] = ""
+    assert a.conversar("Lança 50 pro Ana").startswith("Não achei esse cliente")  # a tela já foi junto com o pedido
+    assert len(recebidos) == 6
+
+
 def test_quando_falta_um_dado_e_a_ia_nao_pergunta_quem_pergunta_e_o_codigo():
     """Aconteceu com um modelo de verdade: o clique foi recusado, e ele disse “Tudo certo… Salvo agora.”"""
     mao, f, cartoes = preparar(resposta_da_pessoa=True)

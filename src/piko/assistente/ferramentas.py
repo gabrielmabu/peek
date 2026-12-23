@@ -243,6 +243,7 @@ AVISAR = re.compile(r"\b(data|vencimento|prazo)\b(?!.*\d)")  # pode ficar vazio,
 QUEM_OU_O_QUE = re.compile(r"\b(produto|item|mercadoria|material|servico|cliente|fornecedor)\b(?!.*\d)")
 CODIGO = re.compile(r"\b(cod|codigo|id|ref|referencia)\b")
 MEDIDA = re.compile(r"(\S+) ?(?:l|litros?|ml|kg|quilos?|g|gramas?)\b")
+TAMANHO = re.compile(rf"\bde {MEDIDA.pattern}(?! de\b)")  # “água de 20 litros”. Já “20 litros de óleo” é quantidade
 MUITAS_PALAVRAS = 5000  # vistas numa conversa. Daí em diante, não vale a pena guardar
 LIGAM = {"com", "sem", "para", "por", "dos", "das", "uma", "que", "nao"}  # palavras que não dizem qual é o produto
 NUMERICO = re.compile(r"\b(quantidade|qtde?|quant|valor|preco|desconto|total|parcelas?)\b")
@@ -787,8 +788,8 @@ class Ferramentas(Mesa, Pastas, Ensino):
                 break
             time.sleep(0.5)
             tela = self._ler(j["id"])
-        if vazia:
-            self.vazias.add((j["id"], tela.titulo, tela.site))  # um PDF, por exemplo: não vale esperar toda vez
+        if vazia and time.monotonic() >= limite:  # um PDF, por exemplo: não vale esperar toda vez
+            self.vazias.add((j["id"], tela.titulo, tela.site))
         return tela
 
     def _utilizavel(self, tela: Tela) -> Tela:
@@ -1151,7 +1152,8 @@ class Ferramentas(Mesa, Pastas, Ensino):
         """Ninguém disse isso, nem estava escrito em algum lugar que a IA leu?"""
         nome, dito = normalizar(campo), normalizar(self.falado)
         if NUMERICO.search(nome):
-            return bool(numeros(valor) - self.conhecidos - {0.0})
+            tamanhos = {n for m in TAMANHO.finditer(dito) for n in numeros(m[1])} - numeros(TAMANHO.sub(" ", dito))
+            return bool(numeros(valor) - (self.conhecidos - tamanhos) - {0.0})
         if not QUEM_OU_O_QUE.search(nome):
             return False
         palavras = _nomes_em(valor) - LIGAM

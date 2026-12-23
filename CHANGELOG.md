@@ -23,6 +23,9 @@
 - **Falar com um cartão aberto** não cai mais no vazio: ele diz as horas, ou lembra que o cartão espera a sua resposta.
 - **Página que veio vazia é lida de novo.** Na primeira leitura do navegador, ele às vezes respondia que não conseguia ler.
 - **Entende "preenche Quantidade" e "grava no F10"** quando a IA diz o nome do campo ou confunde uma tecla com um botão.
+- **Não confunde tamanho com quantidade.** Em "lança água de 20 litros", sem dizer quantas, a IA chegou a pôr 20. Agora ele
+  não grava e pergunta.
+- **Olha antes de dizer que não achou.** Se a IA responde isso sem ter lido nenhuma tela, ele manda ler e tentar de novo.
 
 ## 0.4.3
 

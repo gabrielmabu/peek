@@ -53,6 +53,7 @@ from .compativel import (
     AgenteCompativel,
     Demorou,
     Lotacao,
+    Ocupado,
     Recusado,
     pedir,
 )
@@ -1231,7 +1232,14 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
         qual = RESERVA if self.lotacao.cheia else NVIDIA[0]
         if gratis and not (self.lotacao.cheia and self.config.modelo == JUNTOS):
             if acao == "apontar":  # clicar pelo sentido pede certeza, e a NVIDIA não diz a dela
-                decidir = lambda pergunta, opcoes: escolher_de_graca(gratis, pedido, pergunta, opcoes, qual)  # noqa: E731
+
+                def decidir(pergunta, opcoes):
+                    try:
+                        return escolher_de_graca(gratis, pedido, pergunta, opcoes, qual)
+                    except (Ocupado, Demorou) as erro:
+                        if qual == NVIDIA[0]:  # a IA, que vem em seguida, já não espera por ele de novo
+                            self.lotacao.emperrou(getattr(erro, "espera", 0))
+                        raise
         elif conta == "gemini" and self.config.modelo in FILAS:
             decidir = lambda pergunta, opcoes: escolher(chave, pedido, pergunta, opcoes, self.gastos.somar)  # noqa: E731
         dito = self._ferramentas().no_alvo(pedido, acao, nome, decidir)

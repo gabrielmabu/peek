@@ -360,10 +360,14 @@ def lanca_com_enter(p):
     """Como em muito ERP: código, Enter, o programa acha o cliente e passa para o campo seguinte."""
     p.clica("Número")
     p.digita("Número", "10")
+    p.espera()
     p.aperta("enter")
     p.erp.foco = "Vendedor"
+    p.espera()  # sem isto, num computador carregado, parece que foi o programa que escreveu Ana
     p.digita("Vendedor", "Ana")
+    p.espera()
     p.aperta("enter")
+    p.espera()
     p.clica("Salvar")
 
 

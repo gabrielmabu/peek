@@ -181,9 +181,10 @@ def test_resposta_que_nao_serve_e_descartada(dupla, resposta, motivo):
 
 
 def test_perguntar_o_que_falta_nao_e_desistir(dupla):
-    dupla.montar(nvidia=[diz("Não achei o cliente. Qual é o nome completo?")])
+    ler = chama(("ler_tela", {"janela": "j1", "procurar": ""}))
+    dupla.montar(nvidia=[ler, diz("Não achei o cliente. Qual é o nome completo?")])
     dupla.conversar("lança um galão pro João")
-    assert quem(dupla) == ["nvidia"]
+    assert quem(dupla) == ["nvidia", "nvidia"]
 
 
 def test_numa_pergunta_ela_nao_mexe_em_nada(dupla):
