@@ -256,35 +256,35 @@ def test_fora_do_ar_nao_faz_a_pessoa_esperar_toda_vez(dupla, monkeypatch):
 
     def pedir_e_provar(pedido):
         dupla.conversar(pedido)
-        if dupla.prova:
-            dupla.prova.join(5)
+        if dupla.lotacao.prova:
+            dupla.lotacao.prova.join(5)
 
     dupla.montar(nvidia=[Demorou("demorou")], gemini=[diz("Oi!"), diz("Oi de novo!")])
     dupla.conversar("oi")
     dupla.conversar("abre a agenda")
     assert quem(dupla) == ["nvidia", "gemini", "gemini"] and "fora do ar" in dupla.porque and not avisos
-    relogio[0] += juntos.DESCANSO + 1
+    relogio[0] += compativel.DESCANSO + 1
     dupla.montar(nvidia=[Demorou("demorou")], gemini=[diz("Oi!")] * 2)
     pedir_e_provar("abre a agenda")  # quem espera para ver se ela melhorou não é a pessoa
     assert sorted(quem(dupla)) == ["gemini", "nvidia"] and "fora do ar" in dupla.porque
     prova = next(corpo for conta, corpo in dupla.idas if conta == "nvidia")
-    assert prova["max_tokens"] == 1 and "tools" not in prova and "agenda" not in str(prova)
+    assert prova["max_tokens"] == 1 and prova["messages"][1:] == [{"role": "user", "content": "oi"}]
     pedir_e_provar("abre a agenda")
     assert len(dupla.idas) == 3  # continua lenta: nem pergunta de novo antes do descanso
-    relogio[0] += juntos.DESCANSO + 1
+    relogio[0] += compativel.DESCANSO + 1
     dupla.montar(nvidia=[diz("oi")], gemini=[])
     dupla.aquecer()  # a pessoa começou a falar: dá tempo de saber antes do pedido
-    dupla.prova.join(5)
+    dupla.lotacao.prova.join(5)
     dupla.montar(nvidia=[diz("Abri.")])
     dupla.conversar("conta uma novidade")
     assert quem(dupla) == ["nvidia"] and not dupla.porque
     dupla.montar(nvidia=[Ocupado("cheio", 300)], gemini=[diz("Oi!")] * 2)
     dupla.conversar("abre a agenda")
-    relogio[0] += juntos.DESCANSO + 1  # ela pediu cinco minutos
+    relogio[0] += compativel.DESCANSO + 1  # ela pediu cinco minutos
     pedir_e_provar("abre a agenda")
     assert quem(dupla) == ["nvidia", "gemini", "gemini"]
     relogio[0] += 300
-    dupla.lenta = False
+    dupla.lotacao.lenta = False
     dupla.montar(nvidia=[Recusado("a chave não foi aceita", 401)], gemini=[diz("Oi!")] * 2)
     dupla.conversar("abre a agenda")
     assert "a chave não foi aceita" in avisos[0]
@@ -299,7 +299,7 @@ def test_a_primeira_resposta_dela_tem_prazo_curto(dupla, monkeypatch):
     monkeypatch.setattr(compativel, "pedir", lambda *a, **k: prazos.append(a[3]) or pedir(*a, **k))
     dupla.montar(nvidia=[chama(("listar_janelas", {})), diz("São duas.")])
     dupla.conversar("quantas janelas estão abertas?")
-    assert prazos == [juntos.PRAZO_DA_PRIMEIRA, juntos.PRAZO] and prazos[0] < prazos[1]
+    assert prazos == [compativel.PRAZO_DA_PRIMEIRA, compativel.PRAZO] and prazos[0] < prazos[1]
 
 
 def test_o_limite_do_dia_so_segura_o_que_e_pago(dupla):

@@ -50,14 +50,16 @@ def escolher(
     return (int(qual[1:]) if qual in criterios and qual != NENHUMA else None), certeza
 
 
-def escolher_de_graca(chave: str, pedido: str, pergunta: str, opcoes: list[str]) -> tuple[int | None, float]:
-    """O mesmo, pelo modelo de texto da NVIDIA."""
+def escolher_de_graca(
+    chave: str, pedido: str, pergunta: str, opcoes: list[str], modelo: str = NVIDIA[0]
+) -> tuple[int | None, float]:
+    """O mesmo, por um modelo de texto da NVIDIA."""
     lista = "\n".join(f"{i}. {texto[:200]}" for i, texto in enumerate(opcoes[:250], 1))
     conversa = [
         {"role": "system", "content": ACHA},
         {"role": "user", "content": f"A pessoa disse: {pedido[:2000]}\n{pergunta}\n{lista}"},
     ]
-    corpo = {"model": NVIDIA[0], "messages": conversa, **AJUSTES_DA_NVIDIA, "max_tokens": 10, "temperature": 0}
+    corpo = {"model": modelo, "messages": conversa, **AJUSTES_DA_NVIDIA, "max_tokens": 10, "temperature": 0}
     resposta = pedir(f"{NVIDIA[1]}/chat/completions", chave, corpo, prazo=6)
     try:
         achado = re.fullmatch(r"\D*(\d{1,3})\D*", resposta["choices"][0]["message"]["content"] or "")

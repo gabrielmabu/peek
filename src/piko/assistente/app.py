@@ -48,9 +48,11 @@ from .compativel import (
     LIGEIROS,
     LOTADA,
     NVIDIA,
-    RAPIDA,
+    PRAZO_DA_PRIMEIRA,
+    RESERVA,
     AgenteCompativel,
     Demorou,
+    Lotacao,
     Recusado,
     pedir,
 )
@@ -203,6 +205,7 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
         self.agente: Agente | None = None
         self.ouvido = self.voz = self.eco = None
         self.troca: tuple[str, str] | None = None  # o modelo escolhido no meio de um pedido
+        self.lotacao = Lotacao()  # a mesma para todos os agentes: a fila é da NVIDIA
         self.contados = 0  # segundos de espera pela IA que a tela já mostra
         self.levou = 0.0  # segundos para entender a última fala
         self.conversa = False  # transcrição pelo Gemini: a pessoa chamou e a conversa ainda não acabou
@@ -436,19 +439,26 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
         juntos = url == GEMINI[1] and modelo == JUNTOS
         self.balao.mostrar("", "Conferindo as duas chaves…" if juntos else "Conferindo a chave…")
 
-        def dizer_oi(conta: str, modelo: str, prazo: float) -> float:
-            """Quantos segundos ele levou para uma palavra."""
+        def dizer_oi(conta: str, modelo: str) -> None:
             oi = {"model": modelo, "messages": [{"role": "user", "content": "oi"}], "max_tokens": 1}
-            base, inicio = NVIDIA[1] if conta == "nvidia" else url, time.monotonic()
-            pedir(base.rstrip("/") + "/chat/completions", ler_chave(conta), oi, prazo=prazo)
-            return time.monotonic() - inicio
+            base = NVIDIA[1] if conta == "nvidia" else url.rstrip("/")
+            pedir(f"{base}/chat/completions", ler_chave(conta), oi, prazo=20)
 
         def conferir(conta: str) -> str:
             """O que a pessoa precisa saber mesmo com a chave certa."""
             if conta == "nvidia":  # a lista de modelos deles aparece até sem chave
-                levou = dizer_oi(conta, NVIDIA[0], 20 if juntos else 60)
-                lenta = f"Só que a NVIDIA está lenta agora: levou {levou:.0f} segundos para uma palavra."
-                return lenta if levou > RAPIDA else ""
+                if self.lotacao.medir(ler_chave(conta), PRAZO_DA_PRIMEIRA):
+                    return ""
+                reserva = " Enquanto isso, atende o reserva, que acerta menos."
+                try:
+                    dizer_oi(conta, RESERVA)  # sem fila, ele diz se a chave é boa
+                except Recusado as erro:
+                    if erro.codigo not in (403, 404):
+                        raise
+                    reserva = ""  # esta conta não tem o reserva
+                if juntos:
+                    return "Só que a NVIDIA está cheia agora. Por enquanto, quem atende é o Gemini, que é pago."
+                return f"Só que o principal da NVIDIA está cheio agora.{reserva}"
             if url:
                 lista = pedir(url.rstrip("/") + "/models", ler_chave(conta), prazo=30).get("data") or []
                 nomes = [str(m.get("id", "")).removeprefix("models/") for m in lista]
@@ -456,7 +466,7 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
                     raise RuntimeError(f"A chave funciona, mas não achei o modelo {modelo}")
                 if conta == "gemini":  # a lista vem até sem crédito. Uma palavra não chega a um milésimo de centavo
                     try:
-                        dizer_oi(conta, LIGEIROS[0][0], 20)
+                        dizer_oi(conta, LIGEIROS[0][0])
                     except RuntimeError as erro:  # cheio, lento ou sem esse modelo: há outros na fila
                         if getattr(erro, "codigo", 0) == 402:
                             raise
@@ -621,6 +631,7 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
         comum = {"contexto": self.config.pessoal, "gasto": self.gastos.somar, "pode_gastar": self._cabe_no_limite}
         comum["esperar"] = self.relato.esperar
         if self.config.url:
+            comum["lotacao"] = self.lotacao
             dados = self.config.url, ler_chave(self._conta()), self._ferramentas(), *falas, self.config.modelo
             gratis = ler_chave("nvidia") if self.config.modelo == JUNTOS else ""
             self.agente = AgenteJunto(*dados, gratis, **comum) if gratis else AgenteCompativel(*dados, **comum)
@@ -1217,9 +1228,10 @@ class Assistente(Aula, Atividade, PeloCelular, QObject):
         """“Onde eu clico?” e “clica em…”: acha o botão sem a IA grande. Vazio quando não dá para ter certeza."""
         decidir, conta, chave = None, self._conta(), ler_chave(self._conta())
         gratis = ler_chave("nvidia") if "nvidia" == conta or self.config.modelo == JUNTOS else ""
-        if gratis and not (isinstance(self.agente, AgenteJunto) and self.agente.fora_do_ar):
+        qual = RESERVA if self.lotacao.cheia else NVIDIA[0]
+        if gratis and not (self.lotacao.cheia and self.config.modelo == JUNTOS):
             if acao == "apontar":  # clicar pelo sentido pede certeza, e a NVIDIA não diz a dela
-                decidir = lambda pergunta, opcoes: escolher_de_graca(gratis, pedido, pergunta, opcoes)  # noqa: E731
+                decidir = lambda pergunta, opcoes: escolher_de_graca(gratis, pedido, pergunta, opcoes, qual)  # noqa: E731
         elif conta == "gemini" and self.config.modelo in FILAS:
             decidir = lambda pergunta, opcoes: escolher(chave, pedido, pergunta, opcoes, self.gastos.somar)  # noqa: E731
         dito = self._ferramentas().no_alvo(pedido, acao, nome, decidir)

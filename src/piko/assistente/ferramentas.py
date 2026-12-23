@@ -247,6 +247,8 @@ MUITAS_PALAVRAS = 5000  # vistas numa conversa. Daí em diante, não vale a pena
 LIGAM = {"com", "sem", "para", "por", "dos", "das", "uma", "que", "nao"}  # palavras que não dizem qual é o produto
 NUMERICO = re.compile(r"\b(quantidade|qtde?|quant|valor|preco|desconto|total|parcelas?)\b")
 CERTEZA = {"apontar": 0.8, "clicar": 0.9}  # abaixo disso, quem decide é a IA que lê a tela toda
+MONTANDO = 4  # segundos esperando o navegador contar o que há na página
+TECLA = re.compile(r"f\d{1,2}|enter|esc|tab|(?:ctrl|alt|shift|win) ?\+.+")
 LANCAR = re.compile(r"\b(?:lanc|preench|cadastr|registr)(?:a|ar|e|er|o|ue)\b")  # pedidos que começam pela tela
 
 
@@ -282,6 +284,7 @@ class Ferramentas(Mesa, Pastas, Ensino):
         self.escolher_arquivo, self.avisar, self.parou = escolher_arquivo, avisar, parou
         self.apelidos: dict[str, str] = {}  # j1 -> id do sistema
         self.nomes_lidos: dict[tuple, dict[tuple, str]] = {}  # por tela, o nome desenhado do campo de cada lugar
+        self.vazias: set[tuple] = set()  # páginas que não contam nada, mesmo esperando
         self.telas: dict[str, Tela] = {}
         self.planilhas: dict[str, Planilha] = {}
         self.excel = Excel
@@ -764,7 +767,7 @@ class Ferramentas(Mesa, Pastas, Ensino):
         j = self._janela(self._real(janela))
         if j.get("minimized"):
             raise NaoDeu("a janela está minimizada. Use organizar_janela com restaurar")
-        saida = self._descrever(self._ler(j["id"], de_novo=True), procurar)
+        saida = self._descrever(self._ler_quando_montar(j), procurar)
         if j["id"] in self.pendentes:
             self.pendentes[j["id"]] = (self.pendentes[j["id"]][0], True)
         self.vez.terminei()  # a IA está vendo a tela de agora
@@ -775,6 +778,18 @@ class Ferramentas(Mesa, Pastas, Ensino):
         if ajuda := receitas.dica(j["title"], self._programa(j)):
             saida["dica"] = ajuda
         return {**saida, **self._aviso_de_cima(j["id"])}
+
+    def _ler_quando_montar(self, j: dict) -> Tela:
+        """Página recém-aberta, ou a primeira leitura do navegador, pode vir sem nada. Pouco depois, já tem tudo."""
+        tela, limite = self._ler(j["id"], de_novo=True), time.monotonic() + MONTANDO
+        while vazia := tela.pagina and not (tela.campos or tela.botoes or tela.textos or tela.celulas):
+            if (j["id"], tela.titulo, tela.site) in self.vazias or time.monotonic() >= limite or self.parou():
+                break
+            time.sleep(0.5)
+            tela = self._ler(j["id"])
+        if vazia:
+            self.vazias.add((j["id"], tela.titulo, tela.site))  # um PDF, por exemplo: não vale esperar toda vez
+        return tela
 
     def _utilizavel(self, tela: Tela) -> Tela:
         if tela.escondida:
@@ -791,6 +806,10 @@ class Ferramentas(Mesa, Pastas, Ensino):
         itens, recusados, trocas = [], [], []
         for pedido in campos:
             campo = por_id.get(str(pedido["campo"]).strip().lower())
+            if not campo:  # a IA disse o nome dele em vez do id
+                nome = normalizar(str(pedido["campo"]))
+                com_esse = [c for c in por_id.values() if nome and normalizar(c.rotulo) == nome]
+                campo = com_esse[0] if len(com_esse) == 1 else None
             if not campo:
                 recusados.append(f"{pedido['campo']}: não existe ou está travado")
                 continue
@@ -1172,6 +1191,8 @@ class Ferramentas(Mesa, Pastas, Ensino):
             return self._clicar_no_escrito(j, tela, campo, botao, pede)
         if not alvo and not iguais and (escrito := self._onde_esta_escrito(j, tela, botao)):
             return self._clicar_no_escrito(j, tela, escrito, botao, pede)
+        if not alvo and TECLA.fullmatch(botao.strip().lower()):
+            raise NaoDeu(f"“{botao}” é uma tecla, e não um botão. Use apertar_teclas")
         if not isinstance(alvo, Botao) or alvo.travado:
             motivo = f"há {iguais} iguais. Use olhar e clicar_em" if iguais > 1 else "leia a tela de novo"
             motivo += ", ou use pedir_para_mostrar"

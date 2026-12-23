@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import http.client
 import io
 import json
@@ -118,7 +119,10 @@ SERVICOS = {
 
 
 LOTADA = "O serviço grátis dela às vezes lota. Tente mais tarde, ou troque em Modelo"
-RAPIDA = 4  # segundos para a NVIDIA responder um “oi”. Mais do que isso, ela está cheia
+PRAZO = 15  # segundos por resposta do principal da NVIDIA. Ele costuma levar de um a três, e há outro para atender
+PRAZO_DA_PRIMEIRA = 8  # no começo do pedido, passar adiante não perde trabalho nenhum
+RAPIDA = 4  # segundos para ele mostrar que voltou
+DESCANSO = 120  # segundos sem insistir, depois que ele emperra
 
 
 class Demorou(RuntimeError):
@@ -369,9 +373,57 @@ class Guardado:
             self.ocupados.discard(modelo)
 
 
+class Lotacao:
+    """Se a fila do principal da NVIDIA está cheia. Depois de emperrar, ele só volta quando mostra que está rápido, e
+    quem espera por isso não é a pessoa."""
+
+    def __init__(self):
+        self.lenta, self.ate = False, -1.0  # se emperrou, e até quando nem perguntar
+        self.prova: threading.Thread | None = None
+
+    @property
+    def cheia(self) -> bool:
+        return self.lenta or time.monotonic() < self.ate
+
+    def emperrou(self, espera: float = 0) -> None:
+        self.lenta, self.ate = True, time.monotonic() + max(DESCANSO, espera)
+
+    def medir(self, chave: str, prazo: float = RAPIDA) -> bool:
+        """Verdadeiro se ele está rápido. O “oi” vai com as instruções e as ferramentas, do tamanho de um pedido e sem
+        nada da pessoa: com a fila cheia, um “oi” sozinho já voltou em um segundo, e o pedido seguinte levou trinta."""
+        conversa = [{"role": "system", "content": INSTRUCAO}, {"role": "user", "content": "oi"}]
+        corpo = {"model": NVIDIA[0], "messages": conversa, "tools": FERRAMENTAS, **AJUSTES_DA_NVIDIA, "max_tokens": 1}
+        try:
+            pedir(f"{NVIDIA[1]}/chat/completions", chave, corpo, prazo)
+        except (Ocupado, Demorou) as erro:
+            LOG.info("o principal da NVIDIA está cheio: %s", erro)
+            self.emperrou(getattr(erro, "espera", 0))
+            return False
+        self.lenta, self.ate = False, -1.0
+        return True
+
+    def provar(self, chave: str) -> None:
+        """Vê se ele já voltou, para o próximo pedido."""
+        if not self.lenta or time.monotonic() < self.ate or (self.prova and self.prova.is_alive()):
+            return
+        self.ate = time.monotonic() + DESCANSO  # sem internet, também não insiste
+
+        def fio() -> None:
+            with contextlib.suppress(RuntimeError):
+                self.medir(chave)
+
+        self.prova = threading.Thread(target=fio, daemon=True, name="prova")
+        self.prova.start()
+
+
 class AgenteCompativel(Agente):
-    def __init__(self, url: str, chave: str, ferramentas, frase, texto, passo, modelo: str, **resto):
+    def __init__(
+        self, url: str, chave: str, ferramentas, frase, texto, passo, modelo: str,
+        lotacao: Lotacao | None = None, **resto,
+    ):  # fmt: skip
         super().__init__(None, ferramentas, frase, texto, passo, modelo, **resto)
+        self.lotacao = lotacao or Lotacao()
+        self.tem_reserva = (modelo, url.rstrip("/")) == NVIDIA
         if not re.match(r"https://|http://(localhost|127\.0\.0\.1)[:/]", url + "/"):
             raise RuntimeError("O endereço do modelo precisa ser https, ou http só neste computador.")
         self.url, self.chave = url.rstrip("/") + "/chat/completions", chave
@@ -403,6 +455,9 @@ class AgenteCompativel(Agente):
         self.uso = Counter()
         if self.automatico:
             self._escolher(pedido)
+        elif self.tem_reserva:
+            self.modelo = RESERVA if self.lotacao.cheia else NVIDIA[0]
+            self.lotacao.provar(self.chave)
         try:
             return super().conversar(pedido)
         finally:
@@ -414,6 +469,14 @@ class AgenteCompativel(Agente):
         """A pessoa vai pedir alguma coisa: deixa tudo pronto enquanto ela fala ou escreve."""
         if self.guardado:
             self.guardado.nome(self.modelo)
+        elif self.tem_reserva:
+            self.lotacao.provar(self.chave)
+
+    @property
+    def quem(self) -> str:
+        """Para o histórico."""
+        de_reserva = self.tem_reserva and self.modelo == RESERVA
+        return f"{self.modelo}, porque o principal da NVIDIA está cheio" if de_reserva else self.modelo
 
     def _escolher(self, pedido: str) -> None:
         """Mexer na tela pede rapidez. Relatório, conta e comparação pedem calma."""
@@ -429,6 +492,8 @@ class AgenteCompativel(Agente):
 
     def _outro_modelo(self, erro: RuntimeError) -> bool:
         """Este não está disponível. No começo do pedido dá para passar para o próximo da fila sem perder nada."""
+        if self.tem_reserva:
+            return self._o_outro_da_nvidia(erro)
         no_meio = not self.historico or self.historico[-1]["role"] != "user" or self.trabalhando
         if isinstance(erro, Recusado) and erro.codigo in (403, 404):
             self.sem_acesso.add(self.modelo)
@@ -441,8 +506,23 @@ class AgenteCompativel(Agente):
         self.historico = self.historico[-1:]  # o resto da conversa está assinado pelo outro modelo
         return True
 
+    def _o_outro_da_nvidia(self, erro: RuntimeError) -> bool:
+        """Os dois leem a mesma conversa: dá para trocar até no meio do pedido, sem repetir nada."""
+        if self.modelo == NVIDIA[0] and isinstance(erro, Ocupado | Demorou):
+            if not self.lotacao.lenta:
+                self.ferramentas.avisar("O principal da NVIDIA está cheio. Agora atende o reserva, que acerta menos.")
+            self.lotacao.emperrou(getattr(erro, "espera", 0))
+            self.modelo = RESERVA
+            return True
+        if self.modelo == RESERVA and isinstance(erro, Recusado) and erro.codigo in (403, 404):
+            self.tem_reserva, self.modelo = False, NVIDIA[0]  # esta conta não tem o reserva
+            return True
+        return False
+
     def _prazo(self) -> float:
         """Um modelo que emperrou não pode prender a pessoa por minutos, se há outro para tentar."""
+        if self.tem_reserva and self.modelo == NVIDIA[0]:
+            return PRAZO if self.trabalhando else PRAZO_DA_PRIMEIRA
         if self.url.startswith(NVIDIA[1]):
             return 60  # costuma responder em 1 ou 2. Quando a fila deles emperra, esperar mais não adianta
         if not self.automatico:

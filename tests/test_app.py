@@ -215,6 +215,7 @@ def test_nvidia_confere_a_chave_de_verdade_e_fica_fora_do_limite(app, monkeypatc
     from PySide6.QtWidgets import QApplication
 
     from piko.assistente import app as modulo
+    from piko.assistente import compativel
     from piko.assistente.compativel import NVIDIA, Recusado
 
     chaves, envios, coladas, cartoes = {}, [], ["errada", "boa"], []
@@ -224,6 +225,8 @@ def test_nvidia_confere_a_chave_de_verdade_e_fica_fora_do_limite(app, monkeypatc
         if chave != "boa":
             raise Recusado("a chave não foi aceita", 401)
         return {}
+
+    monkeypatch.setattr(compativel, "pedir", pedir)
 
     def colar(texto, conta):
         assert "não para o trabalho de todo dia" in texto
@@ -260,15 +263,17 @@ def test_nvidia_e_gemini_juntos(app, monkeypatch):
     from PySide6.QtWidgets import QApplication
 
     from piko.assistente import app as modulo
-    from piko.assistente.compativel import JUNTOS, LIGEIROS, NVIDIA, Demorou, Recusado
+    from piko.assistente import compativel
+    from piko.assistente.compativel import JUNTOS, LIGEIROS, NVIDIA, RESERVA, Demorou, Recusado
     from piko.assistente.juntos import AgenteJunto
 
     chaves, pediu, erros = {}, [], {}
 
     def pedir(url, chave, corpo=None, prazo=0):
         conta = "nvidia" if url.startswith(NVIDIA[1]) else "gemini"
-        assert chave == chaves[conta] and (corpo or {}).get("model") in (NVIDIA[0], LIGEIROS[0][0], None)
-        if conta in erros:
+        modelo = (corpo or {}).get("model")
+        assert chave == chaves[conta] and modelo in (NVIDIA[0], RESERVA, LIGEIROS[0][0], None)
+        if conta in erros and modelo != RESERVA:
             raise erros[conta]
         return {"data": [{"id": "models/gemini-3.5-flash-lite"}]}
 
@@ -282,6 +287,7 @@ def test_nvidia_e_gemini_juntos(app, monkeypatch):
         return app.balao.texto.text()
 
     monkeypatch.setattr(modulo, "pedir", pedir)
+    monkeypatch.setattr(compativel, "pedir", pedir)
     monkeypatch.setattr(modulo, "ler_chave", lambda conta="anthropic": chaves.get(conta, ""))
     monkeypatch.setattr(modulo, "apagar_chave", lambda conta: chaves.pop(conta))
     monkeypatch.setattr(
@@ -323,12 +329,15 @@ def test_nvidia_e_gemini_juntos(app, monkeypatch):
 
 def test_quem_acha_o_botao_na_tela(app, monkeypatch):
     from piko.assistente import app as modulo
-    from piko.assistente.compativel import AUTOMATICO, JUNTOS, NVIDIA
+    from piko.assistente.compativel import AUTOMATICO, JUNTOS, NVIDIA, RESERVA
 
     chaves, quem = {"nvidia": "n", "gemini": "g"}, []
     monkeypatch.setattr(modulo, "ler_chave", lambda conta="anthropic": chaves.get(conta, ""))
     monkeypatch.setattr(modulo, "escolher", lambda chave, *a: quem.append(chave) or (0, 1.0))
-    monkeypatch.setattr(modulo, "escolher_de_graca", lambda chave, *a: quem.append(chave) or (0, 0.85))
+    usou = []
+    monkeypatch.setattr(
+        modulo, "escolher_de_graca", lambda chave, *a: usou.append(a[-1]) or quem.append(chave) or (0, 0.85)
+    )
 
     class Ferramentas:
         def no_alvo(self, pedido, acao, nome, decidir):
@@ -349,26 +358,25 @@ def test_quem_acha_o_botao_na_tela(app, monkeypatch):
     assert usado(AUTOMATICO, google) == ["g"] and usado("claude-opus-5-6", "") == []
     assert usado(*NVIDIA, "clicar") == [] and usado(JUNTOS, google, "clicar") == []
     assert usado(AUTOMATICO, google, "clicar") == ["g"]
-    app.agente = object.__new__(modulo.AgenteJunto)
-    app.agente.fora_ate = float("inf")  # a NVIDIA não está respondendo: o Gemini acha, por quase nada
+    assert usou == [NVIDIA[0]] * 2
+    app.lotacao.emperrou()  # a NVIDIA não está respondendo: o Gemini acha, por quase nada
     assert usado(JUNTOS, google) == ["g"] and usado(JUNTOS, google, "clicar") == ["g"]
+    assert usado(*NVIDIA) == ["n"] and usou[2:] == [RESERVA]  # só com ela, acha o reserva
 
 
-def test_a_troca_avisa_que_nao_ha_credito_ou_que_ela_esta_lenta(app, monkeypatch):
+def test_a_troca_avisa_que_nao_ha_credito_ou_que_a_fila_esta_cheia(app, monkeypatch):
     """A lista de modelos do Google vem até sem crédito: dizia “Tudo certo”, e o primeiro pedido falhava."""
-    import time
-
     from piko.assistente import app as modulo
-    from piko.assistente.compativel import LIGEIROS, NVIDIA, Demorou, Ocupado, Recusado
+    from piko.assistente import compativel
+    from piko.assistente.compativel import LIGEIROS, NVIDIA, RESERVA, Demorou, Ocupado, Recusado
 
-    chaves, oi, demora = {"nvidia": "n", "gemini": "g"}, {}, [0.0]
+    gemini, principal = LIGEIROS[0][0], NVIDIA[0]
+    chaves, falha = {"nvidia": "n", "gemini": "g"}, {}
 
     def pedir(url, chave, corpo=None, prazo=0):
-        if url.startswith(NVIDIA[1]):
-            time.sleep(demora[0])
-        elif corpo:
-            assert corpo["model"] == LIGEIROS[0][0] and corpo["max_tokens"] == 1  # não chega a um milésimo de centavo
-        if corpo and (erro := oi.get(url.startswith(NVIDIA[1]))):
+        modelo = (corpo or {}).get("model")
+        assert not corpo or corpo["max_tokens"] == 1  # no Gemini, não chega a um milésimo de centavo
+        if erro := falha.get(modelo):
             raise erro
         return {"data": []}
 
@@ -378,28 +386,32 @@ def test_a_troca_avisa_que_nao_ha_credito_ou_que_ela_esta_lenta(app, monkeypatch
         return app.balao.texto.text()
 
     monkeypatch.setattr(modulo, "pedir", pedir)
+    monkeypatch.setattr(compativel, "pedir", pedir)
     monkeypatch.setattr(modulo, "ler_chave", lambda conta="anthropic": chaves.get(conta, ""))
     monkeypatch.setattr(modulo, "apagar_chave", lambda conta: chaves.pop(conta))
-    oi[False] = Recusado("acabou o crédito do Gemini. Recarregue em aistudio.google.com", 402)
+    falha[gemini] = Recusado("acabou o crédito do Gemini. Recarregue em aistudio.google.com", 402)
     assert escolher(app.usar_gemini) == "Acabou o crédito do Gemini. Recarregue em aistudio.google.com."
     dito = escolher(app.usar_juntos)
     assert dito.startswith("Acabou o crédito do Gemini.") and dito.endswith("Até lá, só faço o que a NVIDIA consegue.")
-    oi[True] = Demorou("a NVIDIA não respondeu em 20 segundos")  # os dois de uma vez, como numa manhã de verdade
+    falha[principal] = Demorou("a NVIDIA não respondeu em 8 segundos")  # os dois de uma vez, como numa manhã de verdade
     dito = escolher(app.usar_juntos)
     assert dito.endswith("só faço o que a NVIDIA consegue, e ela está lenta agora.") and "quem atende é" not in dito
-    del oi[True]
-    assert len(chaves) == 2  # a chave é boa: não é para pedir outra
+    assert len(chaves) == 2  # as chaves são boas: não é para pedir outra
     for outro in (Ocupado("cheio", 3), Demorou("demorou"), Recusado("não achei esse modelo", 404)):
-        oi[False] = outro  # há outros modelos na fila
-        assert "Tudo certo" in escolher(app.usar_gemini)
-    oi.clear()
-    monkeypatch.setattr(modulo, "RAPIDA", 0.05)
-    assert "lenta" not in escolher(app.usar_nvidia)
-    demora[0] = 0.2
+        falha[gemini] = outro  # há outros modelos na fila
+        assert escolher(app.usar_gemini).startswith("Tudo certo")
     dito = escolher(app.usar_nvidia)
-    assert dito.startswith("Tudo certo") and "a NVIDIA está lenta agora" in dito
-    oi[True] = Demorou("a NVIDIA não respondeu em 60 segundos")
+    assert dito.startswith("Tudo certo") and "atende o reserva, que acerta menos" in dito and app.lotacao.cheia
+    falha[RESERVA] = Demorou("a NVIDIA não respondeu em 20 segundos")
     assert "Tente mais tarde, ou troque em Modelo" in escolher(app.usar_nvidia)
+    falha[RESERVA] = Recusado("não achei esse modelo", 404)  # esta conta não tem o reserva
+    assert escolher(app.usar_nvidia).endswith("Só que o principal da NVIDIA está cheio agora.")
+    del falha[principal]
+    dito = escolher(app.usar_nvidia)
+    assert dito.startswith("Tudo certo") and "cheio" not in dito and not app.lotacao.cheia
+    falha[principal] = Ocupado("cheio", 3)
+    falha[RESERVA] = Recusado("a chave da NVIDIA não foi aceita", 401)  # a fila cheia não esconde a chave errada
+    assert "Modelo > NVIDIA" in escolher(app.usar_nvidia) and "nvidia" not in chaves
 
 
 def _itens(menu):

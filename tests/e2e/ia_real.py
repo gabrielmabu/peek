@@ -143,11 +143,11 @@ def rodar(modelo, nome, pedido, conferir, alvo=None, ajustar=lambda f: None, mao
     falha = ""
     try:
         resposta = ""
-        no_aplicativo = agente.automatico or nome_do_modelo == compativel.NVIDIA[0]
+        no_aplicativo = agente.automatico or nome_do_modelo in compativel.SO_TEXTO
         if no_aplicativo and (rapido := alvo_na_tela(pedido)):  # o mesmo atalho que o aplicativo usa
             decidir = lambda p, o: escolher(CHAVE, pedido, p, o, gasto)  # noqa: E731
             if OUTRO:
-                de_graca = lambda p, o: escolher_de_graca(CHAVE, pedido, p, o)  # noqa: E731
+                de_graca = lambda p, o: escolher_de_graca(CHAVE, pedido, p, o, agente.modelo)  # noqa: E731
                 decidir = de_graca if rapido[0] == "apontar" else None
             resposta = f.no_alvo(pedido, *rapido, decidir)
         resposta = resposta or agente.conversar(pedido)

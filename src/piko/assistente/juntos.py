@@ -14,12 +14,10 @@ from __future__ import annotations
 
 import json
 import re
-import threading
 import time
 from functools import partial
 
 from ..texto import normalizar
-from . import compativel
 from .agente import COBRANCA, INSTRUCAO, NAO_FEZ, NO_LIMITE, ORDEM, SEM_NOME, pergunta
 from .compativel import (
     AJUSTES_DA_NVIDIA,
@@ -27,7 +25,8 @@ from .compativel import (
     FERRAMENTAS,
     LOG,
     NVIDIA,
-    RAPIDA,
+    PRAZO,
+    PRAZO_DA_PRIMEIRA,
     AgenteCompativel,
     Demorou,
     Ocupado,
@@ -38,10 +37,7 @@ from .compativel import (
 from .economia import enxugar
 from .rapido import alvo_na_tela
 
-PRAZO = 15  # segundos por resposta. Ela costuma levar de um a três, e há outro para atender
-PRAZO_DA_PRIMEIRA = 8  # no começo do pedido, passar adiante não perde trabalho nenhum
-DESCANSO = 120  # segundos sem insistir, quando ela está cheia ou emperrada
-UM_DIA = 86_400  # idem, quando recusou a chave ou não tem mais o modelo
+UM_DIA = 86_400  # segundos sem insistir, quando ela recusou a chave ou não tem mais o modelo
 TROPECOS, TECLAS, VOLTAS = 2, 2, 10  # erros, voltas no teclado e voltas ao todo até passar adiante
 GUARDA_POR = 600  # segundos. Aqui o Gemini entra de vez em quando, e guardar as instruções é cobrado por minuto
 CONHECIDAS = {f["function"]["name"] for f in FERRAMENTAS}
@@ -71,22 +67,15 @@ DESISTE = re.compile(
 class AgenteJunto(AgenteCompativel):
     na_gratis = False  # a base escolhe um modelo antes de isto aqui estar pronto
     chave_gratis = ""
-    lenta = False  # emperrou, e ainda não mostrou que melhorou
-    prova: threading.Thread | None = None
 
     def __init__(self, url: str, chave: str, ferramentas, frase, texto, passo, modelo: str, chave_gratis: str, **resto):
         super().__init__(url, chave, ferramentas, frase, texto, passo, modelo, **resto)
         self.chave_gratis = chave_gratis
-        self.fora_ate = -1.0  # até quando não procurar a NVIDIA
         self.porque = ""  # por que o Gemini atendeu este pedido, ou parte dele
         self.pagas = self.tropecos = self.no_teclado = self.comeco = 0
         self.suspeita = ""
         self.guardado.DURA = GUARDA_POR
         self.pode_pagar, self.pode_gastar = self.pode_gastar, lambda: self.na_gratis or self.pode_pagar()
-
-    @property
-    def fora_do_ar(self) -> bool:
-        return self.lenta or time.monotonic() < self.fora_ate
 
     @property
     def quem(self) -> str:
@@ -96,25 +85,7 @@ class AgenteJunto(AgenteCompativel):
     def aquecer(self) -> None:
         """A pessoa vai pedir alguma coisa. Só confere se a NVIDIA já voltou: o Gemini pode nem ser chamado, e guardar
         as instruções dele é pago."""
-        self._provar()
-
-    def _provar(self) -> None:
-        """Depois de emperrar, ela só volta quando mostra que está rápida, e quem espera por isso não é a pessoa. O
-        “oi” é de graça e não leva nada dela."""
-        if not self.lenta or time.monotonic() < self.fora_ate or (self.prova and self.prova.is_alive()):
-            return
-        oi = {"model": NVIDIA[0], "messages": [{"role": "user", "content": "oi"}], "max_tokens": 1}
-
-        def fio() -> None:
-            try:
-                compativel.pedir(f"{NVIDIA[1]}/chat/completions", self.chave_gratis, oi, RAPIDA)
-                self.lenta = False
-            except RuntimeError as erro:
-                self.fora_ate = time.monotonic() + DESCANSO
-                LOG.info("a NVIDIA continua sem atender: %s", erro)
-
-        self.prova = threading.Thread(target=fio, daemon=True, name="prova")
-        self.prova.start()
+        self.lotacao.provar(self.chave_gratis)
 
     def _copia(self) -> str:
         """Guardar custa como mandar as instruções uma vez e meia. Para uma resposta só, sairia mais caro."""
@@ -133,9 +104,9 @@ class AgenteJunto(AgenteCompativel):
             self.porque = ""
         elif not self.na_gratis and self.historico and self.falas and pergunta(self.falas[-1][1]):
             self.porque = "foi ele que perguntou"
-        elif self.fora_do_ar:
-            self.porque = "a NVIDIA está fora do ar"
-            self._provar()  # para o próximo pedido
+        elif self.lotacao.cheia:
+            self.porque = "a NVIDIA está cheia ou fora do ar"
+            self.lotacao.provar(self.chave_gratis)
         elif ITENS.search(limpo):
             self.porque = "há itens para uma tabela"
         elif VISUAL.search(limpo) or (alvo_na_tela(pedido) or [""])[0] == "apontar":
@@ -212,10 +183,10 @@ class AgenteJunto(AgenteCompativel):
     def _descansar(self, erro: RuntimeError) -> str:
         """Ela não atendeu. Insistir a cada pedido faria a pessoa esperar à toa."""
         if isinstance(erro, Recusado) and erro.codigo in (401, 403, 404):
-            self.fora_ate = time.monotonic() + UM_DIA
+            self.lotacao.ate = time.monotonic() + UM_DIA
             self.ferramentas.avisar(f"A NVIDIA não me atende mais: {erro}. Sigo só com o Gemini.")
         elif isinstance(erro, Demorou | Ocupado):
-            self.lenta, self.fora_ate = True, time.monotonic() + max(DESCANSO, getattr(erro, "espera", 0))
+            self.lotacao.emperrou(getattr(erro, "espera", 0))
         return str(erro) if isinstance(erro, Demorou) else f"a NVIDIA não atendeu: {erro}"
 
     def _usar_ferramentas(self, mensagem) -> bool:

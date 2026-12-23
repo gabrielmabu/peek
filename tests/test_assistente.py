@@ -67,6 +67,56 @@ def test_preenche_confere_e_nao_salva():
     assert mao.cliques == [] and pedidos == []
 
 
+def test_aceita_o_nome_do_campo_se_so_houver_um(monkeypatch):
+    """Um modelo mais simples disse “Quantidade” em vez de “c2”, e ele recusou tudo: “não existe ou está travado”."""
+    mao, f, _ = preparar()
+    saida, erro = f.usar("preencher", {"janela": "j1", "campos": [{"campo": "quantidade", "valor": "50"}]})
+    assert not erro and mao.valores["Quantidade"] == "50", saida
+    dois = arvore(campo("Quantidade", 100, 10, "@s:a"), campo("Quantidade", 100, 50, "@s:b"), titulo="Pedido")
+    monkeypatch.setattr(mao, "arvore", lambda *a, **k: dois)
+    f.usar("ler_tela", {"janela": "j1"})
+    saida, erro = f.usar("preencher", {"janela": "j1", "campos": [{"campo": "Quantidade", "valor": "70"}]})
+    assert erro and "não existe ou está travado" in saida and mao.valores["Quantidade"] == "50"  # qual dos dois?
+
+
+def test_tecla_nao_e_botao(monkeypatch):
+    """“No F10 grava”: a IA procurou um botão F10, não achou e clicou em Novo."""
+    mao, f, _ = preparar(True)
+    for tecla in ("F10", "Enter", "Ctrl+S"):
+        saida, erro = f.usar("clicar", {"janela": "j1", "botao": tecla})
+        assert erro and "é uma tecla" in saida and "apertar_teclas" in saida, tecla
+    saida, erro = f.usar("clicar", {"janela": "j1", "botao": "Imprimir"})
+    assert erro and "tecla" not in saida
+    com_f5 = arvore(campo("Cliente", 100, 10, "@s:c"), no("button", "F5", 10, 200, ref_id="@s:F5"), titulo="Pedido")
+    monkeypatch.setattr(mao, "arvore", lambda *a, **k: com_f5)
+    assert not f.usar("clicar", {"janela": "j1", "botao": "F5"})[1] and mao.cliques == ["F5"]  # há um botão assim
+
+
+def test_espera_a_pagina_que_o_navegador_ainda_esta_montando(monkeypatch):
+    """Na primeira leitura do Chrome a página veio vazia, e a IA respondeu que não conseguia ler o relatório."""
+    from piko.assistente import ferramentas
+
+    esperas, quando = [], [2]
+
+    def pagina(*_, **__):
+        dentro = [] if len(esperas) < quando[0] else [no("button", "Exportar", 10, 200, ref_id="@s:e")]
+        corpo = no("document", "Relatório", 0, 90, 1000, 610, children=dentro, value="https://sistema.exemplo/rel")
+        corpo["native_id"] = {"kind": "automation_id", "value": "RootWebArea"}
+        return arvore(no("toolbar", "", 0, 30, 1000, 40, children=[]), corpo, titulo="Relatório - Google Chrome")
+
+    mao, f, _ = preparar()
+    monkeypatch.setattr(mao, "arvore", pagina)
+    monkeypatch.setattr(ferramentas.time, "sleep", esperas.append)
+    saida, erro = f.usar("ler_tela", {"janela": "j1"})
+    assert not erro and "Exportar" in saida and len(esperas) == 2
+    quando[0], agora = 1000, [0.0]  # uma página vazia de verdade não prende ninguém
+    monkeypatch.setattr(ferramentas.time, "monotonic", lambda: agora[0])
+    monkeypatch.setattr(ferramentas.time, "sleep", lambda s: agora.__setitem__(0, agora[0] + s))
+    assert not f.usar("ler_tela", {"janela": "j1"})[1] and 0 < agora[0] <= 4
+    antes = agora[0]
+    assert not f.usar("ler_tela", {"janela": "j1"})[1] and agora[0] == antes  # como um PDF: já sabe que é assim
+
+
 def test_um_valor_ruim_impede_todos():
     mao, f, _ = preparar()
     campos = [{"campo": "c1", "valor": "Mercado X"}, {"campo": "c2", "valor": "cinquenta"}]
@@ -310,7 +360,7 @@ def test_modelo_da_nvidia_responde_direto_e_nunca_recebe_imagem(monkeypatch):
 
     def pedir(url, chave, corpo, prazo=0):
         corpos.append(json.loads(json.dumps(corpo)))
-        assert prazo == 60
+        assert prazo in (compativel.PRAZO_DA_PRIMEIRA, compativel.PRAZO)
         return {"choices": [{"message": roteiro[len(corpos) - 1]}]}
 
     monkeypatch.setattr(compativel, "pedir", pedir)
