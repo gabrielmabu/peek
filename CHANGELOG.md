@@ -13,6 +13,7 @@
   perguntar se é no celular quando não há uma e não está claro, a
   não gravar direto numa planilha por outro conector e a não parar antes do último passo.
 - **A lista de passos ficou pequena** e rola sozinha até o último, para você ver o aplicativo por baixo.
+- **Internet que pisca não derruba o pedido.** Se a ligação com a IA cai por um instante, ele tenta de novo e continua de onde estava.
 
 ## Piko para celular 0.5.3
 

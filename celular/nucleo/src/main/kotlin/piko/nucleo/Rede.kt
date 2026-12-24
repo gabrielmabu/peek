@@ -71,6 +71,19 @@ class Rede(private val dormir: (Long) -> Unit = Thread::sleep) {
         }
     }
 
+    /** Pergunta de novo se a linha caiu. Só para perguntas à IA: repetir não faz nada no celular. */
+    fun insistir(url: String, cabecalhos: Map<String, String>, corpo: JsonObject, prazo: Int): JsonObject {
+        repeat(2) {
+            try {
+                return pedir(url, cabecalhos, corpo, prazo)
+            } catch (caiu: SemRede) {
+                if (!cortada) esperar(1.0 + it)
+                if (cortada) throw caiu
+            }
+        }
+        return pedir(url, cabecalhos, corpo, prazo)
+    }
+
     fun pedir(url: String, cabecalhos: Map<String, String>, corpo: JsonObject, prazo: Int): JsonObject {
         val endereco = URI(url)
         if (endereco.scheme != "https" && endereco.host !in AQUI) throw SemRede()

@@ -321,6 +321,7 @@ class Pessoa:
         inicio = self.desde
         acabou = self._proximo("fim", 60)
         ditas = [t["texto"] for de, t in self.diario.linhas[inicio:] if de == "PikoTeste" and t["tipo"] == "fala"]
+        print("   DISSE:", " ".join(ditas), flush=True)
         return " ".join(ditas) if acabou else None
 
 
