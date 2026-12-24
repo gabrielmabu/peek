@@ -14,6 +14,7 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import java.net.URI
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.YearMonth
 import kotlin.math.roundToInt
 
@@ -86,6 +87,7 @@ private fun semPais(numero: String) = if (numero.startsWith("55") && numero.leng
 class Ferramentas(
     private val celular: Aparelho, private val pessoa: Pessoa, private val memoria: Memoria,
     private val relogio: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val agora: () -> LocalDateTime = LocalDateTime::now,
 ) {
     var pedido = ""
         private set
@@ -124,6 +126,7 @@ class Ferramentas(
     private val arquivos = linkedMapOf<String, Arquivo>()
     private val lidos = mutableMapOf<String, MutableSet<String>>() // aplicativo -> textos que a IA viu ali
     private var autorizada: Pair<String, Operacao>? = null // em que aplicativo, e o quê
+    private var agendada: Agendado? = null // a mensagem que a pessoa aprovou antes, enquanto eu a mando
     private var pagando: Set<Long>? = null // os valores que a pessoa autorizou, ou vazio se ela mesma está terminando
     private val repetidas = mutableMapOf<String, Int>() // ação e tela -> quantas vezes neste pedido
     private var paradas = 0 // ações seguidas em que a tela não mudou
@@ -246,6 +249,92 @@ class Ferramentas(
         return fala
     }
 
+    // --- agendar ---
+
+    private fun agendar(quando: String, contato: String, mensagem: String, rotina: String, aviso: String): String {
+        val hora = lerQuando(quando, agora())
+        if (listOf(mensagem, rotina, aviso).count { it.isNotEmpty() } != 1) throw NaoDeu("preencha só um: mensagem, rotina ou aviso")
+        if (memoria.agendados.size >= MAX_AGENDADOS) throw NaoDeu("já há $MAX_AGENDADOS coisas agendadas. Peça para a pessoa cancelar alguma")
+        val id = (memoria.agendados.maxOfOrNull { it.id } ?: 0) + 1
+        val falado = quandoFalado(hora, agora())
+        val espera = "Se o celular estiver bloqueado" to "eu aviso, e faço quando você desbloquear"
+        val (novo, cartao) = when {
+            mensagem.isNotEmpty() -> {
+                val numero = numero(contato)
+                val quem = contatos[contato.trim('{', '}')]
+                val para = quem?.let { numaLinha(it.nome) } ?: numero
+                val fim = if (quem == null) "" else " (final ${numero.takeLast(4)})"
+                Agendado(id, hora, Agendado.Tipo.MENSAGEM, mensagem, para, numero) to Cartao(
+                    "Enviar esta mensagem $falado?", listOf("Para" to para + fim, "Mensagem" to mensagem, "Quando" to falado, "Por onde" to "WhatsApp", espera), sim = "Agendar",
+                )
+            }
+            rotina.isNotEmpty() -> {
+                val achada = acharRotina(rotina, memoria.rotinas) ?: throw NaoDeu("a pessoa não ensinou “$rotina”. Só dá para agendar mensagem, aviso ou o que ela ensinou")
+                if (naoSeAgenda(achada)) throw NaoDeu("“${achada.nome}” mexe com dinheiro ou apaga algo, e isso não se agenda: precisa do dedo dela na hora. Ofereça agendar um aviso")
+                Agendado(id, hora, Agendado.Tipo.ROTINA, achada.nome) to
+                    Cartao("Agendar “${achada.nome}”?", listOf("Quando" to falado, espera, "Na hora" to "o que for enviar pergunta de novo"), sim = "Agendar")
+            }
+            else -> Agendado(id, hora, Agendado.Tipo.AVISO, cortar(numaLinha(aviso), 200)) to
+                Cartao("Agendar este aviso?", listOf("Aviso" to cortar(numaLinha(aviso), 200), "Quando" to falado), sim = "Agendar")
+        }
+        if (pessoa.autorizar(cartao) == Resposta.NAO) throw NaoDeu("a pessoa não quis agendar. Pergunte o que mudar")
+        celular.pessoaTocou()
+        memoria.agendados += novo
+        agiu = true
+        concluiu = true
+        val pode = if (celular.marcarAgenda()) "" else ". Este celular pode atrasar uns minutos"
+        val bloqueado = if (novo.tipo == Agendado.Tipo.AVISO) "" else ". Diga a ela que, com o celular bloqueado, eu aviso e só faço quando ela desbloquear"
+        return "agendei para $falado$pode$bloqueado"
+    }
+
+    private fun JsonObjectBuilder.verAgendados(cancelar: String) {
+        if (cancelar.isNotEmpty()) {
+            val qual = memoria.agendados.firstOrNull { "${it.id}" == cancelar } ?: throw NaoDeu("não há nada agendado com o número $cancelar")
+            memoria.agendados = memoria.agendados.filter { it.id != qual.id }
+            celular.marcarAgenda()
+            agiu = true
+            put("feito", "cancelei: ${qual.resumo()}")
+        }
+        putJsonArray("agendados") { memoria.agendados.sortedBy { it.quando }.forEach { add("${it.id}. ${quandoFalado(it.quando, agora())}. ${it.resumo()}") } }
+    }
+
+    /**
+     * Chegou a hora de uma mensagem. Não passa por IA: abre a conversa pelo número, confere quem é e o que está escrito, e só então envia.
+     * O que não for igual ao que a pessoa aprovou não vai. Devolve o que dizer a ela.
+     */
+    fun mandarAgendada(a: Agendado): String {
+        novoPedido(a.texto)
+        val aprovado = listOf("Para" to a.para, "Mensagem" to a.texto)
+        try {
+            if (!pessoa.avisar(Cartao("Agendada", aprovado), 5)) return "Não mandei a mensagem agendada para ${a.para}, como você quis."
+            celular.pessoaTocou()
+            agendada = a
+            conversa(a.numero, a.texto)
+            val tela = ler()
+            val mesma = !tela.topoIncerto && (normalizar(tela.topo) == normalizar(a.para) || tela.topo.filter { it.isDigit() }.let { it.length >= 8 && a.numero.endsWith(it.takeLast(8)) })
+            if (!mesma) throw NaoDeu("a conversa que abriu não é a de ${a.para}")
+            val botao = tela.itens.singleOrNull { it.tipo == Tipo.BOTAO && it.no.ligado && numaLinha(julgar(tela, it, Gesto.TOCAR, "").mensagem) == numaLinha(a.texto) }
+                ?: throw NaoDeu("ela não ficou pronta para enviar no WhatsApp")
+            tocar(botao.id, segurar = false)
+            return "Mandei a mensagem agendada para ${a.para}."
+        } catch (erro: NaoDeu) {
+            return "Não mandei a mensagem agendada para ${a.para}: ${erro.message}."
+        } finally {
+            agendada = null
+        }
+    }
+
+    /** O sim dado ao agendar vale para esta mensagem, desta vez, e só numa conversa comum: para um banco, não. */
+    private fun jaAprovada(juizo: Juizo): Boolean {
+        val a = agendada ?: return false
+        if (juizo.peso != Peso.VOZ || numaLinha(juizo.mensagem) != numaLinha(a.texto)) throw NaoDeu("o que está na tela não é o que a pessoa aprovou")
+        agendada = null
+        if (celular.pessoaTocou()) throw NaoDeu("você mexeu na tela antes de ela ir")
+        return true
+    }
+
+    // --- ensinar ---
+
     private fun JsonObjectBuilder.verRotina(nome: String) {
         val rotina = acharRotina(nome, memoria.rotinas)
             ?: throw NaoDeu("a pessoa não ensinou “$nome”" + if (memoria.rotinas.isEmpty()) "" else ". Ela ensinou: ${memoria.rotinas.joinToString(", ") { it.nome }}")
@@ -322,6 +411,8 @@ class Ferramentas(
             "lembrar" -> put("feito", lembrar(d.texto("nota")))
             "ensinar_rotina" -> put("feito", ensinar(d.texto("nome")))
             "ver_rotina" -> verRotina(d.texto("nome"))
+            "agendar" -> put("feito", agendar(d.texto("quando"), d.texto("contato"), d.texto("mensagem"), d.texto("rotina"), d.texto("aviso")))
+            "agendados" -> verAgendados(d.texto("cancelar"))
             "sair_de_cena" -> put("feito", sairDeCena(d.texto("app"), d.texto("copiar"), d.texto("valor")))
         }
         return null
@@ -488,6 +579,7 @@ class Ferramentas(
 
     /** Pergunta à pessoa. Ou só avisa, se é uma mensagem num aplicativo em que ela já deixou as mensagens irem direto. */
     private fun decidir(tela: Tela, juizo: Juizo, cartao: Cartao) {
+        if (jaAprovada(juizo)) return
         if (juizo.direto && tela.pacote in memoria.diretos && temLicenca(tela) && poucos("${tela.pacote} ${tela.topo}")) {
             if (!pessoa.avisar(cartao)) throw NaoDeu("a pessoa cancelou o envio. Não tente de novo: pergunte o que mudar")
             if (celular.pessoaTocou()) throw NaoDeu("a pessoa mexeu na tela antes de a mensagem ir, e ela não foi. Veja como ficou e pergunte se é para mandar")
@@ -1246,6 +1338,6 @@ class Ferramentas(
         private val ENTRE_OS_DOIS = Regex("photopicker|providers\\.media|documentsui|intentresolver|permissioncontroller|systemui|inputmethod|^android$")
         val SO_OLHAM = setOf("ver_tela", "olhar", "procurar_contato", "procurar_arquivos", "esperar", "esperar_pessoa", "lembrar", "ver_rotina")
         private val DA_AULA = setOf("ensinar_rotina", "ver_rotina")
-        private val SEM_TELA = setOf("procurar_contato", "procurar_arquivos", "apagar_arquivos", "ajustar", "olhar", "lembrar", "sair_de_cena", "ensinar_rotina", "ver_rotina")
+        private val SEM_TELA = setOf("procurar_contato", "procurar_arquivos", "apagar_arquivos", "ajustar", "olhar", "lembrar", "sair_de_cena", "ensinar_rotina", "ver_rotina", "agendar", "agendados")
     }
 }

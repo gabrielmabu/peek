@@ -61,6 +61,9 @@ interface Aparelho {
     /** Depois de sair de cena, o que faz o Piko voltar. É dito à pessoa. */
     fun comoVolto(): String
 
+    /** O que está agendado mudou: marca o próximo no relógio do Android. Devolve false se ele pode atrasar uns minutos. */
+    fun marcarAgenda(): Boolean
+
     /** A pessoa tocou na tela desde a última pergunta? */
     fun pessoaTocou(): Boolean
 }
@@ -137,4 +140,7 @@ interface Memoria {
 
     /** O que a pessoa ensinou, passo a passo. */
     var rotinas: List<Rotina>
+
+    /** O que está marcado para depois. */
+    var agendados: List<Agendado>
 }

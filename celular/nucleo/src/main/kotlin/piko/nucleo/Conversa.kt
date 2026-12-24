@@ -111,6 +111,28 @@ class Conversa(
         }
     }
 
+    /** Chegou a hora de uma mensagem agendada. Devolve false se estou no meio de outra coisa. `fim` recebe o que foi dito. */
+    @Synchronized
+    fun mandarAgendada(qual: Agendado, fim: (String) -> Unit): Boolean {
+        if (trabalhando) return false
+        trabalhando = true
+        presenca.comecou()
+        relator.comecou("Agendado: ${qual.resumo()}")
+        thread(name = "agendada") {
+            val fala = try {
+                ferramentas.mandarAgendada(qual)
+            } catch (erro: RuntimeException) {
+                "Não mandei a mensagem agendada para ${qual.para}: ${erro.message ?: "algo deu errado"}."
+            }
+            dizer(fala)
+            relator.acabou(ferramentas.vista())
+            trabalhando = false
+            fim(fala)
+            presenca.terminou(false)
+        }
+        return true
+    }
+
     fun parar() {
         agente?.cancelar()
         conector.parar()

@@ -11,6 +11,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
+import java.time.LocalDateTime
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
@@ -267,6 +268,7 @@ class Conector(
 
     private fun guia() = buildJsonObject {
         put("guia", GUIA)
+        put("agora_no_celular", LocalDateTime.now().withNano(0).toString())
         if (daqui.isNotEmpty()) put("pedido_dela", daqui)
         if (memoria.notas.isNotEmpty()) putJsonArray("preferencias") { memoria.notas.forEach { add(it) } }
         putJsonArray("bancos") { ferramentas.bancos().forEach { add(it) } }
@@ -405,7 +407,7 @@ class Conector(
             "procurar_arquivos" to "Procurar arquivos", "abrir_arquivo" to "Abrir um arquivo", "escolher_fotos" to "Escolher fotos",
             "compartilhar_arquivos" to "Preparar o envio de arquivos", "apagar_arquivos" to "Mandar para a lixeira", "ajustar" to "Lanterna, som e música",
             "olhar" to "Ver a tela como imagem", "tocar_em" to "Tocar num ponto", "esperar" to "Esperar a tela", "esperar_pessoa" to "Esperar a pessoa",
-            "lembrar" to "Guardar uma preferência", "ensinar_rotina" to "Aprender uma rotina", "ver_rotina" to "Ver uma rotina", "sair_de_cena" to "Abrir o banco e se desligar", PERGUNTAR to "Perguntar à pessoa", TERMINAR to "Contar como ficou",
+            "lembrar" to "Guardar uma preferência", "agendar" to "Agendar", "agendados" to "Ver o que está agendado", "ensinar_rotina" to "Aprender uma rotina", "ver_rotina" to "Ver uma rotina", "sair_de_cena" to "Abrir o banco e se desligar", PERGUNTAR to "Perguntar à pessoa", TERMINAR to "Contar como ficou",
         )
         private val SO_LE = Ferramentas.SO_OLHAM - "lembrar" + setOf(PERGUNTAR, TERMINAR)
         private val MUDA = setOf("tocar", "tocar_em", "escrever", "rolar", "apagar_arquivos") // o toque pode ser num botão que envia ou apaga

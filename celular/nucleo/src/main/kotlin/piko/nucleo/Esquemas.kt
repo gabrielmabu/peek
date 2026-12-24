@@ -185,6 +185,17 @@ val FERRAMENTAS: Map<String, Ferramenta> = linkedMapOf(
         "nota" to texto("uma frase"),
     ),
     f(
+        "agendar",
+        "Deixa marcado para depois: uma mensagem de WhatsApp já escrita, algo que a pessoa ensinou, ou um aviso. Abre um cartão agora, e na " +
+            "hora a mensagem vai sozinha. Pagar e apagar não se agendam: agende um aviso.",
+        "quando" to texto("AAAA-MM-DDTHH:MM"),
+        "contato" to texto("na mensagem, o código de procurar_contato ou o número com DDD; senão, vazio"),
+        "mensagem" to texto("o texto pronto, ou vazio"),
+        "rotina" to texto("o nome de algo em rotinas, ou vazio"),
+        "aviso" to texto("o que lembrar a pessoa, ou vazio"),
+    ),
+    f("agendados", "Mostra o que está agendado, e cancela um se a pessoa pedir.", "cancelar" to texto("o número do que cancelar, ou vazio para só ver")),
+    f(
         "ensinar_rotina",
         "A pessoa quer ensinar algo passo a passo, para pedir de novo depois. Ela vai falando, você vai fazendo, e o celular anota. " +
             "Chame antes de fazer o primeiro passo.",

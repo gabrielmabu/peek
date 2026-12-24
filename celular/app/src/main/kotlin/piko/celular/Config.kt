@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
+import piko.nucleo.Agendado
 import piko.nucleo.CLAUDE
 import piko.nucleo.Cerebro
 import piko.nucleo.Claude
@@ -18,7 +19,9 @@ import piko.nucleo.Servico
 import piko.nucleo.Tarefa
 import piko.nucleo.baixar
 import piko.nucleo.custo
+import piko.nucleo.escreverAgendados
 import piko.nucleo.escreverRotinas
+import piko.nucleo.lerAgendados
 import piko.nucleo.lerDolar
 import piko.nucleo.lerRotinas
 import java.security.SecureRandom
@@ -105,6 +108,10 @@ class Config(contexto: Context) : Memoria, Gasto {
     override var rotinas: List<Rotina>
         get() = lerRotinas(guardado.getString("rotinas", "[]")!!)
         set(valor) = guardado.edit().putString("rotinas", escreverRotinas(valor)).apply()
+
+    override var agendados: List<Agendado>
+        get() = lerAgendados(guardado.getString("agendados", "[]")!!)
+        set(valor) = guardado.edit().putString("agendados", escreverAgendados(valor)).apply()
 
     /** A pessoa quer o Piko ligado? Ela diz que sim quando o liga, e que não pelo menu dele. */
     var ligar: Boolean

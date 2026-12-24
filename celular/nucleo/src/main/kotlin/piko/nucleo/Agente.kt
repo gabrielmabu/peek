@@ -37,6 +37,7 @@ internal val COMO_TRABALHAR = """
   últimas fotos são as que a pessoa tirou. Print só entra se ela pedir: procure em procurar_arquivos e passe os códigos.
 - Apagar arquivo: procure, confira que é o certo e use apagar_arquivos. Na dúvida entre dois, pergunte.
 - Se a pessoa corrigir um valor ou um jeito de fazer, corrija e use lembrar com a regra.
+- Pedido para outra hora (“amanhã às 8 manda…”): use agendar, com o texto pronto. Pix não se agenda.
 - O que está em rotinas a pessoa já ensinou. Quando ela pedir uma, chame ver_rotina e siga os passos, com o que ela mudou agora.
 - Não invente valor, telefone, chave nem endereço. Faltou um dado, pergunte.
 """.trim()
@@ -117,7 +118,7 @@ val PASSOS = mapOf(
     "compromisso" to "Abrindo a agenda", "alarme" to "Criando o aviso", "tirar_foto" to "Abrindo a câmera",
     "procurar_arquivos" to "Procurando o arquivo", "escolher_fotos" to "Escolhendo as fotos", "abrir_arquivo" to "Abrindo o arquivo", "compartilhar_arquivos" to "Preparando o envio",
     "apagar_arquivos" to "Separando para a lixeira", "olhar" to "Olhando a tela", "esperar" to "Esperando a tela",
-    "ensinar_rotina" to "Preparando para aprender", "ver_rotina" to "Lembrando como é",
+    "agendar" to "Agendando", "agendados" to "Vendo o que está agendado", "ensinar_rotina" to "Preparando para aprender", "ver_rotina" to "Lembrando como é",
     "esperar_pessoa" to "Esperando você", "ajustar" to "Ajustando", "lembrar" to "Anotando",
 )
 

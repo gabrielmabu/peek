@@ -74,6 +74,8 @@ class Celular(private val servico: PikoServico, private val painel: Painel) : Ap
 
     // --- ler ---
 
+    override fun marcarAgenda() = Agenda.marcar(servico)
+
     fun bloqueado() = servico.getSystemService(KeyguardManager::class.java).isKeyguardLocked
 
     override fun olhar(): Foto {

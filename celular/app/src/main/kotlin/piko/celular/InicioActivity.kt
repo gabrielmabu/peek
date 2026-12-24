@@ -25,7 +25,9 @@ import piko.nucleo.comoPedir
 import piko.nucleo.gastoEmReais
 import piko.nucleo.nomeOuvido
 import piko.nucleo.normalizar
+import piko.nucleo.quandoFalado
 import piko.nucleo.serveDeApelido
+import java.time.LocalDateTime
 import kotlin.concurrent.thread
 
 /** A tela do Piko: o que falta para ele funcionar, os ajustes e o que ele guardou. */
@@ -133,6 +135,7 @@ class InicioActivity : Pagina() {
             null, "Ver",
         ) { abrir(Intent(this, RegistroActivity::class.java)) }
         versao()
+        agendadas()
         ensinadas()
         guardadas()
         comoUsar()
@@ -380,6 +383,24 @@ class InicioActivity : Pagina() {
         .takeIf { packageManager.resolveActivity(it, 0) != null }
 
     // --- o que ele guardou ---
+
+    private fun agendadas() {
+        val marcados = config.agendados.sortedBy { it.quando }
+        titulo("Agendados")
+        if (marcados.isEmpty()) {
+            return etapa("Nada marcado", "Peça “amanhã às 8 manda essa mensagem para a Maria”. Você aprova ao agendar, e eu envio na hora. Pix não se agenda.", false)
+        }
+        marcados.forEach { qual ->
+            etapa(
+                quandoFalado(qual.quando, LocalDateTime.now()), qual.resumo(), false,
+                "Cancelar" to {
+                    Agenda.tirar(this, qual)
+                    Agenda.marcar(this)
+                    refazer()
+                },
+            )
+        }
+    }
 
     private fun ensinadas() {
         val rotinas = config.rotinas

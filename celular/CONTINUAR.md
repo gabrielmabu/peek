@@ -38,6 +38,8 @@ O [LEIA-ME](README.md) conta o que o aplicativo faz. As regras de código e de p
 - Item 3: `Versao.kt` (núcleo) e `Atualiza.kt`. No CI, `-PversaoDeTeste=99` monta a versão nova, e uma cópia assinada por outra chave tem de
   ser recusada. Cenário `atualiza`.
 - Item 4: `Ensino.kt`, com `EnsinoTeste` e o cenário `ensinar`. `ponte/ferramentas.json` já tem as duas novas (a ponte só publica no fim).
+- Item 5: `Agenda.kt` no núcleo e no aplicativo, com `AgendaTeste` e o cenário `agendar`. O sim dado ao agendar vale para aquele texto e aquela pessoa, uma
+  vez; atrasou mais de 12 horas, não vai. Ferramentas novas: `agendar` e `agendados` (32 no total).
 
 **A próxima versão é a 0.4.0 (`versionCode` 4), nesta ordem** (lista fechada com a pessoa em 24/12):
 

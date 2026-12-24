@@ -20,6 +20,7 @@ import time
 import traceback
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -52,6 +53,16 @@ def toque(ponto):
 def fotografar(nome):
     imagem = subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True, timeout=60).stdout
     (FOTOS / f"{nome}.png").write_bytes(imagem)
+    tiradas.append(nome)
+
+
+tiradas = []  # as fotos do cenário de agora
+
+
+def mostrar_fotos():
+    """Num cenário que falhou, as fotos vão no próprio registro: nem sempre dá para baixar o arquivo delas."""
+    for nome in tiradas[-14:]:
+        print("FOTO", nome, base64.b64encode((FOTOS / f"{nome}.png").read_bytes()).decode(), flush=True)
 
 
 class Diario:
@@ -1403,13 +1414,15 @@ def na_tela(texto, menos="nenhum"):
     return (esquerda + direita) // 2, (cima + baixo) // 2
 
 
-def achar_na_tela(padrao, vezes=5):
+def achar_na_tela(padrao, vezes=5, menos=""):
     """Como na_tela, com um padrão: o texto do Android muda de uma versão para a outra. Devolve o lugar e o texto."""
     for _ in range(vezes):
         celular("uiautomator", "dump", "/sdcard/tela.xml")
         lido = celular("cat", "/sdcard/tela.xml")
-        for texto, *lados in re.findall(r'text="([^"]+)"[^>]* bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', lido):
-            if re.search(padrao, texto, re.IGNORECASE):
+        for texto, pacote, *lados in re.findall(
+            r'text="([^"]+)"[^>]* package="([^"]*)"[^>]* bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', lido
+        ):
+            if pacote != menos and re.search(padrao, texto, re.IGNORECASE):
                 esquerda, cima, direita, baixo = map(int, lados)
                 return ((esquerda + direita) // 2, (cima + baixo) // 2), texto
         time.sleep(2)
@@ -1417,12 +1430,14 @@ def achar_na_tela(padrao, vezes=5):
     return None, ""
 
 
-def tocar_na_tela(padrao, vezes=5):
-    onde, texto = achar_na_tela(padrao, vezes)
+def tocar_na_tela(padrao, vezes=5, menos=""):
+    onde, texto = achar_na_tela(padrao, vezes, menos)
     print("   TOCOU:", texto or f"nada como {padrao}", flush=True)
     if onde:
         toque(onde)
         time.sleep(1.5)
+        na_frente = re.search(r"ResumedActivity.*? (\S+/\S+)", celular("dumpsys", "activity", "activities"))
+        print("   NA FRENTE:", na_frente and na_frente[1], flush=True)
     return bool(onde)
 
 
@@ -1440,6 +1455,9 @@ def preparar_celular(pessoa):
     conferir("sem as opções do desenvolvedor, é por elas que começa", achar_na_tela("^Abrir “Sobre o telefone”")[0])
     celular("settings", "put", "global", "development_settings_enabled", "1")  # as sete vezes que a pessoa toca
     celular("input", "keyevent", "KEYCODE_BACK")
+    celular("am", "start", "-W", "-a", "android.settings.SETTINGS")  # é ao abrir que os ajustes veem que ela tocou
+    time.sleep(3)
+    celular("input", "keyevent", "KEYCODE_HOME")
     celular("am", "start", "-W", "-n", f"{PIKO}/piko.celular.InicioActivity")
     time.sleep(3)
     tocar_na_tela("^Começar$")
@@ -1455,10 +1473,10 @@ def preparar_celular(pessoa):
     tocar_na_tela("^(sempre )?permitir$|^allow$", 3)
     if celular("settings", "get", "global", "adb_wifi_enabled") != "1":
         celular("settings", "put", "global", "adb_wifi_enabled", "1")
-    tocar_na_tela(r"^depuração (por|sem) (wi-?fi|fio)$")
+    tocar_na_tela(r"^depuração (por|sem) (wi-?fi|fio)$", menos=PIKO)
     time.sleep(2)
     fotografar("preparar-wifi")
-    conferir("chegou ao pareamento do Android", tocar_na_tela("parear.*código"))
+    conferir("chegou ao pareamento do Android", tocar_na_tela("parear.*código", menos=PIKO))
     _, codigo = achar_na_tela(r"^\d{6}$")
     conferir("o Android mostra o código", codigo)
     time.sleep(6)
@@ -1600,6 +1618,7 @@ def atualiza(pessoa):
         return (disse or {}).get("texto", "")
 
     celular("pm", "grant", PIKO, "android.permission.WRITE_SECURE_SETTINGS")
+    celular("appops", "set", PIKO, "REQUEST_INSTALL_PACKAGES", "allow")  # também vem com a liberação
     antes = codigo()
     conferir("a versão do Windows não interessa", "mais nova" in procurar("versao-nova.apk", "v99.0.0"))
     conferir("a assinada por outra chave é recusada", "assinatura" in procurar("versao-de-outro.apk"))
@@ -1634,6 +1653,69 @@ def atualiza(pessoa):
     conferir("e avisou", achar_na_tela("o piko foi atualizado")[0])
     fotografar("atualiza-pronto")
     celular("cmd", "statusbar", "collapse")
+
+
+def agendar(pessoa):
+    """Ela aprova ao agendar. Na hora a mensagem vai sozinha; com o celular bloqueado, avisa e espera por ela."""
+    inicio = len(pessoa.diario.linhas)
+
+    def enviadas():
+        return [t for de, t in pessoa.diario.linhas[inicio:] if de == "MensagemTeste" and "|" in t]
+
+    def daqui_a(segundos):
+        agora = datetime.fromisoformat(celular("date", "+%Y-%m-%dT%H:%M:%S"))
+        return (agora + timedelta(seconds=segundos)).isoformat()
+
+    def marcar(texto, segundos):
+        def passos():
+            achados = yield usar("procurar_contato", nome="Maria")
+            codigo = re.search(r'"codigo":"(c\d+)"', achados)[1]
+            dados = {"contato": codigo, "mensagem": texto, "rotina": "", "aviso": ""}
+            yield usar("agendar", quando=daqui_a(segundos), **dados)
+            yield "Agendei."
+
+        pessoa.pedir(f"daqui a pouco manda para a Maria: {texto}", passos())
+        cartao = pessoa.cartao()
+        pessoa.aprovar(cartao)
+        pessoa.terminar()
+        return cartao
+
+    cartao = marcar("Bom dia! Chego às 9.", 50)
+    conferir("o cartão vem ao agendar, com o texto", cartao["detalhes"].get("Mensagem") == "Bom dia! Chego às 9.")
+    conferir("e não manda antes da hora", not enviadas())
+    aviso = pessoa.painel("Cancelar", 90)
+    fotografar("agendar-aviso")
+    conferir("na hora, mostra o que vai sair", aviso and "Bom dia! Chego às 9." in aviso["textos"])
+    disse = pessoa.terminar() or ""
+    conferir("mandou, sem outro cartão", "Mandei a mensagem agendada" in disse)
+    conferir("uma vez só, e igual", [e.split("|", 1)[1] for e in enviadas()] == ["Bom dia! Chego às 9."])
+
+    marcar("Já acordei", 30)
+    celular("input", "keyevent", "KEYCODE_SLEEP")
+    pessoa._proximo("tela", 20, lambda t: not t["acesa"])
+    time.sleep(45)
+    conferir("bloqueado, não manda", len(enviadas()) == 1)
+    conferir("e avisa que está na hora", "Hora da mensagem" in celular("dumpsys", "notification", "--noredact"))
+    celular("input", "keyevent", "KEYCODE_WAKEUP")
+    celular("wm", "dismiss-keyguard")
+    pessoa.terminar()
+    conferir("desbloqueou, e foi", [e.split("|", 1)[1] for e in enviadas()][1:] == ["Já acordei"])
+
+    marcar("Não era para ir", 3600)
+    onde = botao_da_pagina(pessoa, "Cancelar")
+    fotografar("agendar-lista")
+    toque(onde)
+    time.sleep(1)
+
+    lidas = []
+
+    def ver():
+        lidas.append((yield usar("agendados", cancelar="")))
+        yield "Não há nada."
+
+    pessoa.pedir("o que está agendado?", ver())
+    pessoa.terminar()
+    conferir("cancelou pela lista", lidas and '"agendados":[]' in lidas[0])
 
 
 def botao_da_pagina(pessoa, nome):
@@ -1694,7 +1776,7 @@ def entregue(_):
 PARTES = {
     "banco": [pix, pix_deslizando, pix_negado, golpe, correcao, escondido],
     "apps": [mensagem, direto, conector, falado, deitado, imagem, pessoa_no_meio, fotos, pagina, foto, arquivo],
-    "novidades": [ensinar, preparar_celular, atualiza],
+    "novidades": [ensinar, agendar, preparar_celular, atualiza],
     # os últimos no fim: eles desligam o Piko, e um troca o aplicativo de teste pelo que a pessoa instala
     "resto": [
         fechar,
@@ -1781,6 +1863,7 @@ def main():
             continue
         print(f"\n=== {cenario.__name__}: {cenario.__doc__.splitlines()[0]}", flush=True)
         comeco, antes = time.monotonic(), len(problemas)
+        tiradas.clear()
         try:
             cenario(pessoa)
         except Exception:
@@ -1791,6 +1874,7 @@ def main():
         celular("input", "keyevent", "KEYCODE_HOME")
         time.sleep(1)
         if len(problemas) > antes:
+            mostrar_fotos()
             religar(diario)
     quedas = adb("logcat", "-b", "crash", "-d")
     conferir("nada caiu", PIKO not in quedas)

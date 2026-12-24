@@ -11,6 +11,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.widget.Toast
+import piko.nucleo.Agendado
 import piko.nucleo.App
 import piko.nucleo.CLAUDE_DO_CELULAR
 import piko.nucleo.Cartao
@@ -83,6 +84,7 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
         Atualiza.quandoDer(servico, trabalhando, App(celular.nomes.de(naFrente), naFrente))
     }
     val trabalhando get() = conversa.trabalhando
+    private val agenda = Runnable { Agenda.conferir(servico) }
 
     @Volatile
     private var ligado = false
@@ -97,6 +99,7 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
             if (acordado && aula != null && !conversa.trabalhando) descansar()
             esperarOClaude()
             cuidarDaEscuta()
+            verAgenda()
             if (BuildConfig.DEBUG) Espiao.tela(acordado)
         }
     }
@@ -117,6 +120,7 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
         painel.bloqueado = !acordado
         esperarOClaude()
         cuidarDaEscuta()
+        verAgenda()
         if (BuildConfig.DEBUG) principal.postDelayed({ Espiao.ligado(painel.mascote) }, 800)
     }
 
@@ -128,6 +132,7 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
         principal.removeCallbacks(fecha)
         principal.removeCallbacks(vejaQuem)
         principal.removeCallbacks(atualiza)
+        principal.removeCallbacks(agenda)
         principal.removeCallbacks(fimDaAula)
         cuidarDaEscuta()
         voz.encerrar()
@@ -411,6 +416,31 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
         principal.removeCallbacks(fecha)
         painel.mascote.estado = Mascote.Estado.REPOUSO
         if (aula != null && acordado) mostrarAula("Toque em mim para dizer o próximo passo.") else painel.fechar()
+    }
+
+    // --- o que ela agendou ---
+
+    /** O celular acabou de ser desbloqueado, ou eu de ligar: deixo a tela assentar e vejo se há algo esperando. */
+    private fun verAgenda() {
+        principal.removeCallbacks(agenda)
+        if (ligado && acordado) principal.postDelayed(agenda, 2500)
+    }
+
+    /** Chegou a hora disto. Devolve false se agora não dá: bloqueado, ou com um banco abrindo. Ocupado, tento de novo daqui a pouco. */
+    fun fazerAgendado(qual: Agendado): Boolean {
+        if (!ligado || !acordado || saindo || celular.bloqueado()) return false
+        if (naMao || espera != null || aula != null || conversa.trabalhando || conversa.conector.aberto) {
+            principal.removeCallbacks(agenda)
+            principal.postDelayed(agenda, 20_000)
+            return true
+        }
+        Agenda.tirar(servico, qual)
+        if (qual.tipo == Agendado.Tipo.ROTINA) {
+            conversa.ouvir("Faça agora “${qual.texto}”, que eu agendei")
+        } else if (!conversa.mandarAgendada(qual) { fala -> Agenda.avisar(servico, qual, "Agendado", fala) }) {
+            Agenda.avisar(servico, qual, "Agendado", "Não mandei: eu estava no meio de outra coisa. ${qual.resumo()}")
+        }
+        return true
     }
 
     // --- ela me ensina ---

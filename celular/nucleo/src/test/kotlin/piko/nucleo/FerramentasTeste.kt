@@ -439,7 +439,7 @@ class FerramentasTeste {
         var agora = 0L
         direto()
         celular = CelularDeMentira(conversa("Maria", "Feliz Natal!"))
-        val f = Ferramentas(celular, pessoa, memoria) { agora }
+        val f = Ferramentas(celular, pessoa, memoria, relogio = { agora })
         fun mandar(quem: String) {
             f.novoPedido("") // um pedido novo não zera a conta
             celular.tela = conversa(quem, "Feliz Natal!")

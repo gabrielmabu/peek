@@ -155,6 +155,10 @@ open class CelularDeMentira(var tela: Foto) : Aparelho {
 
     override fun comoVolto() = "abra o Piko"
 
+    var naHora = true
+
+    override fun marcarAgenda() = naHora
+
     override fun pessoaTocou() = tocou.also { tocou = false }
 }
 
@@ -229,6 +233,7 @@ class MemoriaDeMentira(override var notas: List<String> = emptyList(), override 
     override var diretos = emptySet<String>()
     override var desligo = mapOf("br.teste.banco" to false)
     override var rotinas = emptyList<Rotina>()
+    override var agendados = emptyList<Agendado>()
 }
 
 fun json(texto: String): JsonObject = Json.parseToJsonElement(texto).jsonObject

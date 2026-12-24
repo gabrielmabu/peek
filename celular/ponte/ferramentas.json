@@ -696,6 +696,72 @@
             }
         },
         {
+            "name": "agendar",
+            "title": "Agendar",
+            "description": "Deixa marcado para depois: uma mensagem de WhatsApp já escrita, algo que a pessoa ensinou, ou um aviso. Abre um cartão agora, e na hora a mensagem vai sozinha. Pagar e apagar não se agendam: agende um aviso.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "quando": {
+                        "type": "string",
+                        "description": "AAAA-MM-DDTHH:MM"
+                    },
+                    "contato": {
+                        "type": "string",
+                        "description": "na mensagem, o código de procurar_contato ou o número com DDD; senão, vazio"
+                    },
+                    "mensagem": {
+                        "type": "string",
+                        "description": "o texto pronto, ou vazio"
+                    },
+                    "rotina": {
+                        "type": "string",
+                        "description": "o nome de algo em rotinas, ou vazio"
+                    },
+                    "aviso": {
+                        "type": "string",
+                        "description": "o que lembrar a pessoa, ou vazio"
+                    }
+                },
+                "required": [
+                    "quando",
+                    "contato",
+                    "mensagem",
+                    "rotina",
+                    "aviso"
+                ],
+                "additionalProperties": false
+            },
+            "annotations": {
+                "title": "Agendar",
+                "readOnlyHint": false,
+                "destructiveHint": false
+            }
+        },
+        {
+            "name": "agendados",
+            "title": "Ver o que está agendado",
+            "description": "Mostra o que está agendado, e cancela um se a pessoa pedir.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "cancelar": {
+                        "type": "string",
+                        "description": "o número do que cancelar, ou vazio para só ver"
+                    }
+                },
+                "required": [
+                    "cancelar"
+                ],
+                "additionalProperties": false
+            },
+            "annotations": {
+                "title": "Ver o que está agendado",
+                "readOnlyHint": false,
+                "destructiveHint": false
+            }
+        },
+        {
             "name": "ensinar_rotina",
             "title": "Aprender uma rotina",
             "description": "A pessoa quer ensinar algo passo a passo, para pedir de novo depois. Ela vai falando, você vai fazendo, e o celular anota. Chame antes de fazer o primeiro passo.",
