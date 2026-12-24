@@ -1454,12 +1454,12 @@ def preparar_celular(pessoa):
     conferir("a primeira tela oferece a preparação", tocar_na_tela("^Começar$"))
     fotografar("preparar-opcoes")
     conferir("sem as opções do desenvolvedor, é por elas que começa", tocar_na_tela("^Abrir “Sobre o telefone”"))
-    for _ in range(8):  # o número da versão é o último da página
+    for _ in range(8):  # o número da versão é o último da página, que tem um relógio e por isso não se deixa ler
         celular("input", "swipe", "500", "1900", "500", "500", "200")
-    onde, _ = achar_na_tela("^número da versão|^build number")
+    time.sleep(1)
     fotografar("preparar-sete")
     for _ in range(7):
-        toque(onde)
+        toque((400, 2185))
     time.sleep(1)
     ligou = celular("settings", "get", "global", "development_settings_enabled") == "1"
     conferir("sete toques mostram as opções do desenvolvedor", ligou)
@@ -1598,9 +1598,12 @@ def ensinar(pessoa):
     fotografar("ensinar-guardada")
     toque(onde)
     time.sleep(1)
-    pessoa.pedir("faz o oi", repetir())
-    cartao = pessoa.cartao()
-    pessoa.recusar(cartao)
+
+    def esquecida():
+        lidas.append((yield usar("ver_rotina", nome="fazer o oi")))
+        yield "Isso eu não sei."
+
+    pessoa.pedir("faz o oi", esquecida())
     pessoa.terminar()
     conferir("esqueceu pelo aplicativo", "não ensinou" in lidas[-1])
 

@@ -108,6 +108,8 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
         ligado = true
         config.ligar = true
         VoltaServico.voltei(servico)
+        painel.perguntaDoAndroid = true // até ver quem está na frente: posso ter voltado com a pergunta na tela
+        principal.postDelayed(vejaPergunta, 400)
         mostrarBoneco()
         painel.abrir()
         lerIcones()
