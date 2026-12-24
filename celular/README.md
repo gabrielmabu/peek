@@ -199,7 +199,7 @@ maior; cada mensagem gasta um pouco do limite), ou uma chave do Gemini ou do Cla
 pessoas nem vai para a IA. A palavra só vale no WhatsApp, e nunca para quem não está na agenda.
 
 Quando chega uma mensagem, um aviso mostra o que o cliente falou e a resposta. Você toca em **Enviar**, mesmo sem abrir a
-conversa. Com **Responder sozinho**, ela vai depois de dez segundos para cancelar, no horário. Ele ainda pergunta quando há dinheiro,
+conversa. Se o Android juntar os avisos do Piko num bloco, toque nele para ver os botões. Com **Responder sozinho**, ela vai depois de dez segundos para cancelar, no horário. Ele ainda pergunta quando há dinheiro,
 link ou código, e depois de cinco respostas em uma hora para a mesma pessoa. Grupos e bancos ficam de fora.
 
 **Áudio** só vira texto dentro da conversa: com a tela acesa e livre, ele a abre, toca em Transcrever e volta. Bloqueado, avisa você.

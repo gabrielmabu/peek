@@ -36,6 +36,7 @@ import java.util.concurrent.Executors
  */
 object Atende {
     private const val CANAL = "atendente"
+    private const val FEITO = "atendente-feito"
     private const val AVISO = 900
     private const val JUNTAR = 6_000L // quem escreve em pedaços termina de falar
     private const val CONTAGEM = 10_000L
@@ -176,7 +177,7 @@ object Atende {
         if (foi && sozinho) atendente.foi(espera.n)
         anotar(contexto, espera.n, if (foi) "${if (sozinho) "Respondi sozinho" else "Respondi com o seu sim"}: ${espera.resposta}" else "A resposta não foi")
         if (foi && espera.quantidade > 0) return rotina(contexto, marca, espera)
-        if (foi) mostrar(contexto, marca, "Respondi ${espera.n.de}", "${falou(espera.n)}\n\nRespondi: ${espera.resposta}")
+        if (foi) mostrar(contexto, marca, "Respondi ${espera.n.de}", "${falou(espera.n)}\n\nRespondi: ${espera.resposta}", feito = true)
         else mostrar(contexto, marca, "Não consegui responder ${espera.n.de}", "${falou(espera.n)}\n\nAbra a conversa para responder.")
     }
 
@@ -189,7 +190,7 @@ object Atende {
             // Outra marca: a próxima mensagem do cliente troca o aviso da conversa, e não pode levar esta pergunta junto.
             val propria = "rotina $marca"
             rotinas[propria] = espera
-            mostrar(contexto, marca, "Respondi ${n.de}", "${falou(n)}\n\nRespondi: ${espera.resposta}")
+            mostrar(contexto, marca, "Respondi ${n.de}", "${falou(n)}\n\nRespondi: ${espera.resposta}", feito = true)
             return mostrar(contexto, propria, "Começar a rotina?", "$oQue\n\n${falou(n)}\n\nRespondi: ${espera.resposta}", "Começar" to COMECAR, "Não" to NAO)
         }
         comecar(contexto, marca, espera, oQue)
@@ -203,7 +204,7 @@ object Atende {
             emRotina[foi.id] = espera
         }
         anotar(contexto, espera.n, if (foi != null) "Comecei $oQue" else "Não consegui começar $oQue")
-        mostrar(contexto, marca, if (foi != null) "Vou fazer a rotina" else "Não consegui começar a rotina", "$oQue\n\nRespondi: ${espera.resposta}")
+        mostrar(contexto, marca, if (foi != null) "Vou fazer a rotina" else "Não consegui começar a rotina", "$oQue\n\nRespondi: ${espera.resposta}", feito = foi != null)
         if (foi != null) Agenda.conferir(contexto)
     }
 
@@ -217,7 +218,7 @@ object Atende {
         // Se o cliente escreveu outra coisa nesse meio tempo, a conversa dele já tem uma resposta esperando: a confirmação vai num aviso à parte.
         val marca = "$FIM${espera.marca}"
         if (!deuCerto) return mostrar(contexto, marca, "A rotina não terminou", "$oQue\n\nNão confirmei ao cliente. Veja o que faltou.")
-        if (fala.isEmpty()) return mostrar(contexto, marca, "A rotina terminou", oQue)
+        if (fala.isEmpty()) return mostrar(contexto, marca, "A rotina terminou", oQue, feito = true)
         val nova = Espera(marca, espera.n, fala, 0)
         esperas[marca] = nova
         if (cartaoDaResposta(espera.n, fala) == null || !atendente.vaiSozinho(escopo, espera.n, fala, LocalDateTime.now().hour)) {
@@ -247,11 +248,15 @@ object Atende {
 
     private fun avisos(contexto: Context) = contexto.getSystemService(NotificationManager::class.java)
 
-    private fun mostrar(contexto: Context, marca: String, titulo: String, texto: String, vararg botoes: Pair<String, String>) {
+    private fun mostrar(contexto: Context, marca: String, titulo: String, texto: String, vararg botoes: Pair<String, String>, feito: Boolean = false) {
         val avisos = avisos(contexto)
-        avisos.createNotificationChannel(NotificationChannel(CANAL, "Atendente", NotificationManager.IMPORTANCE_HIGH))
+        avisos.createNotificationChannel(NotificationChannel(CANAL, "Atendente: precisa de você", NotificationManager.IMPORTANCE_HIGH))
+        avisos.createNotificationChannel(NotificationChannel(FEITO, "Atendente: já resolvido", NotificationManager.IMPORTANCE_LOW))
+        // O Android junta os avisos parecidos num bloco fechado, e os botões somem. O que já foi feito fica quieto, em outro bloco.
+        val canal = if (feito) FEITO else CANAL
+        if (avisos.activeNotifications.any { it.tag == marca && it.id == AVISO && it.notification.channelId != canal }) avisos.cancel(marca, AVISO)
         val abre = PendingIntent.getActivity(contexto, 0, Intent(contexto, AtendenteActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        val aviso = Notification.Builder(contexto, CANAL).setSmallIcon(R.drawable.mascote_liso).setContentTitle(titulo).setContentText(texto)
+        val aviso = Notification.Builder(contexto, canal).setSmallIcon(R.drawable.mascote_liso).setContentTitle(titulo).setContentText(texto)
             .setStyle(Notification.BigTextStyle().bigText(texto)).setContentIntent(abre).setAutoCancel(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE).setCategory(Notification.CATEGORY_MESSAGE)
         for ((rotulo, acao) in botoes) {

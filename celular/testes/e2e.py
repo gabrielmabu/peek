@@ -1998,6 +1998,7 @@ def atendente(pessoa):
     def no_aviso(texto):
         return ate(lambda: texto in celular("dumpsys", "notification", "--noredact"))
 
+    recado("--ez", "limpar", "true")  # os avisos dos outros cenários: juntos, o Android esconde os botões
     deixar()
     parecer.update(responde=True, resposta="Entregamos sim, até sábado.", motivo="")
     chega("Maria Teste", "Entregam no sábado?")
