@@ -342,6 +342,34 @@ class Ferramentas(
     private fun JsonObjectBuilder.verAtendente() {
         put("atendente", Json.parseToJsonElement(escreverEscopo(memoria.escopo)))
         putJsonArray("rotinas") { memoria.rotinas.filterNot(::naoSeAgenda).forEach { add(it.nome) } }
+        val recado = memoria.recado
+        if (recado.vale(agora())) put("recado", "“${recado.texto}”, ${quandoFalado(recado.ate!!, agora()).let { "até $it" }}. Já foi para ${recado.quantos}")
+    }
+
+    /** Só liga com o toque dela num cartão que mostra o texto inteiro. Desligar não pede nada: sem recado, nada vai. */
+    private fun deixarRecado(d: Dados): String {
+        val texto = numaLinha(d.texto("mensagem"))
+        if (texto.isEmpty()) {
+            if (!memoria.recado.vale(agora())) throw NaoDeu("não há recado ligado")
+            memoria.recado = Recado()
+            agiu = true
+            concluiu = true
+            return "o recado está desligado"
+        }
+        if (celular.notificacoes() == null) throw NaoDeu(SEM_NOTIFICACOES)
+        erroDoRecado(texto)?.let { throw NaoDeu(it) }
+        val apps = d.lista("aplicativos").map(::escolherApp)
+        apps.firstOrNull { !Regras.conversa(it.pacote) }?.let { throw NaoDeu("${it.nome} não é de conversa") }
+        if (apps.isEmpty()) throw NaoDeu("diga em quais aplicativos")
+        val menos = d.lista("menos").map(::numaLinha).filter { it.isNotEmpty() }.distinct().take(100)
+        val novo = Recado(texto, apps.map { it.pacote }.toSet(), lerAte(d.texto("ate"), agora()), menos)
+        if (pessoa.autorizar(cartaoDoRecado(novo, apps.map { it.nome }, agora(), memoria.escopo.pronto)) == Resposta.NAO) throw NaoDeu("a pessoa não quis. Pergunte o que mudar")
+        celular.pessoaTocou()
+        if (!novo.vale(agora())) throw NaoDeu("a hora de acabar já passou")
+        memoria.recado = novo.copy(desde = System.currentTimeMillis())
+        agiu = true
+        concluiu = true
+        return "o recado está ligado, e se desliga sozinho ${quandoFalado(novo.ate!!, agora())}. Ela pode apagar a tela. Se quiser desligar antes, é em Atendente, na tela do Piko"
     }
 
     private fun prepararAtendente(d: Dados): String {
@@ -357,7 +385,7 @@ class Ferramentas(
         if (palavra.isNotEmpty() && normalizar(palavra).length < 3) throw NaoDeu("a palavra é curta demais, e pegaria quem ela não quer")
         val novo = Escopo(true, texto, apps.map { it.pacote }.toSet(), d.sim("sozinho"), nomes("contatos"), hora("de"), hora("ate"), palavra, pedidoDoCliente(d), nomes("nunca"))
         if (apps.isEmpty()) throw NaoDeu("diga em quais aplicativos")
-        if (!novo.escolheu) throw NaoDeu("diga quem atender: uma palavra do nome ou uma lista. Os contatos pessoais dela não podem entrar sem ela saber")
+        if (!novo.escolheu) throw NaoDeu("diga quem atender: uma palavra do nome ou uma lista. Os contatos pessoais dela não podem entrar sem ela saber. Se ela só quer avisar a todos que está ocupada, use deixar_recado")
         if (pessoa.autorizar(cartaoDoEscopo(novo, apps.map { it.nome })) == Resposta.NAO) throw NaoDeu("a pessoa não quis. Pergunte o que mudar. O atendente ficou como estava")
         celular.pessoaTocou()
         memoria.escopo = novo
@@ -580,6 +608,7 @@ class Ferramentas(
             "responder_notificacao" -> put("feito", responder(d.texto("notificacao"), d.texto("mensagem")))
             "ver_atendente" -> verAtendente()
             "preparar_atendente" -> put("feito", prepararAtendente(d))
+            "deixar_recado" -> put("feito", deixarRecado(d))
             "sair_de_cena" -> put("feito", sairDeCena(d.texto("app"), d.texto("copiar"), d.texto("valor")))
         }
         return null
@@ -1631,6 +1660,6 @@ class Ferramentas(
         private val ENTRE_OS_DOIS = Regex("photopicker|providers\\.media|documentsui|intentresolver|permissioncontroller|systemui|inputmethod|^android$")
         val SO_OLHAM = setOf("ver_tela", "olhar", "procurar_contato", "procurar_arquivos", "esperar", "esperar_pessoa", "lembrar", "ver_rotina", "ler_lista", "ver_notificacoes", "ver_atendente")
         private val DA_AULA = setOf("ensinar_rotina", "ver_rotina")
-        private val SEM_TELA = setOf("ver_atendente", "preparar_atendente", "ler_lista", "ver_notificacoes", "responder_notificacao", "quando_acontecer", "procurar_contato", "procurar_arquivos", "apagar_arquivos", "ajustar", "olhar", "lembrar", "sair_de_cena", "ensinar_rotina", "ver_rotina", "agendar", "agendados")
+        private val SEM_TELA = setOf("ver_atendente", "preparar_atendente", "deixar_recado", "ler_lista", "ver_notificacoes", "responder_notificacao", "quando_acontecer", "procurar_contato", "procurar_arquivos", "apagar_arquivos", "ajustar", "olhar", "lembrar", "sair_de_cena", "ensinar_rotina", "ver_rotina", "agendar", "agendados")
     }
 }

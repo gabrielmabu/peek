@@ -580,7 +580,7 @@ class Conector(
             "compartilhar_arquivos" to "Preparar o envio de arquivos", "apagar_arquivos" to "Mandar para a lixeira", "ajustar" to "Lanterna, som e música",
             "olhar" to "Ver a tela como imagem", "tocar_em" to "Tocar num ponto", "esperar" to "Esperar a tela", "esperar_pessoa" to "Esperar a pessoa",
             "lembrar" to "Guardar uma preferência", "agendar" to "Agendar", "agendados" to "Ver o que está agendado",
-            "quando_acontecer" to "Começar algo sozinho", "ver_notificacoes" to "Ler as notificações", "responder_notificacao" to "Responder uma notificação", "ensinar_rotina" to "Aprender uma rotina", "ver_rotina" to "Ver uma rotina", "ver_atendente" to "Ver como o atendente trabalha", "preparar_atendente" to "Preparar o atendente", "sair_de_cena" to "Abrir o banco e se desligar", ANOTAR to "Anotar um passo", PERGUNTAR to "Perguntar à pessoa", TERMINAR to "Contar como ficou",
+            "quando_acontecer" to "Começar algo sozinho", "ver_notificacoes" to "Ler as notificações", "responder_notificacao" to "Responder uma notificação", "ensinar_rotina" to "Aprender uma rotina", "ver_rotina" to "Ver uma rotina", "ver_atendente" to "Ver como o atendente trabalha", "preparar_atendente" to "Preparar o atendente", "deixar_recado" to "Deixar um recado de ausência", "sair_de_cena" to "Abrir o banco e se desligar", ANOTAR to "Anotar um passo", PERGUNTAR to "Perguntar à pessoa", TERMINAR to "Contar como ficou",
         )
         private val SO_LE = Ferramentas.SO_OLHAM - "lembrar" + setOf(PERGUNTAR, TERMINAR)
         private val MUDA = setOf("responder_notificacao", "tocar", "tocar_em", "escrever", "rolar", "apagar_arquivos") // o toque pode ser num botão que envia ou apaga

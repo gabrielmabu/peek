@@ -38,7 +38,10 @@ class PikoServico : AccessibilityService() {
             {
                 val pacote = frente()
                 atendimento?.jaAberto(pacote)
-                if (pacote.isEmpty() && tentativas > 1) olharEmVolta(tentativas - 1) else cheguei = true
+                if (pacote.isEmpty() && tentativas > 1) return@postDelayed olharEmVolta(tentativas - 1)
+                cheguei = true
+                // Um banco que abriu bem agora ainda não estava na frente quando olhei, e o anúncio dele eu deixei passar.
+                for (espera in listOf(700L, 2000L)) principal.postDelayed({ atendimento?.abriram(frente()) }, espera)
             },
             500,
         )

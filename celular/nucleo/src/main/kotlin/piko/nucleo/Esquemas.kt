@@ -250,6 +250,15 @@ val FERRAMENTAS: Map<String, Ferramenta> = linkedMapOf(
         "confirmacao" to texto("o que dizer ao cliente quando a rotina terminar, ou vazio. {quantidade} vira o número"),
     ),
     f(
+        "deixar_recado",
+        "Quando a pessoa vai dormir, dirigir ou ficar ocupada: responde a quem escrever com um recado fixo, uma vez para cada um, até a hora que ela disser. " +
+            "Serve para qualquer contato, menos grupos, com a tela apagada também. Abre um cartão, e só vale com o toque dela. Para conversar com clientes, é preparar_atendente.",
+        "mensagem" to texto("o recado curto, como ela falaria a um conhecido. Comece com Oi, {nome}! e o celular põe o nome de cada contato. Vazio desliga o que houver"),
+        "aplicativos" to lista("nomes, como WhatsApp"),
+        "ate" to texto("AAAA-MM-DDTHH:MM, a próxima vez que der a hora que ela disse, ou vazio para desligar"),
+        "menos" to lista("quem não deve receber, com o nome igual ao da notificação"),
+    ),
+    f(
         "sair_de_cena",
         "Para o banco que não abre com um assistente ligado. Desliga o Piko e só então abre o aplicativo, já com o Pix preenchido " +
             "quando o banco aceita, ou copiado para colar. A pessoa confere e confirma sozinha. É a última coisa do pedido.",

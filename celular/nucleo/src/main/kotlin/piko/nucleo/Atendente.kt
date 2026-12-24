@@ -58,7 +58,7 @@ data class PedidoDoCliente(
 }
 
 /** No WhatsApp o nome é o da agenda da pessoa. Com “~”, ou nos outros aplicativos, quem escolhe o nome é quem escreve. */
-private fun salvo(n: Notificacao) = "whatsapp" in n.app.pacote && !n.de.trimStart().startsWith("~")
+internal fun salvo(n: Notificacao) = "whatsapp" in n.app.pacote && !n.de.trimStart().startsWith("~")
 
 fun escreverEscopo(e: Escopo): String = buildJsonObject {
     put("ligado", e.ligado)

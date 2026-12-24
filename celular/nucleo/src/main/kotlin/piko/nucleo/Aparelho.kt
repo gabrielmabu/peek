@@ -162,6 +162,9 @@ interface Memoria {
     /** O que o atendente sabe e pode. Pelas ferramentas, só muda com o toque da pessoa num cartão que mostra tudo. */
     var escopo: Escopo
 
+    /** O recado de quem está ocupado. Também só o toque dela liga; desligar qualquer um pode. */
+    var recado: Recado
+
     /** O que começa por notificação ou por lugar. */
     var gatilhos: List<Gatilho>
 }

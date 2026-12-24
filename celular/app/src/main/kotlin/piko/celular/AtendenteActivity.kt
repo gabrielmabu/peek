@@ -16,8 +16,13 @@ import android.widget.Toast
 import piko.nucleo.App
 import piko.nucleo.Notificacao
 import piko.nucleo.PedidoDoCliente
+import piko.nucleo.Recado
 import piko.nucleo.Regras
+import piko.nucleo.erroDoRecado
 import piko.nucleo.naoSeAgenda
+import piko.nucleo.quandoFalado
+import piko.nucleo.recadoPara
+import java.time.LocalDateTime
 import kotlin.concurrent.thread
 
 /** O que o atendente sabe, onde responde e quando pode ir sozinho. Só o dedo da pessoa muda isto. */
@@ -43,6 +48,7 @@ class AtendenteActivity : Pagina() {
             false,
         )
         falta()
+        recado()
         val pode = e.texto.isNotBlank() && e.apps.isNotEmpty()
         val estado = when {
             e.pronto && !e.escolheu -> "Estou atendendo todo mundo. Para deixar de fora os contatos pessoais, diga abaixo quem atender."
@@ -84,6 +90,50 @@ class AtendenteActivity : Pagina() {
                 "produtos dele. Se isso for um problema, use uma chave paga. O que respondi fica no Registro, só neste celular.",
             false,
         )
+    }
+
+    /** O recado de quem está ocupado: o mesmo para todos, uma vez para cada um, e com hora para acabar. */
+    private fun recado() {
+        val r = config.recado
+        val agora = LocalDateTime.now()
+        if (r.vale(agora)) {
+            val texto = "“${recadoPara(r.texto, "Ana")}”\n\nVai uma vez para cada um que escrever, e se desliga ${quandoFalado(r.ate!!, agora)}. Já foi para ${r.quantos}. " +
+                "O atendente espera até lá."
+            return etapa("Recado ligado", texto, false, "Desligar o recado" to { config.recado = Recado(); refazer() }, pronta = true)
+        }
+        val conversas = Nomes(this).todos().filter { Regras.conversa(it.pacote) && "whatsapp" in it.pacote }.distinctBy { it.pacote }
+        if (conversas.isEmpty() || !OuvinteServico.permitido(this)) return
+        quadro {
+            addView(texto("Recado de ausência", 18f, forte = true))
+            addView(
+                texto(
+                    "Vai dormir ou ficar ocupado? Quem escrever no WhatsApp recebe este recado, uma vez cada um, até a hora que você disser. Grupos não. " +
+                        "{nome} vira o primeiro nome do contato na sua agenda.",
+                    16f, cor = Painel.CLARO,
+                ),
+                embaixo(4),
+            )
+            val campo = campo(r.texto.ifEmpty { "Oi, {nome}! Agora não consigo falar, mas te respondo assim que puder." }, "", 3)
+            addView(campo, embaixo(10))
+            addView(texto("Até as… (hora de 0 a 23)", 16f, cor = Painel.CLARO), embaixo(8))
+            val ate = campo("", "19", 1).apply { inputType = InputType.TYPE_CLASS_NUMBER }
+            addView(ate, embaixo(4))
+            addView(
+                pilula("Ligar o recado", forte = false).apply {
+                    setOnClickListener {
+                        val dito = piko.nucleo.numaLinha(campo.text)
+                        val hora = ate.text.toString().toIntOrNull()?.takeIf { it in 0..23 }
+                        val erro = erroDoRecado(dito) ?: if (hora == null) "diga até que hora, de 0 a 23" else null
+                        if (erro != null) return@setOnClickListener Toast.makeText(context, erro.replaceFirstChar { it.uppercase() }, Toast.LENGTH_LONG).show()
+                        val ja = LocalDateTime.now()
+                        val fim = ja.toLocalDate().atTime(hora!!, 0).let { if (it.isAfter(ja)) it else it.plusDays(1) }
+                        config.recado = Recado(dito, conversas.map { it.pacote }.toSet(), fim, desde = System.currentTimeMillis())
+                        refazer()
+                    }
+                },
+                embaixo(10),
+            )
+        }
     }
 
     private fun falta() {
