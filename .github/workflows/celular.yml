@@ -42,6 +42,7 @@ jobs:
           keytool -genkeypair -keystore outra.jks -storepass outra-chave -alias outra -keyalg RSA -dname CN=Outra -validity 10 2>/dev/null
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign --ks outra.jks --ks-pass pass:outra-chave --out teste/outputs/apk/versao-de-outro.apk teste/outputs/apk/versao-nova.apk
           ./gradlew --no-daemon :nucleo:test :app:lintDebug :app:assembleDebug :app:assembleRelease :mentira:assembleDebug
+          python3 testes/android_antigo.py "$ANDROID_HOME/platforms/android-36/data/api-versions.xml" nucleo/build/classes/kotlin/main
           cp app/build/outputs/apk/release/app-release.apk Piko-celular.apk
       - name: A ponte entre o Claude e o celular
         working-directory: .

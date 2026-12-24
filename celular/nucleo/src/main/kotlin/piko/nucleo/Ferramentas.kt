@@ -1196,6 +1196,7 @@ class Ferramentas(
         if ((quantasVao(botao) ?: quantas) != quantas) throw NaoDeu("$marcadas, mas o botão diz “${botao.nome}”. Veja o que mais está marcado antes de tocar nele")
         if (!celular.tocar(botao.no, false)) throw NaoDeu("$marcadas, mas a janela não aceitou o toque em “${botao.nome}”")
         celular.esperarQuieta()
+        for (i in 1..4) if (ler().itens.any(::ehFoto)) celular.dormir(500) else break // com muitas fotos, ela demora a fechar
         if (ler().itens.any(::ehFoto)) throw NaoDeu("$marcadas e toquei em “${botao.nome}”, mas a janela continua aberta. Veja a tela")
     }
 

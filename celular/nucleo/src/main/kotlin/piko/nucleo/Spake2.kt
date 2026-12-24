@@ -75,7 +75,7 @@ class Spake2(private val primeiro: Boolean, private val eu: ByteArray, private v
 
     private companion object {
         val UM: BigInteger = BigInteger.ONE
-        val DOIS: BigInteger = BigInteger.TWO
+        val DOIS: BigInteger = BigInteger.valueOf(2) // o BigInteger.TWO só existe do Android 13 em diante
         val P: BigInteger = UM.shiftLeft(255) - BigInteger.valueOf(19)
         val ORDEM: BigInteger = UM.shiftLeft(252) + BigInteger("27742317777372353535851937790883648493")
         val D: BigInteger = (BigInteger.valueOf(-121665) * BigInteger.valueOf(121666).modInverse(P)).mod(P)

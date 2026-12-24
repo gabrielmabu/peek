@@ -1457,14 +1457,21 @@ def preparar_celular(pessoa):
     conferir("a primeira tela oferece a preparação", tocar_na_tela("^Começar$"))
     fotografar("preparar-opcoes")
     conferir("sem as opções do desenvolvedor, é por elas que começa", tocar_na_tela("^Abrir “Sobre o telefone”"))
-    for _ in range(8):  # o número da versão é o último da página, que tem um relógio e por isso não se deixa ler
-        celular("input", "swipe", "500", "1900", "500", "500", "200")
-    time.sleep(1)
-    fotografar("preparar-sete")
-    for _ in range(7):
-        toque((400, 2185))
-    time.sleep(1)
-    ligou = celular("settings", "get", "global", "development_settings_enabled") == "1"
+    ligou = False
+    for _ in range(3):  # num emulador lento, o dedo que rola pode virar um toque e abrir outra página
+        time.sleep(4)
+        for _ in range(8):  # o número da versão é o último da página, que tem um relógio e por isso não se deixa ler
+            celular("input", "swipe", "900", "1900", "900", "500", "400")
+        time.sleep(1)
+        fotografar("preparar-sete")
+        for _ in range(7):
+            toque((400, 2185))
+        time.sleep(1)
+        ligou = celular("settings", "get", "global", "development_settings_enabled") == "1"
+        if ligou:
+            break
+        celular("input", "keyevent", "KEYCODE_HOME")
+        celular("am", "start", "-W", "-a", "android.settings.DEVICE_INFO_SETTINGS")
     conferir("sete toques mostram as opções do desenvolvedor", ligou)
     celular("input", "keyevent", "KEYCODE_HOME")
     celular("am", "start", "-W", "-n", f"{PIKO}/piko.celular.InicioActivity")

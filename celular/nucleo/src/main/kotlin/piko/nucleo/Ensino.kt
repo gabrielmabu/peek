@@ -117,7 +117,7 @@ class Ensino(val nome: String, private val memoria: Memoria, private val relogio
         ultima = relogio()
         val limpo = cortar(cobrir(numaLinha(texto)), 300)
         if (!aberto && normalizar(limpo).startsWith("nao ") && passos.isNotEmpty()) {
-            dito = "${passos.removeLast().dito.trimEnd('.')}. $limpo"
+            dito = "${passos.removeAt(passos.lastIndex).dito.trimEnd('.')}. $limpo"
             corrigindo = true
         } else {
             dito = if (aberto) "${dito.trimEnd('.')}. $limpo" else limpo
