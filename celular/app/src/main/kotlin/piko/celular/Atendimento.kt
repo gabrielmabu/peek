@@ -131,6 +131,7 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
         parar()
         principal.removeCallbacks(fecha)
         principal.removeCallbacks(vejaQuem)
+        principal.removeCallbacks(vejaPergunta)
         principal.removeCallbacks(atualiza)
         principal.removeCallbacks(agenda)
         principal.removeCallbacks(fimDaAula)
@@ -154,10 +155,15 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
     /** Um aplicativo veio para a frente: pelo ícone, por uma notificação ou por um link. */
     fun abriram(pacote: String) {
         darLugar(App(celular.nomes.de(pacote), pacote))
+        if (Regras.perguntaDoAndroid(pacote)) painel.perguntaDoAndroid = true
+        principal.removeCallbacks(vejaPergunta)
+        principal.postDelayed(vejaPergunta, 400)
         if (pacote != CLAUDE_DO_CELULAR && !conversa.conector.aberto && !painel.naConversa) return
         principal.removeCallbacks(vejaQuem)
         principal.postDelayed(vejaQuem, 400)
     }
+
+    private val vejaPergunta = Runnable { painel.perguntaDoAndroid = Regras.perguntaDoAndroid(servico.frente()) }
 
     /** A pessoa foi para a conversa com o Claude, ou saiu dela? Lá, quem digita é ela. */
     private val vejaQuem = Runnable {

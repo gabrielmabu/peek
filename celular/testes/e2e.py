@@ -1444,6 +1444,7 @@ def tocar_na_tela(padrao, vezes=5, menos=""):
 def preparar_celular(pessoa):
     """A instalação guiada, sem cabo: a pessoa pareia com o próprio celular e liga o Piko com um toque."""
     desligar()
+    recado("--ez", "ligar", "false")  # como quem acabou de instalar: ainda não o ligou nenhuma vez
     celular("pm", "revoke", PIKO, "android.permission.WRITE_SECURE_SETTINGS")
     celular("appops", "set", PIKO, "GET_USAGE_STATS", "default")
     celular("settings", "put", "global", "development_settings_enabled", "0")
@@ -1452,11 +1453,16 @@ def preparar_celular(pessoa):
     fotografar("preparar-inicio")
     conferir("a primeira tela oferece a preparação", tocar_na_tela("^Começar$"))
     fotografar("preparar-opcoes")
-    conferir("sem as opções do desenvolvedor, é por elas que começa", achar_na_tela("^Abrir “Sobre o telefone”")[0])
-    celular("settings", "put", "global", "development_settings_enabled", "1")  # as sete vezes que a pessoa toca
-    celular("input", "keyevent", "KEYCODE_BACK")
-    celular("am", "start", "-W", "-a", "android.settings.SETTINGS")  # é ao abrir que os ajustes veem que ela tocou
-    time.sleep(3)
+    conferir("sem as opções do desenvolvedor, é por elas que começa", tocar_na_tela("^Abrir “Sobre o telefone”"))
+    for _ in range(8):  # o número da versão é o último da página
+        celular("input", "swipe", "500", "1900", "500", "500", "200")
+    onde, _ = achar_na_tela("^número da versão|^build number")
+    fotografar("preparar-sete")
+    for _ in range(7):
+        toque(onde)
+    time.sleep(1)
+    ligou = celular("settings", "get", "global", "development_settings_enabled") == "1"
+    conferir("sete toques mostram as opções do desenvolvedor", ligou)
     celular("input", "keyevent", "KEYCODE_HOME")
     celular("am", "start", "-W", "-n", f"{PIKO}/piko.celular.InicioActivity")
     time.sleep(3)
@@ -1527,9 +1533,9 @@ def ensinar(pessoa):
     def tem(painel, *linhas):
         return all(any(linha in texto for texto in painel["textos"]) for linha in linhas)
 
-    pessoa.pedir("vou te ensinar a mandar o oi", iter(()))
+    pessoa.pedir("vou te ensinar a fazer o oi", iter(()))
     conferir("começa sem gastar IA", "primeiro passo" in (pessoa.terminar() or "") and not roteiro.recebido)
-    conferir("e mostra que está aprendendo", tem(aula(), "Aprendendo: mandar o oi"))
+    conferir("e mostra que está aprendendo", tem(aula(), "Aprendendo: fazer o oi"))
 
     pessoa.pedir("abre o Mensageiro Fictício", iter(()))
     conferir("faz na hora e pede o próximo", "E agora?" in (pessoa.terminar() or ""))
@@ -1576,11 +1582,11 @@ def ensinar(pessoa):
     lidas = []
 
     def repetir():
-        lidas.append((yield usar("ver_rotina", nome="mandar o oi")))
+        lidas.append((yield usar("ver_rotina", nome="fazer o oi")))
         yield tocar("Mais opções")
         yield "Pronto."
 
-    pessoa.pedir("manda o oi", repetir())
+    pessoa.pedir("faz o oi", repetir())
     cartao = pessoa.cartao()
     conferir(
         "depois da aula, a licença não vale mais", cartao and cartao["detalhes"].get("Vale até") == "o fim deste pedido"
@@ -1592,7 +1598,7 @@ def ensinar(pessoa):
     fotografar("ensinar-guardada")
     toque(onde)
     time.sleep(1)
-    pessoa.pedir("manda o oi", repetir())
+    pessoa.pedir("faz o oi", repetir())
     cartao = pessoa.cartao()
     pessoa.recusar(cartao)
     pessoa.terminar()

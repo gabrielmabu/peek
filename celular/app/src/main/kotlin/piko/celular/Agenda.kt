@@ -21,6 +21,7 @@ import java.time.ZoneId
  */
 object Agenda {
     private const val CANAL = "agenda"
+    private const val ESPERA = "espera" // o número de um agendado volta a ser usado: o aviso do que já foi não pode passar por este
     private const val PRIMEIRO_AVISO = 1000 // os números menores são dos outros avisos
 
     private fun relogio(contexto: Context) = contexto.getSystemService(AlarmManager::class.java)
@@ -76,25 +77,25 @@ object Agenda {
     /** Ainda não dá. Conto uma vez, e ela decide: desbloqueia, ou cancela na lista. */
     private fun esperar(contexto: Context, qual: Agendado) {
         val avisos = contexto.getSystemService(NotificationManager::class.java)
-        if (avisos.activeNotifications.any { it.id == PRIMEIRO_AVISO + qual.id }) return
+        if (avisos.activeNotifications.any { it.id == PRIMEIRO_AVISO + qual.id && it.tag == ESPERA }) return
         val falta = if (PikoServico.vivo == null) "Estou desligado. Me ligue, e eu faço." else "Desbloqueie o celular, e eu faço."
-        avisar(contexto, qual, if (qual.tipo == Agendado.Tipo.MENSAGEM) "Hora da mensagem para ${qual.para}" else "Hora de “${qual.texto}”", falta)
+        avisar(contexto, qual, if (qual.tipo == Agendado.Tipo.MENSAGEM) "Hora da mensagem para ${qual.para}" else "Hora de “${qual.texto}”", falta, ESPERA)
     }
 
     /** Sai da lista antes de ser feito: se algo falhar no meio, nada vai duas vezes. */
     fun tirar(contexto: Context, qual: Agendado) {
         Config(contexto).apply { agendados = agendados.filter { it.id != qual.id } }
-        contexto.getSystemService(NotificationManager::class.java).cancel(PRIMEIRO_AVISO + qual.id)
+        contexto.getSystemService(NotificationManager::class.java).cancel(ESPERA, PRIMEIRO_AVISO + qual.id)
     }
 
-    fun avisar(contexto: Context, qual: Agendado, titulo: String, texto: String) {
+    fun avisar(contexto: Context, qual: Agendado, titulo: String, texto: String, marca: String = "${System.currentTimeMillis()}") {
         val avisos = contexto.getSystemService(NotificationManager::class.java)
         avisos.createNotificationChannel(NotificationChannel(CANAL, "Agendados", NotificationManager.IMPORTANCE_HIGH))
         val abre = PendingIntent.getActivity(contexto, 0, Intent(contexto, InicioActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val aviso = Notification.Builder(contexto, CANAL).setSmallIcon(R.drawable.mascote_liso).setContentTitle(titulo).setContentText(texto)
             .setStyle(Notification.BigTextStyle().bigText(texto)).setContentIntent(abre).setAutoCancel(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE).setCategory(Notification.CATEGORY_REMINDER).build() // bloqueado, o nome e o texto não aparecem
-        avisos.notify(PRIMEIRO_AVISO + qual.id, aviso)
+        avisos.notify(marca, PRIMEIRO_AVISO + qual.id, aviso)
     }
 }
 

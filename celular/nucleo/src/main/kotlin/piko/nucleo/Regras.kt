@@ -276,11 +276,14 @@ object Regras {
         navegador(tela.pacote) && tela.itens.any { !it.naLista && (SITE_DO_CLAUDE.matches(it.valor) || SITE_DO_CLAUDE.matches(it.nome)) }
 
     /** Lugares em que o Piko nunca mexe. Devolve o motivo. */
+    /** A janela em que o Android pergunta à pessoa se instala ou permite algo. */
+    fun perguntaDoAndroid(pacote: String) = PACOTE_DO_SISTEMA.containsMatchIn(pacote)
+
     fun proibido(tela: Tela, meuPacote: String): String? = when {
         tela.pacote == meuPacote -> "os meus próprios ajustes são só com a pessoa"
         cofre(tela.app, tela.pacote) -> "não mexo em senhas nem em códigos de acesso"
         claude(tela) -> "na conversa com o Claude só a pessoa mexe"
-        PACOTE_DO_SISTEMA.containsMatchIn(tela.pacote) -> "permissão e instalação de aplicativo são só com a pessoa"
+        perguntaDoAndroid(tela.pacote) -> "permissão e instalação de aplicativo são só com a pessoa"
         else -> null
     }
 

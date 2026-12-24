@@ -90,6 +90,13 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
             mostrarMascote()
         }
 
+    /** O Android está perguntando se instala ou permite algo: o mascote taparia o botão. */
+    var perguntaDoAndroid = false
+        set(sim) {
+            field = sim
+            mostrarMascote()
+        }
+
     /** A pessoa está na conversa com o Claude. Embaixo, o painel taparia o campo onde ela escreve. */
     var naConversa = false
         set(sim) {
@@ -301,7 +308,7 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
     // --- o mascote e o lugar dele ---
 
     private fun mostrarMascote() {
-        mascote.visibility = if (!bloqueado && (fica || aberto)) View.VISIBLE else View.GONE
+        mascote.visibility = if (!bloqueado && (fica && !perguntaDoAndroid || aberto)) View.VISIBLE else View.GONE
     }
 
     private fun voltarParaCasa(voando: Boolean = true) {

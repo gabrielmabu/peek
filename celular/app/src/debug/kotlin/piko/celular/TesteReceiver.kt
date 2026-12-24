@@ -20,6 +20,7 @@ class TesteReceiver : BroadcastReceiver() {
         recado.getStringExtra("endereco")?.let { config.guardado.edit().putString("endereco", it).commit() }
         recado.getStringExtra("ficoLigadoEm")?.let { config.desligo = mapOf(it to false) }
         if (recado.hasExtra("peloNome")) config.peloNome = recado.getBooleanExtra("peloNome", false)
+        if (recado.hasExtra("ligar")) config.ligar = recado.getBooleanExtra("ligar", true)
         recado.getStringExtra("gravacao")?.let { Escuta.fonte = { Gravacao(File(it)) } }
         recado.getStringExtra("entende")?.let { Escuta.preferido = it }
         if (recado.hasExtra("fala")) config.fala = recado.getBooleanExtra("fala", true)
