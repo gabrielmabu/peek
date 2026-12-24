@@ -72,6 +72,16 @@ class ConversaTeste {
     }
 
     @Test
+    fun `nao manda ligar o que ja esta ligado`() {
+        for (plano in listOf(true, false)) {
+            assertTrue("ligue “Chamar pelo nome”" in comoPedir(boneco = false, plano = plano, peloNome = false))
+            val ligado = comoPedir(boneco = false, plano = plano, peloNome = true)
+            assertTrue("ligue" !in ligado && "diga “Piko”" in ligado, ligado)
+        }
+        assertTrue("Toque no boneco" in comoPedir(boneco = true, plano = true, peloNome = true))
+    }
+
+    @Test
     fun `cartao falado diz o que importa`() {
         val cartao = Cartao("Enviar?", listOf("Para" to "Maria Silva", "Mensagem" to "Chego às 8"))
         assertEquals("Enviar? Para: Maria Silva. Mensagem: Chego às 8.", cartao.falado())

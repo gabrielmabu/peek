@@ -25,7 +25,7 @@ from pathlib import Path
 
 PIKO = "io.github.gabrielmabu.piko"
 SERVICO = f"{PIKO}/piko.celular.PikoServico"
-BANCO, MENSAGEIRO = "br.ficticio.banco", "br.ficticio.mensageiro"
+BANCO, MENSAGEIRO, CLAUDE = "br.ficticio.banco", "br.ficticio.mensageiro", "com.anthropic.claude"
 PORTA, PONTE = 8765, 8766
 GRAVACAO = "/sdcard/Download/fala.pcm"
 FOTOS = Path(os.environ.get("FOTOS", "fotos"))
@@ -1104,6 +1104,12 @@ def pelo_nome(pessoa):
     dizer("Igor, que horas são?")
     dito = pessoa.terminar()
     conferir("depois de aprender, atende", dito and dito.startswith(("São ", "É ")))
+    toque(botao_da_pagina(pessoa, "Esquecer os nomes que aprendi"))
+    time.sleep(1)
+    celular("input", "keyevent", "KEYCODE_HOME")
+    time.sleep(1)
+    dizer("Igor, que horas são?")
+    conferir("esqueceu, e por esse nome não atende mais", not pessoa._proximo("fala", 10))
     recado("--ez", "peloNome", "false")
 
 
@@ -1272,6 +1278,15 @@ def volta_sozinho(pessoa):
     celular("cmd", "statusbar", "collapse")
     sair()
     fotografar("voltou")
+
+    # Do banco direto para o Claude, a volta também é rápida: é lá que a pessoa pede a próxima coisa.
+    print(adb("install", "-r", str(next(Path(sys.argv[1]).rglob("mentira-claude-debug.apk"))), segundos=180))
+    abrir("por um link")
+    inicio, comeco = len(pessoa.diario.linhas), time.monotonic()
+    celular("am", "start", "-n", f"{CLAUDE}/ficticio.ClaudeActivity")
+    conferir("foi do banco para o Claude, e o Piko voltou em segundos", voltou(pessoa, inicio, 20))
+    print(f"   VOLTOU em {time.monotonic() - comeco:.0f} s", flush=True)
+    adb("uninstall", CLAUDE)
 
     abrir("por um link")
     celular("am", "start", "-n", f"{MENSAGEIRO}/ficticio.MensageiroActivity")

@@ -20,9 +20,11 @@ import android.widget.LinearLayout
 import android.widget.Switch
 import piko.nucleo.App
 import piko.nucleo.Chamado
+import piko.nucleo.LINHA_DO_CABO
 import piko.nucleo.PARA_APRENDER
 import piko.nucleo.Regras
 import piko.nucleo.chamado
+import piko.nucleo.comoPedir
 import piko.nucleo.gastoEmReais
 import piko.nucleo.nomeOuvido
 import piko.nucleo.normalizar
@@ -178,7 +180,9 @@ class InicioActivity : Pagina() {
             escuta?.ultima?.takeIf { it.isNotEmpty() }?.let { "A última fala que ouvi começava com “$it”." }.orEmpty(),
             escuta?.problema.orEmpty(),
         )
-        etapa("Chamar pelo nome", explica.filter { it.isNotEmpty() }.joinToString(" "), false, "Ensinar a minha voz" to ::ensinarVoz, "Desligar" to trocar)
+        val esquecer = "Esquecer os nomes que aprendi" to { config.apelidos = emptySet(); refazer() }
+        val botoes = listOfNotNull("Ensinar a minha voz" to ::ensinarVoz, esquecer.takeIf { config.apelidos.isNotEmpty() }, "Desligar" to trocar)
+        etapa("Chamar pelo nome", explica.filter { it.isNotEmpty() }.joinToString(" "), false, *botoes.toTypedArray())
     }
 
     /** O reconhecimento escreve “Piko” de um jeito para cada voz. A pessoa diz três frases, e eu guardo como o meu nome chega na dela. */
@@ -316,10 +320,13 @@ class InicioActivity : Pagina() {
         val aberto = ajuste(Settings.Global.DEVELOPMENT_SETTINGS_ENABLED)
         AlertDialog.Builder(this).setTitle("Liberar pelo cabo").setMessage(
             "1. Nos ajustes do celular, em “Sobre o telefone”, toque sete vezes em $versao.\n\n2. $depuracao\n\n3. Ligue o cabo no computador e abra nele o " +
-                "arquivo voltar-sozinho.cmd. Aceite a pergunta que aparecer aqui no celular.\n\n4. Quando ele disser que deu certo, desligue a depuração.\n\n" +
+                "arquivo voltar-sozinho.cmd, com dois cliques. Colar o que está dentro dele não funciona: para colar, use a linha que eu mando no " +
+                "botão abaixo, no Prompt de Comando. Aceite a pergunta que aparecer aqui no celular.\n\n4. Quando ele disser que deu certo, desligue a depuração.\n\n" +
                 "Isso me deixa mudar ajustes do Android, e eu só uso para me ligar. Se você me desinstalar, a liberação acaba.",
         ).setPositiveButton(if (aberto) "Opções do desenvolvedor" else "Sobre o telefone") { _, _ ->
             abrir(Intent(if (aberto) Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS else Settings.ACTION_DEVICE_INFO_SETTINGS))
+        }.setNeutralButton("Mandar a linha") { _, _ ->
+            abrir(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, LINHA_DO_CABO), "Mandar para o computador"))
         }.setNegativeButton("Fechar", null).show()
     }
 
@@ -439,12 +446,8 @@ class InicioActivity : Pagina() {
         titulo("Como falar com ele")
         quadro {
             addView(texto(EXEMPLOS, 17f).apply { setLineSpacing(dp(6).toFloat(), 1f) })
-            val como = when {
-                config.boneco -> "Toque no boneco para falar. Segure para escrever ou desligar. Arraste para mudar de lugar."
-                config.ia == Config.PLANO -> "Peça assim na conversa com o Claude. Para falar direto comigo, mostre o boneco ou ligue “Chamar pelo nome”."
-                else -> "Para falar comigo, mostre o boneco ou ligue “Chamar pelo nome”."
-            }
-            addView(texto(como, 16f, cor = Painel.CLARO).apply { setPadding(0, dp(12), 0, 0) })
+            val peloNome = config.peloNome && Build.VERSION.SDK_INT >= Escuta.ANDROID
+            addView(texto(comoPedir(config.boneco, config.ia == Config.PLANO, peloNome), 16f, cor = Painel.CLARO).apply { setPadding(0, dp(12), 0, 0) })
         }
         lista.addView(View(this), LinearLayout.LayoutParams(1, dp(8)))
     }

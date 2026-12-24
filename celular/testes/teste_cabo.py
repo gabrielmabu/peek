@@ -1,6 +1,7 @@
 """O voltar-sozinho.cmd num Windows de verdade, com um celular de mentira no lugar do cabo. Só roda no Windows."""
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -31,15 +32,13 @@ class Cabo(unittest.TestCase):
         self.temp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.temp, ignore_errors=True)
 
-    def abrir(self, problema="", segundos=60):
+    def abrir(self, problema="", segundos=60, programa=("cmd", "/c", str(ARQUIVO))):
         ambiente = os.environ | {
             "TEMP": str(self.temp),
             "PEDIDOS": str(self.temp / "pedidos.txt"),
             "PROBLEMA": problema,
         }
-        feito = subprocess.run(
-            ["cmd", "/c", str(ARQUIVO)], env=ambiente, input=b"\r\n", capture_output=True, timeout=segundos
-        )
+        feito = subprocess.run(programa, env=ambiente, input=b"\r\n", capture_output=True, timeout=segundos)
         texto = (feito.stdout + feito.stderr).decode("utf-8", "replace")
         print(texto)
         pedidos = self.temp / "pedidos.txt"
@@ -60,6 +59,20 @@ class Cabo(unittest.TestCase):
         self.assertIn(f"-d shell pm grant {piko} android.permission.WRITE_SECURE_SETTINGS", pedidos)
         self.assertIn(f"-d shell appops set {piko} GET_USAGE_STATS allow", pedidos)
         self.assertEqual(pedidos[-1], "kill-server")
+
+    def test_a_linha_de_colar(self):
+        """A linha do LEIA-ME, no Prompt de Comando e no PowerShell. A internet vira uma pasta com espaço no nome."""
+        linha = re.search(r'^cmd /c ".*"$', (ARQUIVO.parent / "README.md").read_text(encoding="utf-8"), re.MULTILINE)[0]
+        linha, trocas = re.subn(r"https://\S+", ARQUIVO.resolve().as_uri(), linha)
+        self.assertEqual(trocas, 1)
+        self.temp /= "com espaço"
+        self.temp.mkdir()
+        self.fingir()
+        for programa in (linha, ["powershell", "-NoProfile", "-Command", linha]):
+            texto, pedidos = self.abrir(programa=programa)
+            self.assertIn("Pronto! Quando você abrir o banco, o Piko se desliga.", texto)
+            self.assertEqual(pedidos[-1], "kill-server")
+            (self.temp / "pedidos.txt").unlink()
 
     def test_o_celular_recusa(self):
         self.fingir()

@@ -139,8 +139,15 @@ Dinheiro só anda com o seu dedo: voz não serve, porque pode ser de outra pesso
 O Android só deixa um aplicativo se ligar de novo depois de uma liberação pelo cabo do computador, uma vez só. A tela
 **Como liberar** mostra onde fica a **Depuração USB** no seu celular.
 
-No Windows, baixe [voltar-sozinho.cmd](voltar-sozinho.cmd), abra e aceite a pergunta que aparece no celular. Se o
-Windows estranhar o arquivo, toque em **Mais informações** e **Executar assim mesmo**. No Mac e no Linux, com o
+No Windows, baixe [voltar-sozinho.cmd](voltar-sozinho.cmd), abra **com dois cliques** e aceite a pergunta que aparece no
+celular. Se o Windows estranhar o arquivo, toque em **Mais informações** e **Executar assim mesmo**. Colar o conteúdo dele
+no Prompt de Comando não funciona. Para colar, use esta linha, que baixa o arquivo e o abre:
+
+```
+cmd /c "cd /d %TEMP% && curl -fLo piko.cmd https://raw.githubusercontent.com/gabrielmabu/piko/celular-v0.4.0/celular/voltar-sozinho.cmd && piko.cmd"
+```
+
+No Mac e no Linux, com o
 [adb](https://developer.android.com/tools/releases/platform-tools):
 
 ```

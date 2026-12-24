@@ -1,5 +1,6 @@
 package piko.nucleo
 
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -52,6 +53,35 @@ class VoltaTeste {
     }
 
     @Test
+    fun `do banco direto para o Claude, volta em poucos segundos`() {
+        vai(0, "inicio", "banco")
+        vai(100, "banco", CLAUDE_DO_CELULAR)
+        assertFalse(volta(104))
+        assertTrue(volta(109))
+        // Voltou ao banco antes disso: continua fora.
+        vai(110, CLAUDE_DO_CELULAR, "banco")
+        assertFalse(volta(900))
+    }
+
+    @Test
+    fun `copiou a chave e foi ao Claude, conta desde que saiu do banco`() {
+        vai(0, "inicio", "banco")
+        vai(100, "banco", "whatsapp")
+        vai(105, "whatsapp", CLAUDE_DO_CELULAR)
+        assertFalse(volta(107))
+        assertTrue(volta(109))
+    }
+
+    @Test
+    fun `com o banco ao lado do Claude, espera`() {
+        vai(0, "inicio", "banco")
+        vai(10, "", CLAUDE_DO_CELULAR)
+        assertFalse(volta(900))
+        vai(900, "banco", "")
+        assertTrue(volta(909))
+    }
+
+    @Test
     fun `com o celular bloqueado, espera, e na volta ao banco continua fora`() {
         vai(0, "inicio", "banco")
         vai(100, "banco", "")
@@ -79,6 +109,12 @@ class VoltaTeste {
         assertFalse(volta(900))
         vai(900, "banco", "")
         assertTrue(volta(961))
+    }
+
+    @Test
+    fun `a linha do cabo no LEIA-ME e a mesma que o aplicativo manda`() {
+        assertTrue(LINHA_DO_CABO in File("../README.md").readText())
+        assertFalse('\n' in LINHA_DO_CABO)
     }
 
     @Test

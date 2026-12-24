@@ -3,7 +3,7 @@ plugins {
     kotlin("android")
 }
 
-// Dois aplicativos de mentira, para testar o Piko sem banco nem conversa de verdade.
+// Aplicativos de mentira, para testar o Piko sem banco nem conversa de verdade.
 android {
     namespace = "ficticio"
     compileSdk = 36
@@ -18,6 +18,7 @@ android {
     productFlavors {
         create("banco") { applicationId = "br.ficticio.banco" }
         create("mensageiro") { applicationId = "br.ficticio.mensageiro" }
+        create("claude") { applicationId = "com.anthropic.claude" } // só o nome é o dele, para testar a volta do banco
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

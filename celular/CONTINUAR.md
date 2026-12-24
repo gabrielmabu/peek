@@ -30,6 +30,10 @@ O [LEIA-ME](README.md) conta o que o aplicativo faz. As regras de código e de p
 
 ## O que falta, na ordem
 
+**Andamento** (o ramo desta conversa é `claude/busy-dirac-nmeg12`, que continua o `claude/pensive-curie-dbm6g9`):
+
+- Feito: 1 (volta em 8 segundos no Claude, com um Claude de mentira no cenário `volta_sozinho`), 6 e 8.
+
 **A próxima versão é a 0.4.0 (`versionCode` 4), nesta ordem** (lista fechada com a pessoa em 24/12):
 
 1. Volta em 8 segundos quando ela sai do banco direto para o Claude (seção 1).

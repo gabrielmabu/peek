@@ -85,6 +85,17 @@ fun semONome(texto: String, antes: String): String {
     return palavras.drop(maxOf(onde, 0)).joinToString(" ")
 }
 
+/** Como pedir algo ao Piko, conforme o que está ligado. */
+fun comoPedir(boneco: Boolean, plano: Boolean, peloNome: Boolean): String {
+    val nome = "diga “Piko” e o pedido, de uma vez"
+    val ligue = "mostre o boneco ou ligue “Chamar pelo nome”"
+    return when {
+        boneco -> "Toque no boneco para falar. Segure para escrever ou desligar. Arraste para mudar de lugar." + if (peloNome) " Ou $nome." else ""
+        plano -> "Peça assim na conversa com o Claude. Para falar direto comigo, ${if (peloNome) nome else ligue}."
+        else -> "Para falar comigo, ${if (peloNome) nome else ligue}."
+    }
+}
+
 /** O que a pessoa diz para eu saber como a voz dela chega ao reconhecimento. */
 val PARA_APRENDER = listOf("Piko, que horas são?", "Piko, abre o WhatsApp", "Piko, liga a lanterna")
 
