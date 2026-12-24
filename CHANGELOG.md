@@ -10,6 +10,7 @@
   uma rotina ensinada ao Piko, em vez de tentar o navegador do computador. As rotinas do computador são outra
   coisa, e ele não deve misturar as duas.
 - **O Claude faz a rotina na tela, e até o fim.** Antes de uma tarefa do dia a dia, ele é orientado a procurar a rotina ensinada, a
+  perguntar se é no celular quando não há uma e não está claro, a
   não gravar direto numa planilha por outro conector e a não parar antes do último passo.
 - **A lista de passos ficou pequena** e rola sozinha até o último, para você ver o aplicativo por baixo.
 
