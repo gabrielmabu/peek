@@ -493,6 +493,69 @@ class FerramentasTeste {
         assertEquals(listOf(10, 2), listOf(pessoa.avisos.size, pessoa.cartoes.size), "o décimo primeiro pergunta")
     }
 
+    private val pedir = Rotina("pedir material", listOf(Passo("envia a demanda", emptyList()), Passo("aprova a demanda", emptyList())))
+
+    private fun Ferramentas.verRotina(nome: String = "pedir material") = chamar("ver_rotina", """{"nome":"$nome"}""")
+
+    @Test
+    fun `na rotina, um sempre vale para a demanda inteira, com qualquer cliente e quantidade`() {
+        memoria.rotinas = listOf(pedir)
+        pessoa.resposta = Resposta.SEMPRE
+        val f = ferramentas("", demanda("50"))
+        f.verRotina()
+        val enviou = f.tocar("Enviar demanda")
+        assertEquals("Sempre nesta rotina, contando 3 segundos", pessoa.cartoes.single().sempre)
+        assertTrue("aprova a demanda" in enviou.texto, "lembra a IA do que falta")
+        pessoa.resposta = Resposta.NAO
+        // O Claude pausou e voltou em outro pedido: ainda é a mesma demanda.
+        f.novoPedido("", ouvi = false)
+        assertEquals("pedir material", f.pendente?.rotina?.nome)
+        celular.tela = demanda("50", "Aprovar")
+        assertFalse(f.tocar("Aprovar").erro)
+        f.terminou()
+        // Outra demanda, e a mesma de novo: nenhuma pergunta. A igual avisa.
+        for (quantidade in listOf("70", "50")) for (botao in listOf("Enviar demanda", "Aprovar")) {
+            f.novoPedido("")
+            f.verRotina()
+            celular.tela = demanda(quantidade, botao)
+            assertFalse(f.tocar(botao).erro, "$quantidade $botao")
+        }
+        assertEquals(1, pessoa.cartoes.size)
+        assertEquals(listOf(false, false, false, true, true), pessoa.avisos.map { "Atenção" in it.detalhes.toMap() })
+    }
+
+    @Test
+    fun `o sempre da rotina nao vale fora dela, em outro lugar, para dinheiro nem para apagar`() {
+        val outra = Rotina("contar material", listOf(Passo("salva", emptyList())))
+        memoria.rotinas = listOf(pedir, outra)
+        pessoa.resposta = Resposta.NAO
+        memoria.botoes = setOf("com.android.chrome\n$endereco\nrotina pedir material")
+        fun pergunta(tela: Foto, botao: String, rotina: String?) {
+            pessoa.cartoes.clear()
+            val f = ferramentas("", tela)
+            rotina?.let { f.verRotina(it) }
+            assertTrue("não autorizou" in f.tocar(botao).erroDito, "$botao $rotina")
+            assertEquals(1, pessoa.cartoes.size)
+        }
+        pergunta(demanda("50"), "Enviar demanda", null)
+        pergunta(demanda("50"), "Enviar demanda", "contar material")
+        pergunta(demanda("50", site = "outro.exemplo.com/form"), "Enviar demanda", "pedir material")
+        pergunta(demanda("50", "Excluir demanda"), "Excluir demanda", "pedir material")
+        pergunta(demanda("50", "Pagar"), "Pagar", "pedir material")
+        pergunta(demanda("50", antes = arrayOf(texto("Total"), texto("R$ 89,90"))), "Enviar demanda", "pedir material")
+        assertEquals(emptyList(), pessoa.avisos)
+        // Repetir a mesma demanda, sem ninguém ter pedido outra, continua perguntando. E cancelar continua valendo.
+        val f = ferramentas("", demanda("50"))
+        f.verRotina()
+        assertFalse(f.tocar("Enviar demanda").erro)
+        pessoa.cartoes.clear()
+        celular.tela = demanda("50")
+        assertTrue("não autorizou" in f.tocar("Enviar demanda").erroDito)
+        pessoa.deixa = false
+        celular.tela = demanda("60")
+        assertTrue("cancelou" in f.tocar("Enviar demanda").erroDito)
+    }
+
     @Test
     fun `dinheiro, apagar, publicar, termos e lugar desconhecido nunca vao sozinhos`() {
         pessoa.resposta = Resposta.SEMPRE

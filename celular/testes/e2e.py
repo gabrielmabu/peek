@@ -221,6 +221,17 @@ PAGINAS = {
     "/dentro": (Path(__file__).parent / "formulario.html").read_text(encoding="utf-8"),
 }
 PAGINAS["/demanda"] = PAGINAS["/dentro"].replace("Enviar pedido", "Enviar demanda")
+# O mesmo formulário com a fila de aprovação embaixo, que só tem algo depois do envio.
+FILA = """<p id="linha"></p><button id="aprovar" hidden onclick="aprovar()">Aprovar</button>
+<script>
+  const antes = enviar, fila = document.getElementById("linha"), botao = document.getElementById("aprovar")
+  enviar = () => { antes(); fila.textContent = "Pedido de " + valor("quantidade"); botao.hidden = false }
+  function aprovar() {
+    fetch("/enviado", { method: "POST", body: "aprovado " + fila.textContent })
+    botao.hidden = true
+  }
+</script>"""
+PAGINAS["/fila"] = PAGINAS["/demanda"].replace("</html>", FILA + "</html>")
 enviados = []
 atendidos = []  # o que o atendente mandou para a IA
 parecer = {}  # e o que ela responde
@@ -940,6 +951,47 @@ def botao_de_rotina(pessoa):
     fotografar("rotina-guardada")
     toque(onde)
     time.sleep(1)
+
+
+def rotina_inteira(pessoa):
+    """Na rotina que ela ensinou, um “sempre” vale para a demanda toda: enviar e aprovar, com qualquer quantidade."""
+    rotina = [{"nome": "pedir material", "passos": [{"dito": "envia", "feito": []}, {"dito": "aprova", "feito": []}]}]
+    recado("--es", "rotinas", em_base64(rotina))
+    enviados.clear()
+    lidos = []
+
+    def fazer(quantidade):
+        onde = f"http://{SITE}:{PORTA}/fila"
+        celular("am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", onde, "-p", navegador())
+        time.sleep(8)
+
+        def passos():
+            yield usar("ver_rotina", nome="pedir material")
+            yield escrever("Quantidade", quantidade)
+            lidos.append((yield tocar("Enviar demanda")))
+            yield usar("rolar", direcao="baixo", alvo="")
+            lidos.append((yield tocar("Aprovar")))
+            yield "Pronto."
+
+        pessoa.pedir(f"Na página do Chrome, pedir material com {quantidade}", passos())
+
+    fazer("50")
+    cartao = pessoa.cartao()
+    fotografar("rotina-inteira")
+    sempre = cartao and cartao["botoes"].get("Sempre nesta rotina, contando 3 segundos")
+    conferir("o cartão oferece o sempre da rotina", sempre and not enviados)
+    comeco = len(pessoa.diario.linhas)
+    toque(sempre)
+    pessoa.terminar()
+    conferir("a IA é lembrada do que falta", "aprova" in lidos[0])
+    conferir("enviou e aprovou com um sim só", len(enviados) == 2 and enviados[1] == "aprovado Pedido de 50")
+    fazer("60")
+    pessoa.terminar()
+    conferir("outra quantidade também vai até o fim", enviados[2:] and enviados[3:] == ["aprovado Pedido de 60"])
+    conferir("sem mais nenhum cartão", not pessoa.diario.procurar("PikoTeste", lambda t: t["tipo"] == "cartao", comeco))
+    toque(botao_da_pagina(pessoa, "Voltar a perguntar isto"))
+    time.sleep(1)
+    recado("--es", "rotinas", em_base64([]))
 
 
 def pagina(pessoa):
@@ -2207,6 +2259,7 @@ PARTES = {
         fotos,
         pagina,
         botao_de_rotina,
+        rotina_inteira,
         foto,
         arquivo,
     ],

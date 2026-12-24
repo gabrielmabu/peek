@@ -1,5 +1,15 @@
 # Novidades
 
+## Piko para celular 0.6.1
+
+- **Um “sempre” vale para a rotina inteira.** No cartão de enviar ou aprovar, dentro de uma rotina ensinada, aparece **Sempre nesta rotina,
+  contando 3 segundos**. Daí em diante ele envia e aprova até o fim, com qualquer cliente, quantidade ou data. Pedir de novo uma demanda
+  igual também vai, com um aviso e dez segundos para cancelar. Dinheiro e apagar continuam perguntando.
+- **Datas:** no navegador em que o toque só seleciona o campo, ele abre o calendário pelo desenho da ponta e marca o dia sozinho.
+- **O Claude é lembrado do que falta.** Depois de enviar, ele recebe o último passo da rotina, para não parar antes de aprovar. Se parar no
+  meio, o Piko avisa, e com “continua” ele segue de onde estava, sem refazer o que já foi.
+- **Campo escondido pelo teclado:** ele rola a página e preenche.
+
 ## Piko para celular 0.6.0
 
 - **Atendente.** Chega mensagem no WhatsApp ou no Instagram, e o Piko vê se está no que você deixou responder. Um aviso conta

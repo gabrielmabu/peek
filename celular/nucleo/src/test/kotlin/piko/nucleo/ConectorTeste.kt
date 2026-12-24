@@ -128,6 +128,21 @@ class ConectorTeste {
     }
 
     @Test
+    fun `quando o Claude para no meio da rotina, digo como seguir, e ele recebe o que ja foi feito`() {
+        memoria.rotinas = listOf(Rotina("abrir a loja", listOf(Passo("abre a loja", emptyList()), Passo("aprova", emptyList()))))
+        val c = conector(parado = 60)
+        c.pedir("ver_rotina", """{"nome":"abrir a loja"}""")
+        celular.efeitos["br.teste.loja"] = { celular.tela = foto("Loja", "br.teste.loja", botao("Pedidos")) }
+        c.pedir("abrir_app", """{"nome":"Loja"}""").let { assertFalse(it.erro, it.texto) }
+        esperar { !c.aberto }
+        assertTrue("diga “continua”" in presenca.falas.single(), presenca.falas.single())
+        val volta = json(c.pedir("ver_rotina", """{"nome":"abrir a loja"}""").texto).getValue("rotina_interrompida").jsonObject
+        assertTrue("Loja" in volta.getValue("conteudo_da_tela").toString())
+        c.pedir("terminar", """{"fala":"Abri a loja."}""")
+        assertNull(json(c.pedir("ver_tela").texto)["rotina_interrompida"], "terminou: o próximo é outro assunto")
+    }
+
+    @Test
     fun `sem chamada nova, o pedido fecha sozinho, e o que a pessoa disse nao se perde`() {
         val c = conector(parado = 80)
         c.pedir("ver_tela")

@@ -18,6 +18,7 @@ import android.widget.LinearLayout
 import android.widget.Switch
 import piko.nucleo.App
 import piko.nucleo.Chamado
+import piko.nucleo.DA_ROTINA
 import piko.nucleo.PARA_APRENDER
 import piko.nucleo.Regras
 import piko.nucleo.chamado
@@ -461,7 +462,7 @@ class InicioActivity : Pagina() {
         botoes.sorted().forEach { botao ->
             val (pacote, lugar, nome) = botao.split("\n")
             etapa(
-                "Toca sem perguntar: ${nome.replaceFirstChar(Char::uppercase)}",
+                if (nome.startsWith(DA_ROTINA)) "Faz sem perguntar: ${nome.removePrefix(DA_ROTINA).replaceFirstChar(Char::uppercase)}" else "Toca sem perguntar: ${nome.replaceFirstChar(Char::uppercase)}",
                 "${Nomes(this).de(pacote)}, em ${lugar.take(60)}. Conto três segundos com o que foi preenchido na tela, e o botão de cancelar.",
                 false, "Voltar a perguntar isto" to { config.botoes -= botao; refazer() },
             )

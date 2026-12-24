@@ -77,6 +77,8 @@ private val FALA_DE_BANCO = Regex("\\b(?:pix|banco|transfer\\w*|pag(?:a|ar|ue|am
 private const val DIRETO_PARA = 3 // pessoas
 private const val DIRETO_VALE = 600_000L
 private const val BOTOES_SEGUIDOS = 10 // toques sem perguntar, nesse mesmo tempo
+private const val MAX_FEITO_NA_ROTINA = 30
+private const val ROTINA_VALE = 600_000L // tanto tempo sem agir, e a rotina de antes não é mais assunto
 private const val CONTINUA = "a mensagem continua escrita no campo: ela não foi enviada. Veja se há outro botão de enviar, ou peça para a pessoa tocar nele, com esperar_pessoa"
 
 /** Número no formato do WhatsApp. Sem código de país, assume o Brasil. */
@@ -143,7 +145,26 @@ class Ferramentas(
     private val foiDireto = mutableMapOf<String, Long>() // para quem mandei sem perguntar, e quando
     private val jaToquei = mutableMapOf<String, Long>() // o botão e o que havia no formulário, e quando
 
+    /** A rotina de agora. O Claude faz uma pausa e volta em outro pedido, e ainda é ela. */
+    private var seguindo: Seguindo? = null
+        get() = field?.takeIf { relogio() - it.ultima < ROTINA_VALE }
+
+    /** A rotina que ficou pelo meio no pedido de antes. */
+    var pendente: Seguindo? = null
+        private set
+
+    /** O nome da rotina que está sendo feita, ou vazio. */
+    val naRotina get() = seguindo?.rotina?.nome.orEmpty()
+    private var lembrete = ""
+
+    /** A IA disse que terminou: o que vier agora é outro assunto. */
+    fun terminou() {
+        seguindo = null
+        pendente = null
+    }
+
     fun novoPedido(texto: String, ouvi: Boolean = true) {
+        pendente = seguindo?.takeIf { it.feito.isNotEmpty() }
         pedido = texto
         this.ouvi = ouvi
         agiu = false
@@ -215,6 +236,11 @@ class Ferramentas(
         val inicio = System.nanoTime()
         val saida = tentar(nome, dados, ultima)
         anotarNaAula(nome, dados, saida)
+        seguindo?.let {
+            it.ultima = relogio()
+            val fez = ((lerJson(saida.texto))?.get("feito") as? JsonPrimitive)?.content.orEmpty()
+            if (!saida.erro && fez.isNotEmpty() && nome !in SO_OLHAM && nome !in setOf("rolar", "tecla") && it.feito.size < MAX_FEITO_NA_ROTINA) it.feito += cortar(esconderCodigos(discreto(fez)), 120)
+        }
         aoFazer(nome, dados, saida, (System.nanoTime() - inicio) / 1_000_000)
         return saida
     }
@@ -461,26 +487,35 @@ class Ferramentas(
 
     // --- ensinar ---
 
+    private fun lerJson(texto: String) = try {
+        Json.parseToJsonElement(texto) as? JsonObject
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+
     private fun JsonObjectBuilder.verRotina(nome: String) {
         val rotina = acharRotina(nome, memoria.rotinas)
-            ?: throw NaoDeu("a pessoa não ensinou “$nome”" + if (memoria.rotinas.isEmpty()) "" else ". Ela ensinou: ${memoria.rotinas.joinToString(", ") { it.nome }}")
+            ?: throw NaoDeu("a pessoa não ensinou “$nome”" + if (memoria.rotinas.isEmpty()) "" else ". Ela ensinou: ${memoria.rotinas.joinToString(", ") { it.nome }}. Se for a mesma tarefa com outro nome, chame com esse, sem perguntar")
+        if (rotina.passos.isNotEmpty()) seguindo = Seguindo(rotina, relogio())
         put("rotina", rotina.nome)
         putJsonArray("passos_dela") { rotina.passos.forEachIndexed { n, passo -> add("${n + 1}. ${passo.dito}") } }
         // O rastro traz nomes que estavam na tela daquela vez: é dado, como o resto dela.
         putJsonArray("conteudo_da_tela") { rotina.passos.forEachIndexed { n, passo -> if (passo.feito.isNotEmpty()) add("${n + 1}: ${passo.feito.joinToString("; ")}") } }
-        put("aviso", "siga os passos na tela, na ordem e até o último, com o que ela mudou agora. Não troque nenhum por outro conector, como uma planilha. A tela pode estar diferente daquela vez. Enviar, pagar e apagar pedem o cartão de novo")
+        put("aviso", "siga os passos na tela, na ordem e até o último, com o que ela mudou agora. Não troque nenhum por outro conector, como uma planilha. A tela pode estar diferente daquela vez. Se for preciso perguntar algo antes de enviar ou aprovar, quem pergunta é o celular: não pergunte nem pare, só faça")
     }
 
     private fun tentar(nome: String, dados: JsonObject, ultima: Boolean): Saida {
         val ferramenta = FERRAMENTAS[nome] ?: return Saida("essa ferramenta não existe", true)
         ferramenta.problema(dados)?.let { return Saida(it, true) }
         var foto: Imagem? = null
+        lembrete = ""
         return try {
             if (celular.pessoaTocou() && nome !in SO_OLHAM) {
                 throw NaoDeu("a pessoa tocou na tela agora. Veja como ficou antes de continuar")
             }
             val resposta = buildJsonObject {
                 foto = fazer(nome, Dados(dados))
+                if (lembrete.isNotEmpty()) put("rotina", lembrete)
                 // No meio de uma sequência, a tela só gastaria leitura: a da última ação é que vale.
                 if (nome !in SEM_TELA && ultima) {
                     celular.esperarQuieta()
@@ -623,7 +658,7 @@ class Ferramentas(
         val tela = ler()
         if (tela.foto.bloqueado) throw NaoDeu("o celular está bloqueado")
         tela.itens.firstOrNull { it.id == alvo }?.let { return tela to it }
-        if (Regex("t\\d+").matches(alvo)) throw NaoEsta("$alvo não está mais na tela")
+        if (Regex("t\\d+").matches(alvo)) throw NaoEsta("$alvo não está mais na tela. Pode ter ficado atrás do teclado: role ou use o nome")
         val nome = normalizar(alvo)
         val usaveis = tela.itens.filter { it.tipo != Tipo.LISTA && nome.isNotEmpty() }
         val iguais = usaveis.filter { normalizar(it.nome) == nome }.ifEmpty { usaveis.filter { contem(nome, it.nome) } }
@@ -718,19 +753,26 @@ class Ferramentas(
             return
         }
         val este = "${juizo.botao}\n${cartao.prova}"
-        if (juizo.botao.isNotEmpty() && juizo.botao in memoria.botoes && novidade(este)) {
-            if (!pessoa.avisar(cartao)) throw NaoDeu("a pessoa cancelou. Não tente de novo: pergunte o que mudar")
+        // Numa rotina, o sim dela vale para a demanda inteira: o que muda de uma vez para outra é só o que foi preenchido.
+        val rotina = seguindo?.takeIf { juizo.botao.isNotEmpty() }
+        val chave = rotina?.chave(juizo.botao) ?: juizo.botao
+        val deixou = juizo.botao.isNotEmpty() && (chave in memoria.botoes || juizo.botao in memoria.botoes)
+        // A mesma demanda pedida de novo é uma escolha dela, e só ganha mais tempo para cancelar. Repetida dentro de um pedido, é engano da IA.
+        val outraVez = chave in memoria.botoes && rotina != null && jaToquei[este]?.let { it < rotina.desde } == true && jaToquei.size < BOTOES_SEGUIDOS
+        if (deixou && (novidade(este) || outraVez)) {
+            val aviso = if (outraVez) cartao.com("Atenção" to "é igual ao que enviei há pouco") else cartao
+            if (!pessoa.avisar(aviso, if (outraVez) 10 else 3)) throw NaoDeu("a pessoa cancelou. Não tente de novo: pergunte o que mudar")
             if (celular.pessoaTocou()) throw NaoDeu("a pessoa mexeu na tela antes do toque, e ele não foi dado. Veja como ficou e pergunte se é para seguir")
             jaToquei[este] = relogio()
             return
         }
-        when (pessoa.autorizar(cartao)) {
+        when (pessoa.autorizar(if (rotina == null) cartao else cartao.comSempre("Sempre nesta rotina, contando 3 segundos"))) {
             Resposta.NAO -> throw NaoDeu("a pessoa não autorizou. Não tente de novo: pergunte o que mudar")
             Resposta.SEMPRE -> if (juizo.direto) {
                 memoria.diretos += tela.pacote
                 memoria.liberados += tela.pacote
             } else if (juizo.botao.isNotEmpty()) {
-                memoria.botoes += juizo.botao
+                memoria.botoes += chave
             }
             Resposta.SIM -> Unit
         }
@@ -762,6 +804,7 @@ class Ferramentas(
     private fun anotarConclusao(juizo: Juizo) {
         agiu = true
         if (juizo.conclui) concluiu = true
+        if (juizo.conclui && juizo.botao.isNotEmpty()) lembrete = seguindo?.lembrete().orEmpty()
     }
 
     // --- mexer na tela ---
@@ -852,9 +895,22 @@ class Ferramentas(
         return "toquei em ${cortar(item?.nome.orEmpty().ifEmpty { dito }, 60)}"
     }
 
+    /** O teclado aberto cobre a parte de baixo, e às vezes só o nome do campo fica à vista. O campo está logo abaixo. */
+    private fun acharCampo(alvo: String): Pair<Tela, Item> {
+        val achado = achar(alvo)
+        val lista = achado.first.itens.filter { it.tipo == Tipo.LISTA }.maxByOrNull { it.no.caixa.largura.toLong() * it.no.caixa.altura }
+        if (achado.second.tipo != Tipo.TEXTO || lista == null || !celular.rolar(lista.no, Direcao.BAIXO)) return achado
+        celular.esperarQuieta()
+        return try {
+            procurar(alvo)
+        } catch (_: NaoDeu) {
+            achado
+        }
+    }
+
     /** Põe um valor num campo. A IA só diz qual: lidar com a lista e o calendário de cada aplicativo é daqui. */
     private fun escrever(alvo: String, texto: String, enter: Boolean): String {
-        val (tela, campo) = achar(alvo)
+        val (tela, campo) = acharCampo(alvo)
         campoEscrito = campo.nome
         val dia = dia(texto)
         return when {
@@ -898,22 +954,33 @@ class Ferramentas(
         return "$recado e apertei Enter"
     }
 
-    /** Abre um campo que mostra uma lista ou um calendário. Se o primeiro toque não pega, o segundo é com o dedo. */
+    /**
+     * Abre um campo que mostra uma lista ou um calendário. Se o primeiro toque não pega, o segundo é com o dedo. Numa data, há navegador
+     * em que o toque só escolhe o campo, e o calendário abre pelo desenho na ponta direita.
+     */
     private fun abrirCampo(tela: Tela, campo: Item) {
         licenca(tela, campo, Gesto.TOCAR)
         exigirLigado(campo)
         val (item, _) = permitir(tela, campo, Gesto.TOCAR)
         val antes = ler().forma
-        for (comODedo in listOf(false, true)) {
-            if (comODedo) celular.tocarEm(item!!.no.caixa.x, item.no.caixa.y) else celular.tocar(item!!.no, false)
+        val data = campo.tipo == Tipo.DATA
+        for (vez in if (data) listOf(0, 2, 1) else listOf(0, 1)) {
+            if (vez == 0) {
+                celular.tocar(item!!.no, false)
+            } else {
+                val onde = (ler().itens.firstOrNull { it.id == campo.id } ?: item!!).no.caixa // o teclado pode ter mudado o lugar dele
+                celular.tocarEm(if (vez == 2) onde.direita - minOf(onde.altura, onde.largura) / 2 else onde.x, onde.y)
+            }
             agiu = true
             for (i in 1..7) {
                 celular.dormir(300)
-                if (ler().forma == antes) continue
+                val agora = ler()
+                if (agora.forma == antes || data && !mostraCalendario(agora.itens.map { it.nome })) continue
                 celular.esperarQuieta()
                 return
             }
         }
+        if (ler().forma != antes) return
         throw NaoDeu("toquei em “${cortar(campo.nome, 60)}”, e nada abriu. Peça para a pessoa escolher, com esperar_pessoa")
     }
 
@@ -992,7 +1059,7 @@ class Ferramentas(
         val pessoa = "Peça para a pessoa escolher, com esperar_pessoa"
         for (i in 0..MAX_MESES) {
             val agora = ler()
-            val mes = mesMostrado(agora.itens.map { it.nome }) ?: throw NaoDeu("abri “${cortar(campo.nome, 60)}”, mas não entendi o calendário. $pessoa")
+            val mes = mesMostrado(agora.itens.map { it.nome }, this.agora().toLocalDate()) ?: throw NaoDeu("abri “${cortar(campo.nome, 60)}”, mas não entendi o calendário. $pessoa")
             val alvo = YearMonth.from(dia)
             val dias = agora.itens.filter { it.tipo != Tipo.LISTA && !it.preenche && it.no.ligado }
             // O dia escrito com o mês é certo. Só o número pode ser do fim do mês anterior ou do começo do seguinte.

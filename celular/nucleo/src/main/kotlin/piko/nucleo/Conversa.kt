@@ -96,6 +96,7 @@ class Conversa(
                         resposta = atender(texto)
                     } finally {
                         if (resposta != null) {
+                            if (!pergunta(resposta)) ferramentas.terminou()
                             relator.acabou(ferramentas.vista())
                             trabalhando = false
                         }

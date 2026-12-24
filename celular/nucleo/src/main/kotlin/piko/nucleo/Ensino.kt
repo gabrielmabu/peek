@@ -49,6 +49,24 @@ fun acharRotina(nome: String, rotinas: List<Rotina>): Rotina? {
     return rotinas.firstOrNull { normalizar(it.nome) == procurado } ?: rotinas.filter { contem(nome, it.nome) || contem(it.nome, nome) }.singleOrNull()
 }
 
+/**
+ * A rotina que está sendo feita agora. `feito` é o que já rodou nela, para quem precisar continuar do meio. `lembrar` acompanha o botão
+ * que manda ou aprova: é logo depois dele que uma IA costuma achar que acabou.
+ */
+class Seguindo(val rotina: Rotina, val desde: Long) {
+    val feito = mutableListOf<String>()
+    var ultima = desde
+
+    /** O que reconhece esta rotina, neste lugar, entre os botões que a pessoa liberou. */
+    fun chave(botao: String) = "${botao.substringBeforeLast('\n')}\n$DA_ROTINA${normalizar(rotina.nome)}"
+
+    fun lembrete() = "este é um passo da rotina “${rotina.nome}”, que só acaba no último: “${rotina.passos.last().dito}”. Se ainda falta, continue agora, na tela, sem " +
+        "perguntar nem parar para contar. Se era o último, veja se deu certo e use terminar"
+}
+
+/** Como começa, na lista dos botões liberados, o nome de uma rotina inteira. Nenhum botão que eu aceite começa assim. */
+const val DA_ROTINA = "rotina "
+
 // Quem mandou fazer mais alguma coisa na mesma frase precisa da IA: “aprende a pagar a luz: abre o banco”.
 private val VOU_ENSINAR = Regex("(?:(?:piko|pico) )?(?:(?:eu )?(?:vou|quero) (?:te|lhe) ensinar|aprend[ae]) (?:a|como|como se|o|uma rotina chamada) (.+)")
 

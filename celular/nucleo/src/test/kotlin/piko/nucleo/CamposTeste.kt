@@ -1,6 +1,7 @@
 package piko.nucleo
 
 import java.time.LocalDate
+import java.time.YearMonth
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -130,6 +131,37 @@ class CamposTeste {
             assertEquals(LocalDate.parse(quando), dia(prazo), "$novo $quando")
             assertEquals("marquei ${escreverDia(LocalDate.parse(quando))}", saida.feito)
         }
+    }
+
+    @Test
+    fun `calendario que so abre pelo desenho da ponta tambem e marcado`() {
+        calendario(novo = true)
+        val abrir = celular.efeitos.getValue("Prazo")
+        // O toque só escolhe o campo: algo muda na página, que tem até umas datas, e o calendário não vem.
+        celular.efeitos["Prazo"] = { celular.tela = foto("Chrome", "com.android.chrome", *pagina().raizes.single().filhos.toTypedArray(), texto("Entregar até 24/12/2026")) }
+        val campo = ler(celular.tela).itens.first { it.tipo == Tipo.DATA }.no.caixa
+        celular.efeitos["${campo.direita - minOf(campo.altura, campo.largura) / 2},${campo.y}"] = abrir
+        assertEquals("marquei 30/12/2026", escrever("Prazo", "2026-12-30").feito)
+    }
+
+    @Test
+    fun `calendario sem o ano escrito e o mais perto de hoje`() {
+        val dias = (1..31).map { "Hoje Quinta-feira, $it de dezembro" }
+        assertEquals(YearMonth.of(2026, 12), mesMostrado(dias, LocalDate.of(2026, 12, 24)))
+        assertEquals(YearMonth.of(2027, 1), mesMostrado((1..31).map { "$it de janeiro" }, LocalDate.of(2026, 12, 24)))
+        assertTrue(mostraCalendario(dias) && mostraCalendario((1..31).map { "$it" }))
+        assertFalse(mostraCalendario(listOf("Executar até: 24/12/2026", "50", "7", "Aprovar")))
+    }
+
+    @Test
+    fun `campo atras do teclado aparece ao rolar`() {
+        fun com(vararg mais: No) = foto("Chrome", "com.android.chrome", No(caixa = Caixa(0, 0, 1080, 2000), rolavel = true, lista = true, filhos = listOf(texto("Quantidade"), *mais)))
+        celular.tela = com()
+        celular.efeitos["rolar"] = { celular.tela = com(campo("Quantidade", quantidade)) }
+        celular.efeitos["escrever Quantidade"] = { quantidade = "50"; celular.tela = com(campo("Quantidade", quantidade)) }
+        val saida = escrever("Quantidade", "50")
+        assertFalse(saida.erro, saida.texto)
+        assertTrue("escrever 50" in celular.feitos)
     }
 
     @Test

@@ -31,6 +31,9 @@ class Cartao(
     fun com(linha: Pair<String, String>) =
         if (linha in detalhes) this else Cartao(titulo, listOf(linha) + detalhes, avisos, soToque, sim, sempre, prova)
 
+    /** O mesmo cartão, com outro texto no botão de não perguntar mais. */
+    fun comSempre(texto: String) = Cartao(titulo, detalhes, avisos, soToque, sim, texto, prova)
+
     /** O título enquanto conto os segundos, quando não preciso perguntar. */
     fun contando(faltam: Long) = if (titulo.startsWith(TOCAR)) "Toco em ${titulo.removePrefix(TOCAR).removeSuffix("?")} em $faltam…" else "Envio em $faltam…"
 
