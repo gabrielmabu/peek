@@ -15,6 +15,7 @@ java {
 dependencies {
     api("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     testImplementation(kotlin("test"))
+    testImplementation("org.conscrypt:conscrypt-openjdk-uber:2.5.2") // o TLS do Android, para o celular de mentira do pareamento
 }
 
 tasks.test {

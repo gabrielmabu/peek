@@ -1402,6 +1402,101 @@ def na_tela(texto, menos="nenhum"):
     return (esquerda + direita) // 2, (cima + baixo) // 2
 
 
+def achar_na_tela(padrao, vezes=5):
+    """Como na_tela, com um padrão: o texto do Android muda de uma versão para a outra. Devolve o lugar e o texto."""
+    for _ in range(vezes):
+        celular("uiautomator", "dump", "/sdcard/tela.xml")
+        lido = celular("cat", "/sdcard/tela.xml")
+        for texto, *lados in re.findall(r'text="([^"]+)"[^>]* bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', lido):
+            if re.search(padrao, texto, re.IGNORECASE):
+                esquerda, cima, direita, baixo = map(int, lados)
+                return ((esquerda + direita) // 2, (cima + baixo) // 2), texto
+        time.sleep(2)
+    print("   NÃO ACHEI:", padrao, "em", re.findall(r'text="([^"]+)"', lido), flush=True)
+    return None, ""
+
+
+def tocar_na_tela(padrao, vezes=5):
+    onde, texto = achar_na_tela(padrao, vezes)
+    print("   TOCOU:", texto or f"nada como {padrao}", flush=True)
+    if onde:
+        toque(onde)
+        time.sleep(1.5)
+    return bool(onde)
+
+
+def preparar_celular(pessoa):
+    """A instalação guiada, sem cabo: a pessoa pareia com o próprio celular e liga o Piko com um toque."""
+    desligar()
+    celular("pm", "revoke", PIKO, "android.permission.WRITE_SECURE_SETTINGS")
+    celular("appops", "set", PIKO, "GET_USAGE_STATS", "default")
+    celular("settings", "put", "global", "development_settings_enabled", "0")
+    celular("am", "start", "-W", "-n", f"{PIKO}/piko.celular.InicioActivity")
+    time.sleep(4)
+    fotografar("preparar-inicio")
+    conferir("a primeira tela oferece a preparação", tocar_na_tela("^Começar$"))
+    fotografar("preparar-opcoes")
+    conferir("sem as opções do desenvolvedor, é por elas que começa", achar_na_tela("^Abrir “Sobre o telefone”")[0])
+    celular("settings", "put", "global", "development_settings_enabled", "1")  # as sete vezes que a pessoa toca
+    celular("input", "keyevent", "KEYCODE_BACK")
+    celular("am", "start", "-W", "-n", f"{PIKO}/piko.celular.InicioActivity")
+    time.sleep(3)
+    tocar_na_tela("^Começar$")
+    fotografar("preparar-parear")
+    conferir("com elas, vai direto para o pareamento", tocar_na_tela("^Abrir$"))
+    time.sleep(2)
+    fotografar("preparar-ajustes")
+
+    # Daqui em diante, o que a pessoa faz nos ajustes do Android.
+    celular("settings", "put", "global", "adb_wifi_enabled", "1")
+    time.sleep(3)
+    fotografar("preparar-rede")
+    tocar_na_tela("^(sempre )?permitir$|^allow$", 3)
+    if celular("settings", "get", "global", "adb_wifi_enabled") != "1":
+        celular("settings", "put", "global", "adb_wifi_enabled", "1")
+    tocar_na_tela(r"^depuração (por|sem) (wi-?fi|fio)$")
+    time.sleep(2)
+    fotografar("preparar-wifi")
+    conferir("chegou ao pareamento do Android", tocar_na_tela("parear.*código"))
+    _, codigo = achar_na_tela(r"^\d{6}$")
+    conferir("o Android mostra o código", codigo)
+    time.sleep(6)
+    celular("cmd", "statusbar", "expand-notifications")
+    time.sleep(2)
+    fotografar("preparar-aviso")
+    conferir("a notificação do Piko pede o código", tocar_na_tela("^digitar o código$"))
+    celular("input", "text", codigo)
+    fotografar("preparar-codigo")
+    celular("input", "keyevent", "KEYCODE_ENTER")
+
+    def liberado():
+        return "WRITE_SECURE_SETTINGS: granted=true" in celular("dumpsys", "package", PIKO)
+
+    limite = time.monotonic() + 60
+    while (
+        not (liberado() and "allow" in celular("appops", "get", PIKO, "GET_USAGE_STATS")) and time.monotonic() < limite
+    ):
+        time.sleep(2)
+    fotografar("preparar-fim")
+    print(adb("logcat", "-d", "-s", "Piko:W")[-600:], flush=True)
+    conferir("pareou e fez a liberação, sem cabo", liberado())
+    time.sleep(4)
+    conferir("e desligou a depuração por Wi-Fi", celular("settings", "get", "global", "adb_wifi_enabled") == "0")
+    conferir("a bateria não o desliga mais", PIKO in celular("cmd", "deviceidle", "whitelist"))
+    celular("cmd", "statusbar", "collapse")
+    celular("input", "keyevent", "KEYCODE_HOME")
+    celular("am", "start", "-W", "-n", f"{PIKO}/piko.celular.InicioActivity")
+    time.sleep(3)
+    tocar_na_tela("^Começar$")
+    fotografar("preparar-ligar")
+    inicio = len(pessoa.diario.linhas)
+    conferir("o segundo passo é um toque", tocar_na_tela("^Concordo, ligar$"))
+    conferir("e o Piko ligou, sem passar pelos ajustes", voltou(pessoa, inicio, 20))
+    time.sleep(2)
+    fotografar("preparar-pronto")
+    celular("pm", "revoke", PIKO, "android.permission.WRITE_SECURE_SETTINGS")
+
+
 def botao_da_pagina(pessoa, nome):
     """Abre a tela do Piko, rola até este botão e diz onde ele está."""
     celular("am", "start", "-W", "-n", f"{PIKO}/piko.celular.InicioActivity")
@@ -1460,6 +1555,7 @@ def entregue(_):
 PARTES = {
     "banco": [pix, pix_deslizando, pix_negado, golpe, correcao, escondido],
     "apps": [mensagem, direto, conector, falado, deitado, imagem, pessoa_no_meio, fotos, pagina, foto, arquivo],
+    "novidades": [preparar_celular],
     # os últimos no fim: eles desligam o Piko, e um troca o aplicativo de teste pelo que a pessoa instala
     "resto": [
         fechar,

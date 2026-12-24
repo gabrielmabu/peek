@@ -8,12 +8,13 @@ import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
+import android.provider.Settings.Global
 import android.provider.Settings.Secure
 
 /**
  * Como o Piko volta depois de se desligar para um banco abrir. O Android não deixa um aplicativo ligar sozinho o “Ver e tocar
- * na tela”, e faz bem: um vírus faria isso. A exceção é a pessoa liberar, uma vez só, com o celular no cabo do computador. É o
- * que faz o voltar-sozinho.cmd.
+ * na tela”, e faz bem: um vírus faria isso. A exceção é a pessoa liberar, uma vez só, pela depuração do Android: por Wi-Fi, com o
+ * PareadorServico, ou pelo cabo do computador, com o voltar-sozinho.cmd.
  */
 object Volta {
     /** Posso me ligar? */
@@ -31,6 +32,14 @@ object Volta {
         sozinha(contexto) -> "Volto sozinho quando você sair do banco"
         PikoServico.volumeLiga(contexto) -> "Para eu voltar, segure os dois botões de volume"
         else -> "Para eu voltar, abra o Piko"
+    }
+
+    /** A depuração só servia para a liberação. Quem ainda quiser usar liga de novo nos ajustes. */
+    fun desligarDepuracao(contexto: Context) = try {
+        Global.putInt(contexto.contentResolver, "adb_wifi_enabled", 0)
+        Global.putInt(contexto.contentResolver, Global.ADB_ENABLED, 0)
+    } catch (_: SecurityException) {
+        false
     }
 
     fun ligar(contexto: Context) {

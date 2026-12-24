@@ -3,9 +3,12 @@ package piko.celular
 import android.app.Activity
 import android.app.ActivityManager
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
+import android.net.Uri
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
@@ -99,6 +102,50 @@ abstract class Pagina : Activity() {
         }
     }
 
+    // --- o que mais de uma tela pede ao Android ---
+
+    protected fun tem(permissao: String) = checkSelfPermission(permissao) == PackageManager.PERMISSION_GRANTED
+
+    protected fun pedir(permissao: String) {
+        volta = true
+        requestPermissions(arrayOf(permissao), 1)
+    }
+
+    /** A pessoa acabou de permitir isto. */
+    protected open fun permitiram(permissao: String) = Unit
+
+    override fun onRequestPermissionsResult(codigo: Int, permissoes: Array<String>, respostas: IntArray) {
+        // Depois de dois “não”, o Android para de perguntar: só dá para liberar na página do aplicativo.
+        val negou = respostas.isNotEmpty() && respostas[0] != PackageManager.PERMISSION_GRANTED
+        if (negou && !shouldShowRequestPermissionRationale(permissoes[0])) abrir(paginaDoAplicativo())
+        refazer()
+        if (respostas.isNotEmpty() && !negou) permitiram(permissoes[0])
+    }
+
+    protected fun ajuste(nome: String) = Settings.Global.getInt(contentResolver, nome, 0) == 1
+
+    protected fun paginaDoAplicativo() = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+
+    protected fun abrirAcessibilidade() {
+        ligando = true
+        // O Android puro usa isto para mostrar onde o Piko está na lista. Os outros ignoram.
+        val eu = ComponentName(this, PikoServico::class.java).flattenToString()
+        val realce = Bundle().apply { putString(":settings:fragment_args_key", eu) }
+        abrir(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).putExtra(":settings:fragment_args_key", eu).putExtra(":settings:show_fragment_args", realce))
+    }
+
+    protected fun ajudaDaAcessibilidade() = quadro {
+        addView(texto("Apareceu “configuração restrita”?", 17f, forte = true))
+        addView(
+            texto(
+                "O Android trava isso em aplicativo que não veio da loja. Abra a página do Piko, toque nos três pontinhos no alto e em " +
+                    "“Permitir configurações restritas”. A opção só aparece depois de você tentar ligar uma vez.",
+                16f, cor = Painel.CLARO,
+            ).apply { setPadding(0, dp(4), 0, 0) },
+        )
+        addView(pilula("Abrir a página do Piko", forte = false).apply { setOnClickListener { abrir(paginaDoAplicativo()) } }, embaixo(14))
+    }
+
     protected fun embaixo(n: Int) = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(n) }
 
     protected fun texto(texto: String, tamanho: Float, cor: Int = Color.WHITE, forte: Boolean = false) = TextView(this).apply {
@@ -106,5 +153,10 @@ abstract class Pagina : Activity() {
         setTextColor(cor)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, tamanho)
         if (forte) typeface = Typeface.DEFAULT_BOLD
+    }
+
+    companion object {
+        /** A pessoa saiu daqui para ligar o serviço, e quer voltar quando ele ligar. */
+        var ligando = false
     }
 }

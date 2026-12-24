@@ -32,7 +32,9 @@ O [LEIA-ME](README.md) conta o que o aplicativo faz. As regras de código e de p
 
 **Andamento** (o ramo desta conversa é `claude/busy-dirac-nmeg12`, que continua o `claude/pensive-curie-dbm6g9`):
 
-- Feito: 1 (volta em 8 segundos no Claude, com um Claude de mentira no cenário `volta_sozinho`), 6 e 8.
+- Feito: 1 (volta em 8 segundos no Claude, com um Claude de mentira no cenário `volta_sozinho`), 6 e 8 (execução 51497377355, verde).
+- Item 2: escrito sem a libadb-android, que vive num site bloqueado aqui. O pareamento é próprio (`Spake2.kt`, `Adb.kt`), conferido contra o
+  `adb` do Google no `AdbTeste`; o TLS é o Conscrypt. Cenário `preparar_celular`, na parte nova `novidades`.
 
 **A próxima versão é a 0.4.0 (`versionCode` 4), nesta ordem** (lista fechada com a pessoa em 24/12):
 

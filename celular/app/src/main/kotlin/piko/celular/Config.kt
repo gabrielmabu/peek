@@ -104,6 +104,11 @@ class Config(contexto: Context) : Memoria, Gasto {
         get() = guardado.getBoolean("ligar", false)
         set(valor) = guardado.edit().putBoolean("ligar", valor).apply()
 
+    /** A pessoa não quis fazer a liberação: a preparação não insiste. */
+    var semLiberacao: Boolean
+        get() = guardado.getBoolean("semLiberacao", false)
+        set(valor) = guardado.edit().putBoolean("semLiberacao", valor).apply()
+
     /** Quem pensa aqui no celular. Com o plano, ninguém: o Claude pensa lá. */
     fun cerebro(gasto: Gasto = this): Cerebro? {
         if (ia == PLANO) return null

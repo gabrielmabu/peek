@@ -2,9 +2,7 @@ package piko.celular
 
 import android.Manifest
 import android.app.AlertDialog
-import android.content.ComponentName
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
@@ -20,7 +18,6 @@ import android.widget.LinearLayout
 import android.widget.Switch
 import piko.nucleo.App
 import piko.nucleo.Chamado
-import piko.nucleo.LINHA_DO_CABO
 import piko.nucleo.PARA_APRENDER
 import piko.nucleo.Regras
 import piko.nucleo.chamado
@@ -49,29 +46,17 @@ class InicioActivity : Pagina() {
         }
     }
 
-    /** Quem abre o Piko quer usar. Se ela liberou pelo cabo, ele se liga, a não ser que ela o tenha desligado pelo menu. */
+    /** Quem abre o Piko quer usar. Se ela fez a liberação, ele se liga, a não ser que ela o tenha desligado pelo menu. */
     override fun onResume() {
         if (PikoServico.vivo == null && config.ligar && Volta.liberada(this)) Volta.ligar(this)
         super.onResume()
     }
 
-    private fun pedir(permissao: String) {
-        volta = true
-        requestPermissions(arrayOf(permissao), 1)
-    }
-
-    override fun onRequestPermissionsResult(codigo: Int, permissoes: Array<String>, respostas: IntArray) {
-        // Depois de dois “não”, o Android para de perguntar: só dá para liberar na página do aplicativo.
-        val negou = respostas.isNotEmpty() && respostas[0] != PackageManager.PERMISSION_GRANTED
-        if (negou && !shouldShowRequestPermissionRationale(permissoes[0])) abrir(paginaDoAplicativo())
-        refazer()
-    }
-
-    private fun tem(permissao: String) = checkSelfPermission(permissao) == PackageManager.PERMISSION_GRANTED
-
     override fun montar() {
         cabecalho()
         titulo("Para começar")
+        val pronto = PikoServico.vivo != null && (Volta.sozinha(this) || config.semLiberacao)
+        if (!pronto) passo("Preparar o celular", "Dois passos, sem cabo e sem computador. Eu mostro um por vez.", false, "Começar", ::preparar)
         val plano = config.ia == Config.PLANO
         val escolhida = plano || config.temIa
         passo(
@@ -105,14 +90,6 @@ class InicioActivity : Pagina() {
         } else {
             passo("Ver e tocar na tela", "É o que deixa o Piko usar os aplicativos por você.", false, "Ligar", ::explicarAcessibilidade)
             if (!Volta.liberada(this)) ajudaDaAcessibilidade()
-        }
-        if (config.guardado.contains("ligar") && !Volta.liberada(this)) { // já me ligou uma vez, e vai ter de ligar de novo
-            passo(
-                "Cansou de me ligar toda vez?",
-                "O Android não me deixa fazer isso sozinho. Com uma liberação pelo cabo do computador, uma vez só, basta abrir o Piko, e eu também volto " +
-                    "sozinho depois do banco.",
-                null, "Como liberar", ::explicarCabo,
-            )
         }
         partidaAutomatica()?.let { tela ->
             etapa(
@@ -248,6 +225,13 @@ class InicioActivity : Pagina() {
 
     // --- o banco ---
 
+    private fun preparar() = abrir(Intent(this, PrepararActivity::class.java))
+
+    private fun liberar() {
+        config.semLiberacao = false
+        preparar()
+    }
+
     private fun comOBanco() {
         titulo("Com o seu banco")
         val desligo = config.desligo
@@ -278,12 +262,15 @@ class InicioActivity : Pagina() {
         passo(
             "Voltar sozinho",
             if (sozinha) "Uns segundos depois de você deixar o banco, eu me ligo de novo." else
-                "Para eu me ligar de novo quando você deixa o banco. O Android só permite isso depois de uma liberação com o celular no cabo do " +
-                    "computador, uma vez só.",
-            sozinha, "Como liberar", ::explicarCabo,
+                "Para eu me ligar de novo quando você deixa o banco. O Android só permite isso depois de uma liberação, uma vez só, sem cabo e sem " +
+                    "computador.",
+            sozinha, "Liberar", ::liberar,
         )
-        if (sozinha && ajuste(Settings.Global.ADB_ENABLED)) {
-            passo("Desligue a depuração USB", "A liberação já está feita, e há banco que também não abre com a depuração ligada.", false, "Abrir") { abrir(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
+        if (sozinha && (ajuste(Settings.Global.ADB_ENABLED) || ajuste("adb_wifi_enabled"))) {
+            passo("Desligue a depuração", "A liberação já está feita, e há banco que também não abre com a depuração ligada.", false, "Desligar") {
+                Volta.desligarDepuracao(this)
+                refazer()
+            }
         }
         val volume = PikoServico.volumeLiga(this)
         passo(
@@ -305,29 +292,6 @@ class InicioActivity : Pagina() {
             escolher(instalados[n], true)
             refazer()
         }.show()
-    }
-
-    private fun ajuste(nome: String) = Settings.Global.getInt(contentResolver, nome, 0) == 1
-
-    private fun explicarCabo() {
-        val xiaomi = Build.MANUFACTURER.equals("Xiaomi", ignoreCase = true)
-        val versao = if (xiaomi) "“Versão do MIUI” ou “Versão do SO”" else "“Número da versão”"
-        val depuracao = if (xiaomi) {
-            "Em “Configurações adicionais”, abra as “Opções do desenvolvedor” e ligue “Depuração USB” e também “Depuração USB (Configurações de segurança)”."
-        } else {
-            "Nas “Opções do desenvolvedor”, ligue “Depuração USB”."
-        }
-        val aberto = ajuste(Settings.Global.DEVELOPMENT_SETTINGS_ENABLED)
-        AlertDialog.Builder(this).setTitle("Liberar pelo cabo").setMessage(
-            "1. Nos ajustes do celular, em “Sobre o telefone”, toque sete vezes em $versao.\n\n2. $depuracao\n\n3. Ligue o cabo no computador e abra nele o " +
-                "arquivo voltar-sozinho.cmd, com dois cliques. Colar o que está dentro dele não funciona: para colar, use a linha que eu mando no " +
-                "botão abaixo, no Prompt de Comando. Aceite a pergunta que aparecer aqui no celular.\n\n4. Quando ele disser que deu certo, desligue a depuração.\n\n" +
-                "Isso me deixa mudar ajustes do Android, e eu só uso para me ligar. Se você me desinstalar, a liberação acaba.",
-        ).setPositiveButton(if (aberto) "Opções do desenvolvedor" else "Sobre o telefone") { _, _ ->
-            abrir(Intent(if (aberto) Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS else Settings.ACTION_DEVICE_INFO_SETTINGS))
-        }.setNeutralButton("Mandar a linha") { _, _ ->
-            abrir(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, LINHA_DO_CABO), "Mandar para o computador"))
-        }.setNegativeButton("Fechar", null).show()
     }
 
     // --- a IA ---
@@ -378,31 +342,9 @@ class InicioActivity : Pagina() {
             .setNegativeButton("Agora não", null).show()
     }
 
-    private fun abrirAcessibilidade() {
-        ligando = true
-        // O Android puro usa isto para mostrar onde o Piko está na lista. Os outros ignoram.
-        val eu = ComponentName(this, PikoServico::class.java).flattenToString()
-        val realce = Bundle().apply { putString(":settings:fragment_args_key", eu) }
-        abrir(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).putExtra(":settings:fragment_args_key", eu).putExtra(":settings:show_fragment_args", realce))
-    }
-
     /** A lista da Xiaomi de quem pode ficar ligado. Nos outros celulares ela não existe. */
     private fun partidaAutomatica() = Intent("miui.intent.action.OP_AUTO_START").addCategory(Intent.CATEGORY_DEFAULT).setPackage("com.miui.securitycenter")
         .takeIf { packageManager.resolveActivity(it, 0) != null }
-
-    private fun ajudaDaAcessibilidade() = quadro {
-        addView(texto("Apareceu “configuração restrita”?", 17f, forte = true))
-        addView(
-            texto(
-                "O Android trava isso em aplicativo que não veio da loja. Abra a página do Piko, toque nos três pontinhos no alto e em " +
-                    "“Permitir configurações restritas”. A opção só aparece depois de você tentar ligar uma vez.",
-                16f, cor = Painel.CLARO,
-            ).apply { setPadding(0, dp(4), 0, 0) },
-        )
-        addView(pilula("Abrir a página do Piko", forte = false).apply { setOnClickListener { abrir(paginaDoAplicativo()) } }, embaixo(14))
-    }
-
-    private fun paginaDoAplicativo() = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
 
     // --- o que ele guardou ---
 
@@ -453,9 +395,6 @@ class InicioActivity : Pagina() {
     }
 
     companion object {
-        /** A pessoa saiu daqui para ligar o serviço, e quer voltar quando ele ligar. */
-        var ligando = false
-
         private class Ia(val nome: String, val resumo: String, val pagina: String, val aviso: String)
 
         private val IAS = linkedMapOf(

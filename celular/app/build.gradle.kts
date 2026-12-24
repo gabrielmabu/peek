@@ -15,6 +15,7 @@ android {
         targetSdk = 36
         versionCode = 3
         versionName = "0.3.0"
+        ndk.abiFilters += setOf("arm64-v8a", "armeabi-v7a", "x86_64")
     }
     buildFeatures.buildConfig = true
     signingConfigs {
@@ -54,4 +55,5 @@ kotlin {
 
 dependencies {
     implementation(project(":nucleo"))
+    implementation("org.conscrypt:conscrypt-android:2.5.3") // o TLS que pareia com a depuração por Wi-Fi
 }

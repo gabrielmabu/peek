@@ -26,8 +26,8 @@ class PikoServico : AccessibilityService() {
         vivo = this
         pagina?.refazer()
         olharEmVolta(tentativas = 6)
-        if (InicioActivity.ligando) {
-            InicioActivity.ligando = false
+        if (Pagina.ligando) {
+            Pagina.ligando = false
             startActivity(Intent(this, InicioActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
     }

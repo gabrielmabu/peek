@@ -13,7 +13,7 @@
         android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
         tools:ignore="ScopedStorage,AllFilesAccessPolicy" />
 
-    <!-- Para voltar sozinho depois do banco. Só valem se a pessoa liberar pelo cabo do computador, com o voltar-sozinho.cmd. -->
+    <!-- Para voltar sozinho depois do banco. Só valem se a pessoa liberar pela depuração, por Wi-Fi ou pelo cabo. -->
     <uses-permission
         android:name="android.permission.WRITE_SECURE_SETTINGS"
         tools:ignore="ProtectedPermissions" />
@@ -94,6 +94,20 @@
             android:exported="false"
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <activity
+            android:name=".PrepararActivity"
+            android:exported="false"
+            android:label="Preparar o celular" />
+
+        <service
+            android:name=".PareadorServico"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Espera a pessoa abrir o pareamento da depuração por Wi-Fi e digitar o código" />
+        </service>
 
         <service
             android:name=".VoltaServico"
