@@ -10,9 +10,10 @@ O [LEIA-ME](README.md) conta o que o aplicativo faz. As regras de código e de p
 - **Ramo:** a 0.4.0 e a 0.5.0 estão no `main`, com o sim da pessoa. Os itens 12 e 13 saíram da lista por decisão dela.
 - **Entregue:** 0.3.0 (`versionCode` 3), montada do envio `31d5723`. Passou inteira no Android 11, 14 e 16 (execução
   51455765580).
-- **Ponte:** `https://piko-ponte.onrender.com`, serviço `piko-ponte`, no plano grátis do Render, publicada **deste ramo**, da
+- **Ponte:** `https://piko-ponte.onrender.com`, serviço `piko-ponte`, no plano grátis do Render, publicada do **`main`**, da
   pasta `celular/ponte`. Todo envio que mexe nessa pasta a publica de novo e derruba a conexão por uns instantes. Não faça isso
-  com a pessoa testando. Se o ramo mudar, é preciso apontar o serviço para o novo, em Settings > Branch. Não mexa nos outros
+  com a pessoa testando. O ramo vem de `celular/ponte/render.yaml`, pelo Blueprint `piko-ponte`,
+  sem sincronizar sozinho: para mudar, edite o arquivo e aplique o Blueprint. Não mexa nos outros
   serviços da conta.
 - **GitHub:** `celular.yml` testa em três Androids, três partes em cada. Um envio novo em `celular/**` cancela o que está rodando.
 
@@ -54,7 +55,8 @@ O [LEIA-ME](README.md) conta o que o aplicativo faz. As regras de código e de p
 - **Item 13, não feito:** a prova, no emulador, abriu um aplicativo numa segunda tela nos três Androids, mas só por ordem do `adb`. No celular
   dela, isso pede o Shizuku instalado e refeito a cada reinício, com a depuração ligada, e há banco que não abre assim. O aplicativo que ela abre
   na principal também não ganha uma segunda cópia: ele é um só. Não vale o que custa a ela.
-- **Ponte:** falta apontar o serviço do Render para o `main` (Settings > Branch), senão o Claude não vê as ferramentas novas.
+- **Ponte:** desde 24/12 o serviço do Render publica o `main`, com as 36 ferramentas. O Blueprint lê o `render.yaml` do ramo
+  `claude/pensive-hypatia-vqdids`; quando o arquivo chegar ao `main`, aponte o Blueprint para lá.
 
 **A próxima versão é a 0.4.0 (`versionCode` 4), nesta ordem** (lista fechada com a pessoa em 24/12):
 
