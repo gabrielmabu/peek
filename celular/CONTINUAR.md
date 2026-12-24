@@ -44,6 +44,15 @@ O [LEIA-ME](README.md) conta o que o aplicativo faz. As regras de código e de p
 - O boneco tapava o “Instalar” do Android: agora some enquanto o Android pergunta se instala ou permite algo.
 - **0.4.0 pronta:** envio `6f34fae`, execução 51526503117, verde nos três Androids. A conversa não pode criar Releases nem etiqueta (403): o APK foi
   para a pessoa, e é ela quem publica, com a etiqueta `celular-v0.4.0`. A linha do cabo só funciona depois disso.
+- **Itens 9 a 11, na 0.5.0:** `Gatilho.kt`, `Avisos.kt` e `ListaLonga.kt` no núcleo; `OuvinteServico.kt` e `Lugares.kt` no aplicativo. Testes
+  `AvisosTeste`, `ListaLongaTeste` e os cenários `lista_longa` e `notificacoes`. O lugar só foi testado no Android 14 e 16, com localização
+  de mentira.
+- **Item 12, não feito:** a prova foi ler a documentação. O Claude chama o conector a partir dos servidores da Anthropic, que não entram na rede do
+  Tailscale. Um endereço público precisaria do Funnel, e não achei documentação de que o aplicativo oficial do Tailscale para Android o faça.
+  A ponte continua.
+- **Item 13, não feito:** a prova, no emulador, abriu um aplicativo numa segunda tela nos três Androids, mas só por ordem do `adb`. No celular
+  dela, isso pede o Shizuku instalado e refeito a cada reinício, com a depuração ligada, e há banco que não abre assim. O aplicativo que ela abre
+  na principal também não ganha uma segunda cópia: ele é um só. Não vale o que custa a ela.
 - **Ponte:** falta apontar o serviço do Render para este ramo (Settings > Branch), senão o Claude não vê as ferramentas novas.
 
 **A próxima versão é a 0.4.0 (`versionCode` 4), nesta ordem** (lista fechada com a pessoa em 24/12):
@@ -222,7 +231,7 @@ ruff format --line-length 120 celular/testes celular/ponte && ruff check --line-
 python3 -m unittest celular/ponte/teste_ponte.py
 ```
 
-São 296 testes no núcleo e 14 na ponte, todos passando; o lint dá dois avisos conhecidos. Precisa de Java 21 e do SDK 36. Os
+São 310 testes no núcleo e 14 na ponte, todos passando; o lint dá dois avisos conhecidos. Precisa de Java 21 e do SDK 36. Os
 emuladores só rodam no GitHub. Quando um cenário falha, as fotos dele vêm no registro, em linhas `FOTO nome base64`:
 
 ```

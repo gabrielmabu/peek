@@ -1637,6 +1637,15 @@ def ensinar(pessoa):
     conferir("esqueceu pelo aplicativo", "não ensinou" in lidas[-1])
 
 
+def descer_ate_o_aviso(padrao):
+    """Abre as notificações. Com muitas, a que se procura fica abaixo, e a pessoa rola."""
+    celular("cmd", "statusbar", "expand-notifications")
+    time.sleep(2)
+    if not achar_na_tela(padrao, 2)[0]:
+        celular("input", "swipe", "500", "1700", "500", "700", "400")
+        time.sleep(1)
+
+
 def atualiza(pessoa):
     """Versão nova pelo Wi-Fi: a de outra chave é recusada, e a certa entra com a tela apagada, sem perder nada."""
     onde, apks = f"http://10.0.2.2:{PORTA}/versoes", Path(sys.argv[1])
@@ -1669,8 +1678,7 @@ def atualiza(pessoa):
         time.sleep(15)
         celular("input", "keyevent", "KEYCODE_WAKEUP")
         celular("wm", "dismiss-keyguard")
-        celular("cmd", "statusbar", "expand-notifications")
-        time.sleep(2)
+        descer_ate_o_aviso("toque para instalar|há uma versão nova")
         fotografar("atualiza-aviso")
         conferir("o aviso pede um toque", tocar_na_tela("toque para instalar|há uma versão nova"))
         if achar_na_tela("^configura|^settings$", 2)[0]:  # a primeira vez pede para confiar no Piko
@@ -1687,7 +1695,7 @@ def atualiza(pessoa):
     celular("wm", "dismiss-keyguard")
     conferir("e o Piko voltou a ficar ligado", voltou(pessoa, inicio, 40))
     conferir("com a liberação", "WRITE_SECURE_SETTINGS: granted=true" in celular("dumpsys", "package", PIKO))
-    celular("cmd", "statusbar", "expand-notifications")
+    descer_ate_o_aviso("o piko foi atualizado")
     conferir("e avisou", achar_na_tela("o piko foi atualizado")[0])
     fotografar("atualiza-pronto")
     celular("cmd", "statusbar", "collapse")
@@ -1887,31 +1895,6 @@ def lugar(combinar, avisou):
     celular("cmd", "location", "providers", "remove-test-provider", "fused")
 
 
-def segunda_tela(_):
-    """PROVA, sai depois: dá para um aplicativo trabalhar numa segunda tela enquanto a pessoa usa a primeira?"""
-
-    def onde():
-        tudo = celular("dumpsys", "activity", "activities")
-        partes = re.split(r"(?m)^Display #(\d+)", tudo)
-        return {partes[n]: MENSAGEIRO in partes[n + 1] for n in range(1, len(partes) - 1, 2)}
-
-    antes = set(re.findall(r"mDisplayId=(\d+)", celular("dumpsys", "display")))
-    celular("settings", "put", "global", "overlay_display_devices", "1080x1920/320")
-    time.sleep(4)
-    nova = sorted(set(re.findall(r"mDisplayId=(\d+)", celular("dumpsys", "display"))) - antes)
-    print("   TELAS:", antes, "NOVA:", nova, flush=True)
-    if nova:
-        atividade = f"{MENSAGEIRO}/ficticio.MensageiroActivity"
-        print("   ABRIU LÁ:", celular("am", "start", "-W", "--display", nova[0], "-n", atividade), onde(), flush=True)
-        fotografar("segunda-tela")
-        print(
-            "   ABRIU AQUI TAMBÉM:", celular("am", "start", "-W", "--display", "0", "-n", atividade), onde(), flush=True
-        )
-    celular("settings", "delete", "global", "overlay_display_devices")
-    time.sleep(3)
-    print("   SEM A SEGUNDA:", onde(), flush=True)
-
-
 def botao_da_pagina(pessoa, nome):
     """Abre a tela do Piko, rola até este botão e diz onde ele está."""
     celular("am", "start", "-W", "-n", f"{PIKO}/piko.celular.InicioActivity")
@@ -1970,7 +1953,7 @@ def entregue(_):
 PARTES = {
     "banco": [pix, pix_deslizando, pix_negado, golpe, correcao, escondido],
     "apps": [mensagem, direto, conector, falado, deitado, imagem, pessoa_no_meio, fotos, pagina, foto, arquivo],
-    "novidades": [preparar_celular, ensinar, agendar, lista_longa, notificacoes, segunda_tela, atualiza],
+    "novidades": [preparar_celular, ensinar, agendar, lista_longa, notificacoes, atualiza],
     # os últimos no fim: eles desligam o Piko, e um troca o aplicativo de teste pelo que a pessoa instala
     "resto": [
         fechar,
