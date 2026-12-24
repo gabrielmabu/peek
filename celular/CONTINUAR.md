@@ -49,7 +49,8 @@ O [LEIA-ME](README.md) conta o que o aplicativo faz. As regras de código e de p
 - **0.5.1 (`versionCode` 6), pedido dela em 24/12:** sem a tarefa, o pedido falado vai enviado numa conversa nova do Claude (`Envio.kt`, cenário
   `conector`). O nome do botão no aplicativo de verdade é suposição: falta ver no celular dela. O modo de voz do Claude não tem entrada documentada
   para outro aplicativo. A NVIDIA saiu do celular, e continua no do computador.
-- **0.5.2 (`versionCode` 7), do teste dela com a 0.5.1:** no modo de voz do Claude, `ensinar_rotina` prendia o Claude esperando uma resposta no
+- **0.5.3 (`versionCode` 8), do teste dela com a 0.5.1, com o mesmo código da 0.5.2 de teste:**
+  no modo de voz do Claude, `ensinar_rotina` prendia o Claude esperando uma resposta no
   celular. Agora a aula pedida lá é ditada lá (`falaLa` e `daConversa` no `Conector`), com a ferramenta nova `anotar_passo` (37 no total, muda a
   ponte). Sem ela na lista do Claude, os passos levam o nome do que foi feito.
 - **Itens 9 a 11, na 0.5.0:** `Gatilho.kt`, `Avisos.kt` e `ListaLonga.kt` no núcleo; `OuvinteServico.kt` e `Lugares.kt` no aplicativo. Testes

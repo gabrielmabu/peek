@@ -1,6 +1,6 @@
 # Novidades
 
-## Piko para celular 0.5.2
+## Piko para celular 0.5.3
 
 - **Ensinar falando com o Claude.** Quando você dita a rotina na conversa dele, o Piko só anota e mostra a lista: não abre
   o microfone, não pergunta e não faz o Claude esperar.
