@@ -64,6 +64,18 @@ interface Aparelho {
     /** O que está agendado mudou: marca o próximo no relógio do Android. Devolve false se ele pode atrasar uns minutos. */
     fun marcarAgenda(): Boolean
 
+    /** As notificações que estão no celular, da mais nova para a mais velha, ou null quando a pessoa não deu acesso. */
+    fun notificacoes(): List<Notificacao>?
+
+    /** Escreve a resposta na própria notificação. Devolve false se ela já não está lá. */
+    fun responder(a: Notificacao, texto: String): Boolean
+
+    /** Onde o celular está agora. Sem isso, diz o que falta: a permissão, ou o sinal. */
+    fun ondeEstou(): Lugar
+
+    /** A lista do que começa por lugar mudou. */
+    fun marcarLugares()
+
     /** A pessoa tocou na tela desde a última pergunta? */
     fun pessoaTocou(): Boolean
 }
@@ -143,4 +155,7 @@ interface Memoria {
 
     /** O que está marcado para depois. */
     var agendados: List<Agendado>
+
+    /** O que começa por notificação ou por lugar. */
+    var gatilhos: List<Gatilho>
 }

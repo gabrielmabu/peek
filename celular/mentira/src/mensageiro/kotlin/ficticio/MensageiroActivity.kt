@@ -35,6 +35,16 @@ class MensageiroActivity : Pecas() {
     private fun conversas(): Unit = tela(FUNDO) {
         texto("Mensageiro Fictício", 24f, VERDE)
         PESSOAS.values.forEach { nome -> item(nome, "Toque para conversar") { conversa(nome, "") } }
+        item("Lista da festa", "Sessenta convidados") { convidados() }
+    }
+
+    /** Uma lista que não cabe na tela. */
+    private fun convidados() {
+        val lista = ListView(this).apply {
+            adapter = ArrayAdapter(this@MensageiroActivity, android.R.layout.simple_list_item_1, List(60) { "convidado ${it + 1}" })
+            fitsSystemWindows = true
+        }
+        setContentView(lista)
     }
 
     /**

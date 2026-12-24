@@ -400,17 +400,18 @@ class Conector(
         private const val ENSINAR = "ensinar_rotina"
 
         private val TITULOS = mapOf(
-            "ver_tela" to "Ver a tela", "tocar" to "Tocar", "escrever" to "Escrever num campo", "rolar" to "Rolar", "tecla" to "Apertar uma tecla",
+            "ver_tela" to "Ver a tela", "tocar" to "Tocar", "escrever" to "Escrever num campo", "rolar" to "Rolar", "ler_lista" to "Ler uma lista longa", "tecla" to "Apertar uma tecla",
             "abrir_app" to "Abrir um aplicativo", "abrir_site" to "Abrir um site", "procurar_contato" to "Procurar um contato",
             "whatsapp" to "Preparar mensagem no WhatsApp", "ligar" to "Preparar uma ligação", "email" to "Preparar um e-mail",
             "compromisso" to "Preparar um compromisso", "alarme" to "Criar um aviso", "tirar_foto" to "Tirar uma foto",
             "procurar_arquivos" to "Procurar arquivos", "abrir_arquivo" to "Abrir um arquivo", "escolher_fotos" to "Escolher fotos",
             "compartilhar_arquivos" to "Preparar o envio de arquivos", "apagar_arquivos" to "Mandar para a lixeira", "ajustar" to "Lanterna, som e música",
             "olhar" to "Ver a tela como imagem", "tocar_em" to "Tocar num ponto", "esperar" to "Esperar a tela", "esperar_pessoa" to "Esperar a pessoa",
-            "lembrar" to "Guardar uma preferência", "agendar" to "Agendar", "agendados" to "Ver o que está agendado", "ensinar_rotina" to "Aprender uma rotina", "ver_rotina" to "Ver uma rotina", "sair_de_cena" to "Abrir o banco e se desligar", PERGUNTAR to "Perguntar à pessoa", TERMINAR to "Contar como ficou",
+            "lembrar" to "Guardar uma preferência", "agendar" to "Agendar", "agendados" to "Ver o que está agendado",
+            "quando_acontecer" to "Começar algo sozinho", "ver_notificacoes" to "Ler as notificações", "responder_notificacao" to "Responder uma notificação", "ensinar_rotina" to "Aprender uma rotina", "ver_rotina" to "Ver uma rotina", "sair_de_cena" to "Abrir o banco e se desligar", PERGUNTAR to "Perguntar à pessoa", TERMINAR to "Contar como ficou",
         )
         private val SO_LE = Ferramentas.SO_OLHAM - "lembrar" + setOf(PERGUNTAR, TERMINAR)
-        private val MUDA = setOf("tocar", "tocar_em", "escrever", "rolar", "apagar_arquivos") // o toque pode ser num botão que envia ou apaga
+        private val MUDA = setOf("responder_notificacao", "tocar", "tocar_em", "escrever", "rolar", "apagar_arquivos") // o toque pode ser num botão que envia ou apaga
 
         /** O que a ponte mostra ao Claude sem precisar do celular. Fica guardado junto dela, em ferramentas.json. */
         fun catalogo(): JsonObject = buildJsonObject {

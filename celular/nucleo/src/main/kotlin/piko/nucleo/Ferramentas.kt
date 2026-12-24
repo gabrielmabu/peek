@@ -27,6 +27,10 @@ class Saida(val texto: String, val erro: Boolean, val imagem: Imagem? = null)
 
 private const val MAX_LINHAS = 140
 private const val MAX_LETRAS = 7000
+private const val MAX_LISTA = 14_000 // letras de uma lista longa, por vez
+private const val SEM_NOTIFICACOES = "a pessoa não me deu acesso às notificações. Peça para ela abrir o Piko e permitir em “Ler e responder notificações”"
+private const val MAX_ROLAGENS = 40
+private const val TEMPO_DA_LISTA = 40_000L // quem pediu, pela ponte, também espera
 private const val MAX_MESES = 24 // cada toque na seta leva quase um segundo
 private const val EMPACOU = 6 // tantas ações seguidas sem a tela mudar: insistir só gasta
 
@@ -126,6 +130,7 @@ class Ferramentas(
     private val arquivos = linkedMapOf<String, Arquivo>()
     private val lidos = mutableMapOf<String, MutableSet<String>>() // aplicativo -> textos que a IA viu ali
     private var autorizada: Pair<String, Operacao>? = null // em que aplicativo, e o quê
+    private val notificacoes = linkedMapOf<String, Notificacao>()
     private var agendada: Agendado? = null // a mensagem que a pessoa aprovou antes, enquanto eu a mando
     private var pagando: Set<Long>? = null // os valores que a pessoa autorizou, ou vazio se ela mesma está terminando
     private val repetidas = mutableMapOf<String, Int>() // ação e tela -> quantas vezes neste pedido
@@ -164,6 +169,7 @@ class Ferramentas(
         leitor.esquecer()
         contatos.clear()
         arquivos.clear()
+        notificacoes.clear()
         lidos.clear()
         esquecerTela()
     }
@@ -288,7 +294,13 @@ class Ferramentas(
     }
 
     private fun JsonObjectBuilder.verAgendados(cancelar: String) {
-        if (cancelar.isNotEmpty()) {
+        val gatilho = memoria.gatilhos.firstOrNull { "g${it.id}" == cancelar }
+        if (gatilho != null) {
+            memoria.gatilhos = memoria.gatilhos.filter { it.id != gatilho.id }
+            celular.marcarLugares()
+            agiu = true
+            put("feito", "cancelei: ${gatilho.resumo()}")
+        } else if (cancelar.isNotEmpty()) {
             val qual = memoria.agendados.firstOrNull { "${it.id}" == cancelar } ?: throw NaoDeu("não há nada agendado com o número $cancelar")
             memoria.agendados = memoria.agendados.filter { it.id != qual.id }
             celular.marcarAgenda()
@@ -296,6 +308,78 @@ class Ferramentas(
             put("feito", "cancelei: ${qual.resumo()}")
         }
         putJsonArray("agendados") { memoria.agendados.sortedBy { it.quando }.forEach { add("${it.id}. ${quandoFalado(it.quando, agora())}. ${it.resumo()}") } }
+        if (memoria.gatilhos.isNotEmpty()) putJsonArray("comecam_sozinhos") { memoria.gatilhos.forEach { add("g${it.id}. ${it.resumo()}") } }
+    }
+
+    // --- o que começa sozinho ---
+
+    private fun quandoAcontecer(evento: String, nomeDoApp: String, de: String, lugar: String, rotina: String, aviso: String): String {
+        if (rotina.isEmpty() == aviso.isEmpty()) throw NaoDeu("preencha só um: rotina ou aviso")
+        if (memoria.gatilhos.size >= MAX_GATILHOS) throw NaoDeu("já há $MAX_GATILHOS destes. Peça para a pessoa cancelar algum")
+        val faz = if (rotina.isEmpty()) cortar(numaLinha(aviso), 200) else {
+            val achada = acharRotina(rotina, memoria.rotinas) ?: throw NaoDeu("a pessoa não ensinou “$rotina”. Só dá para começar sozinho um aviso ou o que ela ensinou")
+            if (naoSeAgenda(achada)) throw NaoDeu("“${achada.nome}” mexe com dinheiro ou apaga algo, e isso não começa sozinho. Ofereça um aviso")
+            achada.nome
+        }
+        val id = (memoria.gatilhos.maxOfOrNull { it.id } ?: 0) + 1
+        val novo = if (evento == "notificacao") {
+            if (celular.notificacoes() == null) throw NaoDeu(SEM_NOTIFICACOES)
+            if (nomeDoApp.isEmpty()) throw NaoDeu("diga de qual aplicativo é a notificação")
+            Gatilho(id, Gatilho.Quando.NOTIFICACAO, faz, rotina.isEmpty(), escolherApp(nomeDoApp), numaLinha(de))
+        } else {
+            val nome = numaLinha(lugar).ifEmpty { throw NaoDeu("pergunte à pessoa que nome dar a este lugar") }
+            val conhecido = memoria.gatilhos.firstOrNull { it.nome.isNotEmpty() && normalizar(it.nome) == normalizar(nome) }
+            val quando = if (evento == "chegar") Gatilho.Quando.CHEGAR else Gatilho.Quando.SAIR
+            Gatilho(id, quando, faz, rotina.isEmpty(), nome = conhecido?.nome ?: nome, lugar = conhecido?.lugar ?: celular.ondeEstou())
+        }
+        val detalhes = mutableListOf("Começa" to novo.condicao(), (if (novo.avisa) "Aviso" else "Rotina") to faz)
+        if (evento != "notificacao" && memoria.gatilhos.none { it.nome == novo.nome }) detalhes += "Este lugar" to "onde você está agora. Fica só neste celular"
+        if (!novo.avisa) detalhes += "Na hora" to "o que for enviar pergunta de novo, e com o celular bloqueado eu espero você"
+        if (pessoa.autorizar(Cartao("Deixar isto começar sozinho?", detalhes, sim = "Deixar")) == Resposta.NAO) throw NaoDeu("a pessoa não quis. Pergunte o que mudar")
+        celular.pessoaTocou()
+        memoria.gatilhos += novo
+        celular.marcarLugares()
+        agiu = true
+        concluiu = true
+        return "combinado. ${novo.condicao()}, eu começo sozinho. Ela cancela em Agendados, na tela do Piko"
+    }
+
+    // --- notificações ---
+
+    private fun JsonObjectBuilder.verNotificacoes() {
+        val todas = celular.notificacoes() ?: throw NaoDeu(SEM_NOTIFICACOES)
+        val servem = todas.filter { it.app.pacote != celular.meuPacote && podeLer(it) }.take(25)
+        // O número continua valendo para quem já o viu, mesmo que a notificação saia da lista.
+        val vistas = servem.map { n -> (notificacoes.entries.firstOrNull { it.value.origem == n.origem }?.key ?: "n${notificacoes.size + 1}").also { notificacoes[it] = n } to n }
+        putJsonArray("conteudo_da_tela") {
+            for ((codigo, n) in vistas) {
+                val textos = n.textos.joinToString(" / ") { cortar(numaLinha(it), 300) }
+                add(esconderTelefones("$codigo ${n.app.nome}, ${cortar(numaLinha(n.de), 80)}: $textos${if (n.responde) " (dá para responder)" else ""}"))
+            }
+        }
+        val fora = todas.count { it.app.pacote != celular.meuPacote && !podeLer(it) }
+        if (fora > 0) put("aviso", "há mais $fora de banco, de senha ou com código, que eu não leio")
+        else if (servem.isEmpty()) put("aviso", "não há notificação nenhuma")
+    }
+
+    /** Vale a regra da conversa: o mesmo cartão, o mesmo “enviar sempre”, o mesmo limite. */
+    private fun responder(codigo: String, mensagem: String): String {
+        val vista = notificacoes[codigo] ?: throw NaoDeu("não conheço $codigo. Use ver_notificacoes antes")
+        if (mensagem.isEmpty()) throw NaoDeu("diga o que responder")
+        fun aindaLa() = (celular.notificacoes() ?: throw NaoDeu(SEM_NOTIFICACOES)).firstOrNull { it.origem == vista.origem && it.de == vista.de }
+        val n = aindaLa()?.takeIf { it.responde } ?: throw NaoDeu("essa notificação não aceita mais resposta. Abra a conversa no ${vista.app.nome}")
+        if (!podeLer(n) || !Regras.conversa(n.app.pacote)) throw NaoDeu("por esta notificação eu não respondo. Abra o ${n.app.nome}")
+        val tela = Leitor().ler(comoConversa(n, mensagem))
+        val juizo = julgar(tela, tela.itens.single { it.tipo == Tipo.BOTAO && it.nome == "Enviar" }, Gesto.TOCAR, "")
+        val cartao = juizo.cartao
+        if (cartao == null || juizo.mensagem != mensagem) throw NaoDeu(juizo.motivo.ifEmpty { "por esta notificação eu não consigo responder. Abra a conversa" })
+        decidir(tela, juizo, cartao.com("Aplicativo" to n.app.nome))
+        celular.pessoaTocou()
+        if (!celular.responder(aindaLa() ?: throw NaoDeu("a notificação saiu enquanto a pessoa decidia, e a resposta não foi. Abra a conversa"), mensagem)) {
+            throw NaoDeu("o ${n.app.nome} não aceitou a resposta. Abra a conversa")
+        }
+        anotarConclusao(juizo)
+        return "respondi para ${cortar(numaLinha(n.de), 80)} pela notificação"
     }
 
     /**
@@ -384,6 +468,7 @@ class Ferramentas(
             "tocar" -> put("feito", tocar(d.texto("alvo"), d.sim("segurar")))
             "escrever" -> put("feito", escrever(d.texto("alvo"), d.texto("texto"), d.sim("enter")))
             "rolar" -> put("feito", rolar(Direcao.valueOf(d.texto("direcao").uppercase()), d.texto("alvo")))
+            "ler_lista" -> lerLista(Direcao.valueOf(d.texto("direcao").uppercase()), d.texto("ate"))
             "tecla" -> put("feito", tecla(Tecla.valueOf(d.texto("qual").uppercase())))
             "abrir_app" -> put("feito", abrirApp(d.texto("nome")))
             "abrir_site" -> put("feito", abrirSite(d.texto("endereco")))
@@ -413,6 +498,9 @@ class Ferramentas(
             "ver_rotina" -> verRotina(d.texto("nome"))
             "agendar" -> put("feito", agendar(d.texto("quando"), d.texto("contato"), d.texto("mensagem"), d.texto("rotina"), d.texto("aviso")))
             "agendados" -> verAgendados(d.texto("cancelar"))
+            "quando_acontecer" -> put("feito", quandoAcontecer(d.texto("evento"), d.texto("app"), d.texto("de"), d.texto("lugar"), d.texto("rotina"), d.texto("aviso")))
+            "ver_notificacoes" -> verNotificacoes()
+            "responder_notificacao" -> put("feito", responder(d.texto("notificacao"), d.texto("mensagem")))
             "sair_de_cena" -> put("feito", sairDeCena(d.texto("app"), d.texto("copiar"), d.texto("valor")))
         }
         return null
@@ -892,6 +980,52 @@ class Ferramentas(
         return "arrastei"
     }
 
+    /** Lê a lista inteira, rolando por ela. Só olha: não toca em nada. O que veio é dado, como qualquer tela. */
+    private fun JsonObjectBuilder.lerLista(direcao: Direcao, ate: String) {
+        val inicio = relogio()
+        val lista = ListaLonga(paraCima = direcao == Direcao.CIMA)
+        var tela = ler()
+        val pacote = tela.pacote
+        var fim = "li até o fim da lista"
+        for (vez in 0..MAX_ROLAGENS) {
+            if (vez > 0 && (tela.pacote != pacote || tela.foto.bloqueado)) {
+                fim = "abriu outra tela no meio, e parei"
+                break
+            }
+            Regras.proibido(tela, celular.meuPacote)?.let { throw NaoDeu(it) }
+            val onde = tela.itens.filter { it.tipo == Tipo.LISTA }.maxByOrNull { it.no.caixa.largura.toLong() * it.no.caixa.altura }
+                ?: if (vez == 0) throw NaoDeu("não há uma lista nesta tela") else break
+            anotar(tela)
+            val dentro = tela.itens.filter { it.tipo != Tipo.LISTA && it.no.caixa.x in onde.no.caixa.esquerda..onde.no.caixa.direita && it.no.caixa.y in onde.no.caixa.topo..onde.no.caixa.base }
+            val pedaco = dentro.map { esconderTelefones(cortar(if (it.preenche && it.valor.isNotEmpty()) "${it.nome}: ${it.valor}" else it.nome, 400)) }.filter { it.isNotEmpty() }
+            lista.juntar(pedaco)
+            if (ate.isNotEmpty() && pedaco.any { contem(normalizar(ate), it) }) {
+                fim = "li até achar “$ate”"
+                break
+            }
+            if (vez == MAX_ROLAGENS || lista.linhas.sumOf { it.length } > MAX_LISTA || relogio() - inicio > TEMPO_DA_LISTA) {
+                fim = "li um bom pedaço, e ainda há mais. Se faltar algo, use ler_lista de novo, que continua daqui"
+                break
+            }
+            if (celular.pessoaTocou()) {
+                fim = "a pessoa mexeu na tela, e parei"
+                break
+            }
+            if (!celular.rolar(onde.no, direcao)) break
+            celular.esperarQuieta()
+            val antes = tela.forma
+            tela = ler()
+            if (tela.forma == antes) { // o fim, ou o resto ainda está chegando pela internet
+                celular.dormir(900)
+                tela = ler()
+                if (tela.forma == antes) break
+            }
+        }
+        esquecerTela()
+        put("feito", fim)
+        putJsonArray("conteudo_da_tela") { lista.linhas.forEach { add(it) } }
+    }
+
     private fun tecla(tecla: Tecla): String {
         if (!celular.tecla(tecla)) throw NaoDeu("o celular não deixou")
         return "apertei ${tecla.name.lowercase()}"
@@ -1341,8 +1475,8 @@ class Ferramentas(
 
         /** Janelas do Android que aparecem entre o aplicativo que pediu a foto e as fotos. */
         private val ENTRE_OS_DOIS = Regex("photopicker|providers\\.media|documentsui|intentresolver|permissioncontroller|systemui|inputmethod|^android$")
-        val SO_OLHAM = setOf("ver_tela", "olhar", "procurar_contato", "procurar_arquivos", "esperar", "esperar_pessoa", "lembrar", "ver_rotina")
+        val SO_OLHAM = setOf("ver_tela", "olhar", "procurar_contato", "procurar_arquivos", "esperar", "esperar_pessoa", "lembrar", "ver_rotina", "ler_lista", "ver_notificacoes")
         private val DA_AULA = setOf("ensinar_rotina", "ver_rotina")
-        private val SEM_TELA = setOf("procurar_contato", "procurar_arquivos", "apagar_arquivos", "ajustar", "olhar", "lembrar", "sair_de_cena", "ensinar_rotina", "ver_rotina", "agendar", "agendados")
+        private val SEM_TELA = setOf("ler_lista", "ver_notificacoes", "responder_notificacao", "quando_acontecer", "procurar_contato", "procurar_arquivos", "apagar_arquivos", "ajustar", "olhar", "lembrar", "sair_de_cena", "ensinar_rotina", "ver_rotina", "agendar", "agendados")
     }
 }

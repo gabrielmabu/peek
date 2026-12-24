@@ -220,7 +220,10 @@ class AtualizaReceiver : BroadcastReceiver() {
             else -> return
         }
         Atualiza.marcar(contexto)
-        if (recado.action != COMO_FOI) Agenda.conferir(contexto)
+        if (recado.action != COMO_FOI) {
+            Agenda.conferir(contexto)
+            Lugares.marcar(contexto)
+        }
     }
 
     private fun comoFoi(contexto: Context, recado: Intent) {

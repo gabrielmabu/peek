@@ -124,6 +124,15 @@ class InicioActivity : Pagina() {
         if (Build.VERSION.SDK_INT >= 33) {
             passo("Avisos", "Para mostrar que estou desligado enquanto o banco está aberto, e como me ligar.", tem(Manifest.permission.POST_NOTIFICATIONS), "Permitir") { pedir(Manifest.permission.POST_NOTIFICATIONS) }
         }
+        val lista = Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+            .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, OuvinteServico.componente(this).flattenToString())
+        passo(
+            "Ler e responder notificações", "Para responder sem abrir o aplicativo, e para começar algo quando uma chega. Só leio quando você pede. Banco e código ficam de fora.",
+            OuvinteServico.permitido(this), "Permitir",
+        ) { abrir(lista) }
+        passo("Lugares", "Para começar algo quando você chega ou sai. Escolha “Permitir o tempo todo”. O lugar fica no celular.", Lugares.permitido(this), "Permitir") {
+            pedir(if (tem(Manifest.permission.ACCESS_FINE_LOCATION)) Manifest.permission.ACCESS_BACKGROUND_LOCATION else Manifest.permission.ACCESS_FINE_LOCATION)
+        }
         chamarPeloNome()
         passo("Voz do Piko", if (config.fala) "Ele responde falando." else "Ele responde só por escrito.", null, if (config.fala) "Desligar" else "Ligar") {
             config.fala = !config.fala
@@ -384,10 +393,26 @@ class InicioActivity : Pagina() {
 
     // --- o que ele guardou ---
 
+    /** O Android só deixa pedir “o tempo todo” depois do “enquanto usa”. */
+    override fun permitiram(permissao: String) {
+        if (permissao == Manifest.permission.ACCESS_FINE_LOCATION) pedir(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+        if (permissao == Manifest.permission.ACCESS_BACKGROUND_LOCATION) Lugares.marcar(this)
+    }
+
     private fun agendadas() {
         val marcados = config.agendados.sortedBy { it.quando }
         titulo("Agendados")
-        if (marcados.isEmpty()) {
+        config.gatilhos.forEach { g ->
+            etapa(
+                g.condicao(), (if (g.avisa) "Avisar: " else "Fazer: ") + g.faz, false,
+                "Cancelar" to {
+                    config.gatilhos = config.gatilhos.filter { it.id != g.id }
+                    Lugares.marcar(this)
+                    refazer()
+                },
+            )
+        }
+        if (marcados.isEmpty() && config.gatilhos.isEmpty()) {
             return etapa("Nada marcado", "Peça “amanhã às 8 manda essa mensagem para a Maria”. Você aprova ao agendar, e eu envio na hora. Pix não se agenda.", false)
         }
         marcados.forEach { qual ->

@@ -42,6 +42,7 @@ import piko.nucleo.Direcao
 import piko.nucleo.Foto
 import piko.nucleo.Imagem
 import piko.nucleo.No
+import piko.nucleo.Notificacao
 import piko.nucleo.Tecla
 import java.io.ByteArrayOutputStream
 import java.time.LocalDateTime
@@ -75,6 +76,14 @@ class Celular(private val servico: PikoServico, private val painel: Painel) : Ap
     // --- ler ---
 
     override fun marcarAgenda() = Agenda.marcar(servico)
+
+    override fun notificacoes() = OuvinteServico.todas(servico, nomes)
+
+    override fun responder(a: Notificacao, texto: String) = OuvinteServico.responder(servico, a.origem, texto)
+
+    override fun ondeEstou() = Lugares.agora(servico)
+
+    override fun marcarLugares() = Lugares.marcar(servico)
 
     fun bloqueado() = servico.getSystemService(KeyguardManager::class.java).isKeyguardLocked
 

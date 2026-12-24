@@ -112,13 +112,14 @@ private const val MINUTO = 60_000L
 
 /** O que aparece no balão enquanto cada ferramenta trabalha. */
 val PASSOS = mapOf(
-    "ver_tela" to "Lendo a tela", "tocar" to "Tocando", "tocar_em" to "Tocando", "escrever" to "Escrevendo", "rolar" to "Rolando",
+    "ver_tela" to "Lendo a tela", "tocar" to "Tocando", "tocar_em" to "Tocando", "escrever" to "Escrevendo", "rolar" to "Rolando", "ler_lista" to "Lendo a lista",
     "tecla" to "Voltando", "abrir_app" to "Abrindo o aplicativo", "abrir_site" to "Abrindo o site", "whatsapp" to "Abrindo a conversa",
     "procurar_contato" to "Procurando o contato", "ligar" to "Abrindo o telefone", "email" to "Escrevendo o e-mail",
     "compromisso" to "Abrindo a agenda", "alarme" to "Criando o aviso", "tirar_foto" to "Abrindo a câmera",
     "procurar_arquivos" to "Procurando o arquivo", "escolher_fotos" to "Escolhendo as fotos", "abrir_arquivo" to "Abrindo o arquivo", "compartilhar_arquivos" to "Preparando o envio",
     "apagar_arquivos" to "Separando para a lixeira", "olhar" to "Olhando a tela", "esperar" to "Esperando a tela",
-    "agendar" to "Agendando", "agendados" to "Vendo o que está agendado", "ensinar_rotina" to "Preparando para aprender", "ver_rotina" to "Lembrando como é",
+    "agendar" to "Agendando", "agendados" to "Vendo o que está agendado", "quando_acontecer" to "Combinando",
+    "ver_notificacoes" to "Lendo as notificações", "responder_notificacao" to "Respondendo", "ensinar_rotina" to "Preparando para aprender", "ver_rotina" to "Lembrando como é",
     "esperar_pessoa" to "Esperando você", "ajustar" to "Ajustando", "lembrar" to "Anotando",
 )
 

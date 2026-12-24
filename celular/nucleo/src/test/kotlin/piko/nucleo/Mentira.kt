@@ -159,6 +159,17 @@ open class CelularDeMentira(var tela: Foto) : Aparelho {
 
     override fun marcarAgenda() = naHora
 
+    var avisos: List<Notificacao>? = emptyList()
+    var lugar: Lugar? = Lugar(-23.5, -46.6)
+
+    override fun notificacoes() = avisos
+
+    override fun responder(a: Notificacao, texto: String) = (avisos.orEmpty().any { it.origem == a.origem }).also { if (it) feitos += "responder ${a.origem}: $texto" }
+
+    override fun ondeEstou() = lugar ?: throw NaoDeu("falta a permissão")
+
+    override fun marcarLugares() = Unit
+
     override fun pessoaTocou() = tocou.also { tocou = false }
 }
 
@@ -234,6 +245,7 @@ class MemoriaDeMentira(override var notas: List<String> = emptyList(), override 
     override var desligo = mapOf("br.teste.banco" to false)
     override var rotinas = emptyList<Rotina>()
     override var agendados = emptyList<Agendado>()
+    override var gatilhos = emptyList<Gatilho>()
 }
 
 fun json(texto: String): JsonObject = Json.parseToJsonElement(texto).jsonObject

@@ -12,6 +12,7 @@ import piko.nucleo.Claude
 import piko.nucleo.Compativel
 import piko.nucleo.DOLAR
 import piko.nucleo.Gasto
+import piko.nucleo.Gatilho
 import piko.nucleo.Memoria
 import piko.nucleo.PAGINA_DO_DOLAR
 import piko.nucleo.Rotina
@@ -20,9 +21,11 @@ import piko.nucleo.Tarefa
 import piko.nucleo.baixar
 import piko.nucleo.custo
 import piko.nucleo.escreverAgendados
+import piko.nucleo.escreverGatilhos
 import piko.nucleo.escreverRotinas
 import piko.nucleo.lerAgendados
 import piko.nucleo.lerDolar
+import piko.nucleo.lerGatilhos
 import piko.nucleo.lerRotinas
 import java.security.SecureRandom
 import java.time.LocalDate
@@ -112,6 +115,10 @@ class Config(contexto: Context) : Memoria, Gasto {
     override var agendados: List<Agendado>
         get() = lerAgendados(guardado.getString("agendados", "[]")!!)
         set(valor) = guardado.edit().putString("agendados", escreverAgendados(valor)).apply()
+
+    override var gatilhos: List<Gatilho>
+        get() = lerGatilhos(guardado.getString("gatilhos", "[]")!!)
+        set(valor) = guardado.edit().putString("gatilhos", escreverGatilhos(valor)).apply()
 
     /** A pessoa quer o Piko ligado? Ela diz que sim quando o liga, e que não pelo menu dele. */
     var ligar: Boolean

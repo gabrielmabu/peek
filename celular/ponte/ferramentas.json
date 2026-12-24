@@ -112,6 +112,37 @@
             }
         },
         {
+            "name": "ler_lista",
+            "title": "Ler uma lista longa",
+            "description": "Lê uma lista longa de uma vez, rolando até o fim: conversa antiga, extrato, resultados. Para tocar em algo dela, veja a tela depois.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "direcao": {
+                        "type": "string",
+                        "enum": [
+                            "baixo",
+                            "cima"
+                        ]
+                    },
+                    "ate": {
+                        "type": "string",
+                        "description": "parar quando aparecer este texto, ou vazio para ler tudo"
+                    }
+                },
+                "required": [
+                    "direcao",
+                    "ate"
+                ],
+                "additionalProperties": false
+            },
+            "annotations": {
+                "title": "Ler uma lista longa",
+                "readOnlyHint": true,
+                "destructiveHint": false
+            }
+        },
+        {
             "name": "tecla",
             "title": "Apertar uma tecla",
             "description": "Aperta uma tecla do sistema.",
@@ -741,7 +772,7 @@
         {
             "name": "agendados",
             "title": "Ver o que está agendado",
-            "description": "Mostra o que está agendado, e cancela um se a pessoa pedir.",
+            "description": "Mostra o que está agendado e o que começa sozinho, e cancela um se a pessoa pedir.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -759,6 +790,102 @@
                 "title": "Ver o que está agendado",
                 "readOnlyHint": false,
                 "destructiveHint": false
+            }
+        },
+        {
+            "name": "quando_acontecer",
+            "title": "Começar algo sozinho",
+            "description": "Deixa uma rotina que a pessoa ensinou, ou um aviso, começar sozinho quando chega uma notificação ou quando ela chega a um lugar ou sai dele. O lugar é onde ela está agora. Abre um cartão.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "evento": {
+                        "type": "string",
+                        "enum": [
+                            "notificacao",
+                            "chegar",
+                            "sair"
+                        ]
+                    },
+                    "app": {
+                        "type": "string",
+                        "description": "de qual aplicativo é a notificação, ou vazio"
+                    },
+                    "de": {
+                        "type": "string",
+                        "description": "o que o título dela precisa ter, como o nome de quem escreve, ou vazio para qualquer uma"
+                    },
+                    "lugar": {
+                        "type": "string",
+                        "description": "o nome que ela dá ao lugar, como casa, ou vazio"
+                    },
+                    "rotina": {
+                        "type": "string",
+                        "description": "o nome de algo em rotinas, ou vazio"
+                    },
+                    "aviso": {
+                        "type": "string",
+                        "description": "o que lembrar a pessoa, ou vazio"
+                    }
+                },
+                "required": [
+                    "evento",
+                    "app",
+                    "de",
+                    "lugar",
+                    "rotina",
+                    "aviso"
+                ],
+                "additionalProperties": false
+            },
+            "annotations": {
+                "title": "Começar algo sozinho",
+                "readOnlyHint": false,
+                "destructiveHint": false
+            }
+        },
+        {
+            "name": "ver_notificacoes",
+            "title": "Ler as notificações",
+            "description": "Lê as notificações que estão no celular, sem abrir nada. Banco e código de acesso ficam de fora.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {},
+                "required": [],
+                "additionalProperties": false
+            },
+            "annotations": {
+                "title": "Ler as notificações",
+                "readOnlyHint": true,
+                "destructiveHint": false
+            }
+        },
+        {
+            "name": "responder_notificacao",
+            "title": "Responder uma notificação",
+            "description": "Responde uma mensagem pela própria notificação, sem abrir o aplicativo. Abre o mesmo cartão de um envio.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "notificacao": {
+                        "type": "string",
+                        "description": "o código que ver_notificacoes deu, como n1"
+                    },
+                    "mensagem": {
+                        "type": "string",
+                        "description": "o texto pronto"
+                    }
+                },
+                "required": [
+                    "notificacao",
+                    "mensagem"
+                ],
+                "additionalProperties": false
+            },
+            "annotations": {
+                "title": "Responder uma notificação",
+                "readOnlyHint": false,
+                "destructiveHint": true
             }
         },
         {

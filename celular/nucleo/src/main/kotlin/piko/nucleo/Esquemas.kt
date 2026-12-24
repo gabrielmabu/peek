@@ -83,6 +83,12 @@ val FERRAMENTAS: Map<String, Ferramenta> = linkedMapOf(
         "direcao" to escolha("baixo", "cima", "esquerda", "direita"),
         "alvo" to texto("vazio para a lista principal, ou um id"),
     ),
+    f(
+        "ler_lista",
+        "Lê uma lista longa de uma vez, rolando até o fim: conversa antiga, extrato, resultados. Para tocar em algo dela, veja a tela depois.",
+        "direcao" to escolha("baixo", "cima"),
+        "ate" to texto("parar quando aparecer este texto, ou vazio para ler tudo"),
+    ),
     f("tecla", "Aperta uma tecla do sistema.", "qual" to escolha("voltar", "inicio", "recentes", "notificacoes", "atalhos")),
     f("abrir_app", "Abre um aplicativo pelo nome.", "nome" to texto("nome, como Nubank ou Galeria")),
     f("abrir_site", "Abre um endereço no navegador.", "endereco" to texto("endereço completo, com https://")),
@@ -194,7 +200,25 @@ val FERRAMENTAS: Map<String, Ferramenta> = linkedMapOf(
         "rotina" to texto("o nome de algo em rotinas, ou vazio"),
         "aviso" to texto("o que lembrar a pessoa, ou vazio"),
     ),
-    f("agendados", "Mostra o que está agendado, e cancela um se a pessoa pedir.", "cancelar" to texto("o número do que cancelar, ou vazio para só ver")),
+    f("agendados", "Mostra o que está agendado e o que começa sozinho, e cancela um se a pessoa pedir.", "cancelar" to texto("o número do que cancelar, ou vazio para só ver")),
+    f(
+        "quando_acontecer",
+        "Deixa uma rotina que a pessoa ensinou, ou um aviso, começar sozinho quando chega uma notificação ou quando ela chega a um lugar ou sai " +
+            "dele. O lugar é onde ela está agora. Abre um cartão.",
+        "evento" to escolha("notificacao", "chegar", "sair"),
+        "app" to texto("de qual aplicativo é a notificação, ou vazio"),
+        "de" to texto("o que o título dela precisa ter, como o nome de quem escreve, ou vazio para qualquer uma"),
+        "lugar" to texto("o nome que ela dá ao lugar, como casa, ou vazio"),
+        "rotina" to texto("o nome de algo em rotinas, ou vazio"),
+        "aviso" to texto("o que lembrar a pessoa, ou vazio"),
+    ),
+    f("ver_notificacoes", "Lê as notificações que estão no celular, sem abrir nada. Banco e código de acesso ficam de fora."),
+    f(
+        "responder_notificacao",
+        "Responde uma mensagem pela própria notificação, sem abrir o aplicativo. Abre o mesmo cartão de um envio.",
+        "notificacao" to texto("o código que ver_notificacoes deu, como n1"),
+        "mensagem" to texto("o texto pronto"),
+    ),
     f(
         "ensinar_rotina",
         "A pessoa quer ensinar algo passo a passo, para pedir de novo depois. Ela vai falando, você vai fazendo, e o celular anota. " +

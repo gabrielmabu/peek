@@ -1,5 +1,6 @@
 package piko.celular
 
+import android.Manifest
 import android.app.Activity
 import android.app.ActivityManager
 import android.content.ActivityNotFoundException
@@ -108,7 +109,9 @@ abstract class Pagina : Activity() {
 
     protected fun pedir(permissao: String) {
         volta = true
-        requestPermissions(arrayOf(permissao), 1)
+        // O Android só dá o lugar exato a quem pede os dois juntos.
+        val junto = if (permissao == Manifest.permission.ACCESS_FINE_LOCATION) arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION) else emptyArray()
+        requestPermissions(arrayOf(permissao) + junto, 1)
     }
 
     /** A pessoa acabou de permitir isto. */

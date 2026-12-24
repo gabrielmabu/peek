@@ -239,6 +239,9 @@ object Regras {
 
     private fun conversa(tela: Tela) = COMUNICADOR.containsMatchIn(tela.pacote)
 
+    /** Só conversa: e-mail e publicação, a pessoa vê na tela. */
+    fun conversa(pacote: String) = SO_CONVERSA.containsMatchIn(pacote)
+
     private fun comBanco(tela: Tela) = conversa(tela) && !tela.topoIncerto && BANCO.containsMatchIn(normalizar(tela.topo))
 
     fun financeiro(tela: Tela): Boolean = when {

@@ -1756,6 +1756,162 @@ def agendar(pessoa):
     conferir("cancelou pela lista", lidas and '"agendados":[]' in lidas[0])
 
 
+def lista_longa(pessoa):
+    """Sessenta linhas que não cabem na tela, lidas de uma vez, na ordem."""
+    lidas = []
+
+    def passos():
+        tela = yield usar("abrir_app", nome="Mensageiro Fictício")
+        if "Lista da festa" not in tela:
+            yield tocar("Voltar")
+        yield tocar("Lista da festa")
+        lidas.append((yield usar("ler_lista", direcao="baixo", ate="")))
+        yield usar("tecla", qual="inicio")
+        yield "São 60 convidados."
+
+    pessoa.pedir("No Mensageiro Fictício, quem está na lista da festa?", passos())
+    pessoa.terminar()
+    achados = [int(n) for n in re.findall(r"convidado (\d+)", lidas[0])] if lidas else []
+    conferir("leu a lista inteira, sem repetir nem pular", achados == list(range(1, 61)))
+    print("   LEU:", achados, flush=True)
+    celular("am", "force-stop", MENSAGEIRO)
+
+
+def chega(quem, texto):
+    destino = f"{MENSAGEIRO}/ficticio.RespostaReceiver"
+    celular("am", "broadcast", "--include-stopped-packages", "-n", destino, "--es", "chega", f"{quem}|{texto}")
+    time.sleep(2)
+
+
+def notificacoes(pessoa):
+    """Responde sem abrir o aplicativo, com o mesmo cartão de um envio. E uma notificação começa o que foi combinado."""
+    inicio = len(pessoa.diario.linhas)
+    celular("cmd", "notification", "allow_listener", f"{PIKO}/piko.celular.OuvinteServico")
+    time.sleep(3)
+
+    def enviadas():
+        return [t for de, t in pessoa.diario.linhas[inicio:] if de == "MensagemTeste" and "|" in t]
+
+    def responder(texto):
+        def passos():
+            lido = yield usar("ver_notificacoes")
+            lidas.append(lido)
+            codigo = re.search(r"(n\d+) Mensageiro Fictício, Maria", lido)[1]
+            yield usar("responder_notificacao", notificacao=codigo, mensagem=texto)
+            yield "Pronto."
+
+        pessoa.pedir("responde a Maria pela notificação", passos())
+        return pessoa.cartao()
+
+    lidas = []
+    chega("Maria Teste", "Vem jantar?")
+    cartao = responder("Hoje não dá")
+    conferir("a notificação chega como dado", lidas and "Vem jantar?" in lidas[0] and "conteudo_da_tela" in lidas[0])
+    pessoa.recusar(cartao)
+    pessoa.terminar()
+    conferir("sem o sim, não responde", not enviadas())
+    cartao = responder("Já vou!")
+    fotografar("notificacao-cartao")
+    conferir("o cartão diz para quem e o quê", cartao["detalhes"].get("Para") == "Maria Teste")
+    conferir("sem abrir o aplicativo", MENSAGEIRO not in celular("dumpsys", "activity", "activities"))
+    pessoa.aprovar(cartao)
+    pessoa.terminar()
+    time.sleep(1)
+    conferir("e foi pela notificação", enviadas() == ["Maria Teste|Já vou!"])
+
+    def combinar(evento, aviso, **resto):
+        def passos():
+            dados = {"app": "", "de": "", "lugar": "", "rotina": ""} | resto
+            respostas.append((yield usar("quando_acontecer", evento=evento, aviso=aviso, **dados)))
+            yield "Combinado."
+
+        respostas = []
+        pessoa.pedir("me avisa quando isso acontecer", passos())
+        cartao = pessoa.cartao()
+        pessoa.aprovar(cartao)
+        pessoa.terminar()
+        return respostas
+
+    def avisou(o_que, segundos=20):
+        limite = time.monotonic() + segundos
+        while time.monotonic() < limite:
+            if o_que in celular("dumpsys", "notification", "--noredact"):
+                return True
+            time.sleep(2)
+        return False
+
+    combinar("notificacao", "Separar o presente", app="Mensageiro Fictício", de="João")
+    chega("Maria Teste", "Oi")
+    conferir("a de outra pessoa não começa nada", not avisou("Separar o presente", 6))
+    chega("João Teste", "Cheguei")
+    conferir("a certa começa", avisou("Separar o presente"))
+    fotografar("notificacao-gatilho")
+
+    if int(celular("getprop", "ro.build.version.sdk")) >= 31:
+        lugar(combinar, avisou)
+    celular("cmd", "notification", "disallow_listener", f"{PIKO}/piko.celular.OuvinteServico")
+
+
+def lugar(combinar, avisou):
+    """Um lugar de mentira, pelo provedor de teste do Android. Longe e de volta."""
+
+    def estar(onde):
+        celular("cmd", "location", "providers", "set-test-provider-location", "fused", "--location", onde)
+
+    for permissao in ("ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION", "ACCESS_BACKGROUND_LOCATION"):
+        celular("pm", "grant", PIKO, f"android.permission.{permissao}")
+    celular("settings", "put", "global", "location_background_throttle_proximity_alert_interval_ms", "1000")
+    celular("settings", "put", "global", "location_background_throttle_interval_ms", "1000")
+    celular("cmd", "location", "set-location-enabled", "true")
+    celular("appops", "set", "com.android.shell", "android:mock_location", "allow")
+    print("   LUGAR:", celular("cmd", "location", "providers", "add-test-provider", "fused"), flush=True)
+    celular("cmd", "location", "providers", "set-test-provider-enabled", "fused", "true")
+    andando = True
+
+    def andar():
+        while andando:
+            estar(onde[0])
+            time.sleep(2)
+
+    onde = ["-23.5500,-46.6300"]
+    passeio = threading.Thread(target=andar, daemon=True)
+    passeio.start()
+    respostas = combinar("sair", "Levar a chave", lugar="casa")
+    conferir("o lugar não vai para a IA", respostas and "23.55" not in respostas[0] and "combinado" in respostas[0])
+    time.sleep(15)
+    conferir("parada em casa, nada começa", not avisou("Levar a chave", 4))
+    onde[0] = "-23.6500,-46.7300"
+    conferir("saiu de casa, e ele avisou", avisou("Levar a chave", 90))
+    andando = False
+    passeio.join()
+    celular("cmd", "location", "providers", "remove-test-provider", "fused")
+
+
+def segunda_tela(_):
+    """PROVA, sai depois: dá para um aplicativo trabalhar numa segunda tela enquanto a pessoa usa a primeira?"""
+
+    def onde():
+        tudo = celular("dumpsys", "activity", "activities")
+        partes = re.split(r"(?m)^Display #(\d+)", tudo)
+        return {partes[n]: MENSAGEIRO in partes[n + 1] for n in range(1, len(partes) - 1, 2)}
+
+    antes = set(re.findall(r"mDisplayId=(\d+)", celular("dumpsys", "display")))
+    celular("settings", "put", "global", "overlay_display_devices", "1080x1920/320")
+    time.sleep(4)
+    nova = sorted(set(re.findall(r"mDisplayId=(\d+)", celular("dumpsys", "display"))) - antes)
+    print("   TELAS:", antes, "NOVA:", nova, flush=True)
+    if nova:
+        atividade = f"{MENSAGEIRO}/ficticio.MensageiroActivity"
+        print("   ABRIU LÁ:", celular("am", "start", "-W", "--display", nova[0], "-n", atividade), onde(), flush=True)
+        fotografar("segunda-tela")
+        print(
+            "   ABRIU AQUI TAMBÉM:", celular("am", "start", "-W", "--display", "0", "-n", atividade), onde(), flush=True
+        )
+    celular("settings", "delete", "global", "overlay_display_devices")
+    time.sleep(3)
+    print("   SEM A SEGUNDA:", onde(), flush=True)
+
+
 def botao_da_pagina(pessoa, nome):
     """Abre a tela do Piko, rola até este botão e diz onde ele está."""
     celular("am", "start", "-W", "-n", f"{PIKO}/piko.celular.InicioActivity")
@@ -1814,7 +1970,7 @@ def entregue(_):
 PARTES = {
     "banco": [pix, pix_deslizando, pix_negado, golpe, correcao, escondido],
     "apps": [mensagem, direto, conector, falado, deitado, imagem, pessoa_no_meio, fotos, pagina, foto, arquivo],
-    "novidades": [preparar_celular, ensinar, agendar, atualiza],
+    "novidades": [preparar_celular, ensinar, agendar, lista_longa, notificacoes, segunda_tela, atualiza],
     # os últimos no fim: eles desligam o Piko, e um troca o aplicativo de teste pelo que a pessoa instala
     "resto": [
         fechar,
