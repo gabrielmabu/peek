@@ -96,6 +96,23 @@ Ideia dela. Não é usar o celular como controle do computador: isso ela já rec
   ligado e desbloqueado. Dado de trabalho passaria pela ponte e pelo Claude: avisar.
 - Perguntar: são dois computadores, ou o celular e um computador? Ela falou em "Piko do trabalho" e "Piko do computador".
 
+### Para virar um projeto aberto que outros usem (conversa de 24/12/2026, falta ela escolher)
+
+- **Liberação sem computador.** No Android 11 ou mais novo, o Piko pode parear com a "Depuração por Wi-Fi" do próprio celular e rodar os
+  dois comandos do `voltar-sozinho.cmd`, como o [Shizuku](https://shizuku.rikka.app/guide/setup/) faz. A pessoa liga a depuração, toca em
+  "Parear com código" e digita o código numa notificação do Piko. O código é ela quem digita: o Piko não o lê da tela. O Shizuku repete
+  isso a cada reinício; aqui basta uma vez, porque a permissão fica. Na Xiaomi, continua precisando de "Depuração USB (Configurações de
+  segurança)" e do estilo de notificação "Android". Biblioteca: [libadb-android](https://github.com/MuntashirAkon/libadb-android)
+  (Apache 2.0 ou GPL 3, nunca auditada, e pede para desligar a depuração no fim). Se servir, vem antes do item 2.
+- **Verificação de desenvolvedor do Google.** No Brasil, desde 30/09/2026, vale para quem instala pelas lojas participantes; em 2027
+  se amplia. Quem não se registrou só instala, e só atualiza, pelo caminho avançado (24 horas de espera) ou por adb. A
+  [conta de distribuição limitada](https://developer.android.com/developer-verification/guides/limited-distribution) é grátis, sem documento, e
+  vai até 50 celulares. Pesa na atualização automática. Quem registra é ela.
+- **Parecidos:** [DroidPod](https://github.com/HyunSeob/droidpod), [OpenPhoneUse](https://github.com/joungminsung/OpenPhoneUse),
+  [DroidBridge](https://github.com/zephyr7030/DroidBridge). O que o Piko tem de próprio: português, Pix, sair da frente do banco e o cartão
+  decidido pelo código.
+- A ponte é uma só, no plano grátis dela. Com mais gente, cada um precisa da sua, ou o celular fala direto com o Claude.
+
 ### 6. Coisas menores
 
 - `InicioActivity.comoUsar`: com o plano, diz "ligue Chamar pelo nome" mesmo com ele já ligado.
