@@ -6,6 +6,7 @@
   escrever no WhatsApp recebe uma vez, seja quem for, com a tela apagada também. Grupos ficam de fora, e na hora marcada ele se desliga.
 - **Chama cada um pelo nome** que está na sua agenda. Quem não está nela recebe o mesmo recado, sem nome.
 - **Nada disso passa por uma IA:** vai só o texto que você leu e aprovou. Enquanto o recado está ligado, o atendente espera.
+- **Banco aberto logo depois de ligar o Piko:** ele percebe e sai da frente, em vez de continuar ligado e o banco recusar.
 
 ## Piko para celular 0.6.1
 
