@@ -23,7 +23,7 @@ data class Recado(
     val texto: String = "", val apps: Set<String> = emptySet(), val ate: LocalDateTime? = null, val menos: List<String> = emptyList(),
     /** Quando foi ligado, em milissegundos: o que chegou antes não recebe. */
     val desde: Long = 0,
-    /** Quem já recebeu, pelo nome e pela conversa. */
+    /** Quem já recebeu, pelo nome. O código da notificação não serve: um aplicativo pode usar o mesmo em conversas diferentes. */
     val foram: List<String> = emptyList(),
 ) {
     fun vale(agora: LocalDateTime) = texto.isNotBlank() && apps.isNotEmpty() && ate != null && agora.isBefore(ate)
@@ -31,18 +31,18 @@ data class Recado(
     /** Esta mensagem recebe o recado agora? */
     fun serve(n: Notificacao, agora: LocalDateTime) = vale(agora) && n.app.pacote in apps && Regras.conversa(n.app.pacote) && n.responde && !n.grupo && !n.minha &&
         n.de.isNotBlank() && n.textos.any { it.isNotBlank() } && podeLer(n) && (n.quando == 0L || n.quando >= desde - FOLGA) &&
-        menos.none { normalizar(it) == normalizar(semConta(n.de)) } && marcas(n).none { it in foram } && foram.size < MAX_FORAM
+        menos.none { normalizar(it) == normalizar(semConta(n.de)) } && marca(n) !in foram && foram.size < MAX_FORAM
 
-    fun avisado(n: Notificacao) = copy(foram = foram + marcas(n))
+    fun avisado(n: Notificacao) = copy(foram = foram + marca(n))
 
-    val quantos get() = foram.size / 2
+    val quantos get() = foram.size
 
-    private fun marcas(n: Notificacao) = listOf("${n.app.pacote} ${normalizar(semConta(n.de))}", "${n.origem}")
+    private fun marca(n: Notificacao) = "${n.app.pacote} ${normalizar(semConta(n.de))}"
 }
 
 const val MAX_RECADO = 300
 private const val FOLGA = 60_000L // o relógio de quem mandou pode não bater com o deste celular
-private const val MAX_FORAM = 400
+private const val MAX_FORAM = 200
 private const val MAIS_LONGE = 15L
 private const val NOME = "{nome}"
 

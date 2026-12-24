@@ -27,8 +27,7 @@ class RecadoTeste {
         assertEquals(1, depois.quantos)
         assertFalse(depois.serve(chegou(), agora))
         assertFalse(depois.serve(chegou("Ana Souza (2 mensagens)", origem = "outra"), agora), "o título que conta as mensagens é da mesma pessoa")
-        assertFalse(depois.serve(chegou("Ana S.", origem = "Ana Souza"), agora), "a mesma conversa")
-        assertTrue(depois.serve(chegou("Bia"), agora))
+        assertTrue(depois.serve(chegou("Bia", origem = "Ana Souza"), agora), "o aplicativo pode usar a mesma notificação para outra pessoa")
     }
 
     @Test
