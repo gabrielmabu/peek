@@ -282,6 +282,44 @@ class AgenteTeste {
         assertEquals(emptyList(), falas)
     }
 
+    /** Uma linha que cai é o servidor fechar sem responder nada. Devolve quantas vezes foi chamado. */
+    private fun cai(vezes: Int, depois: String, monta: (String) -> Cerebro): Pair<Int, String> {
+        var chamado = 0
+        val servidor = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        servidor.createContext("/") { troca ->
+            troca.requestBody.readBytes()
+            if (++chamado > vezes) {
+                troca.sendResponseHeaders(200, depois.toByteArray().size.toLong())
+                troca.responseBody.use { it.write(depois.toByteArray()) }
+            } else {
+                troca.close()
+            }
+        }
+        servidor.start()
+        servidores += servidor
+        val a = agente(monta("http://127.0.0.1:${servidor.address.port}/"))
+        val dito = try {
+            a.conversar("oi")
+        } catch (_: SemRede) {
+            "sem rede"
+        }
+        return chamado to dito
+    }
+
+    @Test
+    fun `se a internet pisca, tenta de novo em vez de largar o pedido`() {
+        assertEquals("Oi, Ana.", cai(2, diz("Oi, Ana.").second) { Claude("k", endereco = it, rede = rede) }.second)
+        assertEquals("Oi, Ana.", cai(2, gDiz("Oi, Ana.").second) { Gemini("k", endereco = it, rede = rede, relogio = { relogio }) }.second)
+        assertTrue(dormidas.sum() >= 1000, "espera um pouco antes de insistir")
+    }
+
+    @Test
+    fun `sem internet mesmo, para e conta`() {
+        val (vezes, dito) = cai(1000, "") { Claude("k", endereco = it, rede = rede) }
+        assertEquals("sem rede", dito)
+        assertTrue(vezes in 3..6, "$vezes") // o próprio Java também repete
+    }
+
     // --- Gemini ---
 
     @Test
