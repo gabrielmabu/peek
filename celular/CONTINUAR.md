@@ -44,6 +44,7 @@ O [LEIA-ME](README.md) conta o que o aplicativo faz. As regras de código e de p
 - O boneco tapava o “Instalar” do Android: agora some enquanto o Android pergunta se instala ou permite algo.
 - **0.4.0 pronta:** envio `6f34fae`, execução 51526503117, verde nos três Androids. A conversa não pode criar Releases nem etiqueta (403): o APK foi
   para a pessoa, e é ela quem publica, com a etiqueta `celular-v0.4.0`. A linha do cabo só funciona depois disso.
+- **0.5.0 pronta:** execução 51535984692, verde nos três Androids. Mesma situação: o APK foi para a pessoa, que publica com `celular-v0.5.0`.
 - **Itens 9 a 11, na 0.5.0:** `Gatilho.kt`, `Avisos.kt` e `ListaLonga.kt` no núcleo; `OuvinteServico.kt` e `Lugares.kt` no aplicativo. Testes
   `AvisosTeste`, `ListaLongaTeste` e os cenários `lista_longa` e `notificacoes`. O lugar só foi testado no Android 14 e 16, com localização
   de mentira.
