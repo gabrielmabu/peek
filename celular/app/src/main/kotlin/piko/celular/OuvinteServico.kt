@@ -34,11 +34,14 @@ class OuvinteServico : NotificationListenerService() {
     override fun onNotificationPosted(chegou: StatusBarNotification) {
         if (chegou.packageName == packageName || resumo(chegou)) return
         val config = Config(this)
+        if (config.escopo.pronto) Atende.chegou(applicationContext, ler(chegou, Nomes(this)))
         if (config.gatilhos.isEmpty()) return
         val agora = System.currentTimeMillis()
         val servem = disparam(config.gatilhos, chegou.packageName, titulo(chegou.notification), agora)
         if (servem.count { disparar(it, config, agora, LocalDateTime.now()) } > 0) thread(name = "gatilho") { Agenda.conferir(this) }
     }
+
+    override fun onNotificationRemoved(saiu: StatusBarNotification) = Atende.saiu(applicationContext, saiu.key)
 
     companion object {
         @Volatile
@@ -67,13 +70,20 @@ class OuvinteServico : NotificationListenerService() {
             }
         }
 
-        fun todas(contexto: Context, nomes: Nomes): List<Notificacao>? = ativas(contexto)?.map { n ->
-            Notificacao(piko.nucleo.App(nomes.de(n.packageName), n.packageName), titulo(n.notification), textos(n.notification), resposta(n.notification) != null, n.key)
-        }
+        fun todas(contexto: Context, nomes: Nomes): List<Notificacao>? = ativas(contexto)?.map { ler(it, nomes) }
+
+        private fun ler(n: StatusBarNotification, nomes: Nomes) = Notificacao(
+            piko.nucleo.App(nomes.de(n.packageName), n.packageName), titulo(n.notification), textos(n.notification), resposta(n.notification) != null, n.key,
+            grupo = n.notification.extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION),
+            minha = mensagens(n.notification).lastOrNull()?.let { it.senderPerson == null } == true, // sem dono é de quem usa o celular
+        )
+
+        @Suppress("DEPRECATION") // o jeito novo só existe do Android 13 em diante
+        private fun mensagens(n: Notification): List<Notification.MessagingStyle.Message> =
+            n.extras.getParcelableArray(Notification.EXTRA_MESSAGES)?.let { Notification.MessagingStyle.Message.getMessagesFromBundleArray(it) }.orEmpty()
 
         private fun textos(n: Notification): List<String> {
-            @Suppress("DEPRECATION") // o jeito novo só existe do Android 13 em diante
-            val conversa = n.extras.getParcelableArray(Notification.EXTRA_MESSAGES)?.let { Notification.MessagingStyle.Message.getMessagesFromBundleArray(it) }.orEmpty()
+            val conversa = mensagens(n)
             if (conversa.isNotEmpty()) {
                 val quem = titulo(n)
                 return conversa.takeLast(6).map { m -> listOfNotNull(m.senderPerson?.name?.toString()?.takeIf { it != quem }, m.text?.toString()).joinToString(": ") }

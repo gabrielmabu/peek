@@ -186,6 +186,19 @@ Ele ainda pergunta quando há dinheiro na tela, quando o mesmo formulário vai d
 minutos e quando não dá para saber em que página está. Apagar, publicar, aceitar termos e dar permissão nunca vão sozinhos.
 Para desfazer, na tela do Piko, **Voltar a perguntar isto**.
 
+### Atendente
+
+Na tela do Piko, **Atendente > Preparar**. Escreva o que ele pode responder, escolha os aplicativos, teste e ligue. Precisa da
+permissão de notificações e de uma chave do Gemini ou do Claude: o plano do Claude só pensa quando você pede.
+
+Quando chega uma mensagem, um aviso mostra o que o cliente falou e a resposta. Você toca em **Enviar**, mesmo sem abrir a
+conversa. **Responder sozinho** vale só para os nomes da lista, no horário, com dez segundos para cancelar. Ele ainda pergunta
+quando há dinheiro, link ou código, e depois de cinco respostas em uma hora para a mesma pessoa. Grupos e bancos ficam de fora.
+
+A mensagem do cliente e o seu texto vão para a IA. No plano grátis do Gemini, o Google pode usar o que recebe para melhorar os
+produtos dele. Responder a muita gente por robô no aplicativo comum pode bloquear o número: para isso existe o WhatsApp oficial
+de empresas.
+
 ## Bancos
 
 Muitos bancos não abrem com um aplicativo destes ligado. O Piko não tenta enganar o banco nem se esconder: ele sai da

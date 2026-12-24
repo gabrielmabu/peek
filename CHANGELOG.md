@@ -1,5 +1,12 @@
 # Novidades
 
+## Piko para celular 0.6.0
+
+- **Atendente.** Chega mensagem no WhatsApp ou no Instagram, e o Piko vê se está no que você deixou responder. Um aviso conta
+  o que o cliente falou e a resposta pronta, com **Enviar**. Fora disso, ele diz por que deixou com você.
+- **Responder sozinho,** só para quem você puser na lista e no horário, com dez segundos para cancelar. Dinheiro, link e
+  código sempre perguntam.
+
 ## Piko para celular 0.5.4
 
 - **Botão de rotina sem perguntar toda vez.** Em enviar, salvar ou aprovar um formulário, o cartão ganhou **Sempre, contando

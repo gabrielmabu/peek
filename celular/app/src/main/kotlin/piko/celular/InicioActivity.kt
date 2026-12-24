@@ -127,12 +127,16 @@ class InicioActivity : Pagina() {
         val lista = Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
             .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, OuvinteServico.componente(this).flattenToString())
         passo(
-            "Ler e responder notificações", "Para responder sem abrir o aplicativo, e para começar algo quando uma chega. Só leio quando você pede. Banco e código ficam de fora.",
+            "Ler e responder notificações", "Para responder sem abrir o aplicativo, e para começar algo quando uma chega. Só leio quando você pede ou deixa o atendente ligado. Banco e código ficam de fora.",
             OuvinteServico.permitido(this), "Permitir",
         ) { abrir(lista) }
         passo("Lugares", "Para começar algo quando você chega ou sai. Escolha “Permitir o tempo todo”. O lugar fica no celular.", Lugares.permitido(this), "Permitir") {
             pedir(if (tem(Manifest.permission.ACCESS_FINE_LOCATION)) Manifest.permission.ACCESS_BACKGROUND_LOCATION else Manifest.permission.ACCESS_FINE_LOCATION)
         }
+        passo(
+            "Atendente", if (config.escopo.pronto) "Atendendo as mensagens que chegam." else "Quando chega mensagem no WhatsApp ou no Instagram, sugiro a resposta, só no que você deixar.",
+            null, if (config.escopo.pronto) "Ver" else "Preparar",
+        ) { abrir(Intent(this, AtendenteActivity::class.java)) }
         chamarPeloNome()
         passo("Voz do Piko", if (config.fala) "Ele responde falando." else "Ele responde só por escrito.", null, if (config.fala) "Desligar" else "Ligar") {
             config.fala = !config.fala

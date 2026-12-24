@@ -10,6 +10,7 @@ import piko.nucleo.CLAUDE
 import piko.nucleo.Cerebro
 import piko.nucleo.Claude
 import piko.nucleo.DOLAR
+import piko.nucleo.Escopo
 import piko.nucleo.Gasto
 import piko.nucleo.GEMINI
 import piko.nucleo.Gatilho
@@ -21,10 +22,12 @@ import piko.nucleo.Tarefa
 import piko.nucleo.baixar
 import piko.nucleo.custo
 import piko.nucleo.escreverAgendados
+import piko.nucleo.escreverEscopo
 import piko.nucleo.escreverGatilhos
 import piko.nucleo.escreverRotinas
 import piko.nucleo.lerAgendados
 import piko.nucleo.lerDolar
+import piko.nucleo.lerEscopo
 import piko.nucleo.lerGatilhos
 import piko.nucleo.lerRotinas
 import java.security.SecureRandom
@@ -113,6 +116,11 @@ class Config(contexto: Context) : Memoria, Gasto {
     override var botoes: Set<String>
         get() = guardado.getStringSet("botoes", emptySet())!!.toSet()
         set(valor) = guardado.edit().putStringSet("botoes", valor).apply()
+
+    /** O que o atendente sabe e pode. Fica fora da `Memoria`, que a IA alcança pelas ferramentas. */
+    var escopo: Escopo
+        get() = lerEscopo(guardado.getString("escopo", "{}")!!)
+        set(valor) = guardado.edit().putString("escopo", escreverEscopo(valor)).apply()
 
     override var desligo: Map<String, Boolean>
         get() = JSONObject(guardado.getString("desligo", "{}")!!).let { lido -> lido.keys().asSequence().associateWith(lido::getBoolean) }

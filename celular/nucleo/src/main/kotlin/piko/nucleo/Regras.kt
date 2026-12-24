@@ -258,6 +258,9 @@ object Regras {
     private fun conversa(tela: Tela) = COMUNICADOR.containsMatchIn(tela.pacote)
 
     /** Só conversa: e-mail e publicação, a pessoa vê na tela. */
+    /** Fala de dinheiro, código, documento ou leva a um site. */
+    fun delicada(texto: String) = DELICADA.containsMatchIn(normalizar(texto)) || ENDERECO.containsMatchIn(texto)
+
     fun conversa(pacote: String) = SO_CONVERSA.containsMatchIn(pacote)
 
     private fun comBanco(tela: Tela) = conversa(tela) && !tela.topoIncerto && BANCO.containsMatchIn(normalizar(tela.topo))
@@ -587,7 +590,7 @@ object Regras {
         val texto = campo.valor // o cartão mostra até 400 letras, e o que não cabe nele a pessoa não viu
         return SO_CONVERSA.containsMatchIn(tela.pacote) && !tela.topoIncerto && !SEM_DONO.containsMatchIn(normalizar(tela.topo)) &&
             !LEGENDA.containsMatchIn(normalizar("${campo.nome} ${campo.pista}")) &&
-            texto.length <= 400 && !DELICADA.containsMatchIn(normalizar(texto)) && !ENDERECO.containsMatchIn(texto)
+            texto.length <= 400 && !delicada(texto)
     }
 
     /** O que está escrito em volta, para a pessoa saber do que se trata. */

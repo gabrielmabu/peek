@@ -128,6 +128,9 @@ class Roteiro:
         self.passos = passos
 
     def responder(self, corpo):
+        if "tools" not in corpo:  # o atendente, que nunca recebe ferramenta
+            atendidos.append(corpo["messages"][-1]["content"])
+            return {"content": [{"type": "text", "text": json.dumps(parecer, ensure_ascii=False)}], "usage": {}}
         ultima = corpo["messages"][-1]["content"]
         blocos = ultima if isinstance(ultima, list) else [{"type": "text", "text": ultima}]
         textos = []
@@ -219,6 +222,8 @@ PAGINAS = {
 }
 PAGINAS["/demanda"] = PAGINAS["/dentro"].replace("Enviar pedido", "Enviar demanda")
 enviados = []
+atendidos = []  # o que o atendente mandou para a IA
+parecer = {}  # e o que ela responde
 chamados = []  # as vezes em que o Piko chamou o Claude do plano: a ficha, e o que foi junto
 
 
@@ -1975,6 +1980,65 @@ def notificacoes(pessoa):
     celular("cmd", "notification", "disallow_listener", f"{PIKO}/piko.celular.OuvinteServico")
 
 
+def atendente(pessoa):
+    """Chega mensagem, e o Piko sugere a resposta num aviso. Para quem ela escolheu, vai sozinho após a contagem."""
+    celular("cmd", "notification", "allow_listener", f"{PIKO}/piko.celular.OuvinteServico")
+    celular("pm", "grant", PIKO, "android.permission.POST_NOTIFICATIONS")
+    time.sleep(3)
+    inicio = len(pessoa.diario.linhas)
+
+    def deixar(**resto):
+        dados = {"ligado": True, "texto": "Entregamos até sábado.", "apps": [MENSAGEIRO], "de": 0, "ate": 0} | resto
+        recado("--es", "escopo", base64.b64encode(json.dumps(dados).encode()).decode())
+
+    def enviadas():
+        return [t for de, t in pessoa.diario.linhas[inicio:] if de == "MensagemTeste" and "|" in t]
+
+    def esperar(pronto, segundos=30):
+        limite = time.monotonic() + segundos
+        while time.monotonic() < limite:
+            if pronto():
+                return True
+            time.sleep(1)
+        return False
+
+    def no_aviso(texto):
+        return esperar(lambda: texto in celular("dumpsys", "notification", "--noredact"))
+
+    deixar()
+    parecer.update(responde=True, resposta="Entregamos sim, até sábado.", motivo="")
+    chega("Maria Teste", "Entregam no sábado?")
+    conferir("a mensagem que chega é que aciona", no_aviso("Responder Maria Teste?"))
+    conferir("a IA recebeu a pergunta e o escopo", atendidos and "Entregam no sábado?" in atendidos[-1])
+    conferir("sem o toque dela, nada vai", not enviadas())
+    celular("cmd", "statusbar", "expand-notifications")
+    time.sleep(2)
+    fotografar("atendente-sugere")
+    conferir("o aviso tem o botão de enviar", tocar_na_tela("^enviar$"))
+    conferir(
+        "com o toque, a resposta foi", esperar(lambda: enviadas() == ["Maria Teste|Entregamos sim, até sábado."], 10)
+    )
+    celular("cmd", "statusbar", "collapse")
+
+    parecer.update(responde=False, resposta="", motivo="é reclamação")
+    chega("Maria Teste", "Veio tudo quebrado")
+    conferir("fora do escopo, avisa e deixa com ela", no_aviso("Maria Teste precisa de você") and len(enviadas()) == 1)
+
+    deixar(sozinho=True, contatos=["João Teste"])
+    parecer.update(responde=True, resposta="Até sábado.", motivo="")
+    chega("João Teste", "Entregam quando?")
+    conferir("para quem está na lista, conta antes", no_aviso("Respondo João Teste em"))
+    conferir("e vai sozinho", esperar(lambda: enviadas()[1:] == ["João Teste|Até sábado."]))
+    conferir("e conta o que respondeu", no_aviso("Respondi João Teste"))
+
+    toque(botao_da_pagina(pessoa, "Ver"))
+    time.sleep(3)
+    fotografar("atendente-tela")
+    deixar(ligado=False)
+    pessoa.desde = len(pessoa.diario.linhas)
+    celular("cmd", "notification", "disallow_listener", f"{PIKO}/piko.celular.OuvinteServico")
+
+
 def lugar(combinar, avisou):
     """Um lugar de mentira, pelo provedor de teste do Android. Longe e de volta."""
 
@@ -2082,7 +2146,7 @@ PARTES = {
         foto,
         arquivo,
     ],
-    "novidades": [preparar_celular, ensinar, agendar, lista_longa, notificacoes, atualiza],
+    "novidades": [preparar_celular, ensinar, agendar, lista_longa, notificacoes, atendente, atualiza],
     # os últimos no fim: eles desligam o Piko, e um troca o aplicativo de teste pelo que a pessoa instala
     "resto": [
         fechar,
