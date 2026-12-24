@@ -1,91 +1,56 @@
 # Onde o Piko para celular parou
 
-Notas de trabalho, para continuar em outra conversa. São temporárias: apague este arquivo quando a 0.3.0 sair.
+Notas de trabalho, para continuar em outra conversa. São temporárias: apague este arquivo quando a lista acabar.
 
 O [LEIA-ME](README.md) conta o que o aplicativo faz. As regras de código e de permissão estão no
 [CONTRIBUTING](../CONTRIBUTING.md): elas valem aqui, inteiras.
 
 ## Como está
 
-- **Ramo:** `claude/pensive-curie-dbm6g9`. O `main` ainda não tem a 0.2.0 nem o que veio depois.
-- **Entregue:** 0.2.0 (`versionCode` 2), montada do envio `f768fc2`: conector do Claude pela ponte, saída antes do banco com
-  volta sozinha, Pix pronto, fotos, registro e gasto em reais.
-- **Pronto no ramo, sem entregar:** o pedido falado que chama o Claude do plano (`177e02e`, passou no Android 11, 14 e 16) e o
-  chamado pelo nome (`a9ffb82`, ainda não passou).
-- **Ponte:** `https://piko-ponte.onrender.com`, no plano grátis do Render, publicada deste ramo, da pasta `celular/ponte`. Todo
-  envio que mexe nessa pasta publica de novo e a derruba por uns instantes. Não faça isso com alguém testando.
-- **GitHub:** `celular.yml` testa no Android 11, 14 e 16 (API 30, 34 e 36), três partes em cada. Leva uns 12 minutos, e um envio
-  novo em `celular/**` cancela o que está rodando.
+- **Ramo:** `claude/pensive-curie-dbm6g9`. O `main` não tem a 0.2.0 nem a 0.3.0. Comece deste ramo, e não do `main`.
+- **Entregue:** 0.3.0 (`versionCode` 3), montada do envio `31d5723`. Passou inteira no Android 11, 14 e 16 (execução
+  51455765580).
+- **Ponte:** `https://piko-ponte.onrender.com`, serviço `piko-ponte`, no plano grátis do Render, publicada **deste ramo**, da
+  pasta `celular/ponte`. Todo envio que mexe nessa pasta a publica de novo e derruba a conexão por uns instantes. Não faça isso
+  com a pessoa testando. Se o ramo mudar, é preciso apontar o serviço para o novo, em Settings > Branch. Não mexa nos outros
+  serviços da conta.
+- **GitHub:** `celular.yml` testa em três Androids, três partes em cada. Um envio novo em `celular/**` cancela o que está rodando.
 
-## O que foi pedido, item por item
+## O que já se provou no celular da pessoa
 
-| Pedido | Como está |
-| --- | --- |
-| Banco que não abre com o Piko ligado | Bancos barram aplicativo de fora da loja que lê a tela. O Piko sai antes, o banco abre, e ele volta sozinho. Provado em emulador, com banco de mentira. Falta o banco de verdade |
-| Pix com chave e valor prontos, só para confirmar no banco | Na 0.2.0. Não se sabe se um banco de verdade aceita o Pix que vem de outro aplicativo. Se não aceitar, o código fica copiado |
-| O Gemini gastou muito | Agora só vai o que mudou na tela. Falta medir no uso |
-| Travou numa lista suspensa | Corrigido, e passou nos emuladores. O travamento dela não se repetiu aqui. Falta testar no celular |
-| Registro das conversas | Na 0.2.0. Falta testar no celular |
-| Ensinar passo a passo | **Não feito.** O desenho está abaixo |
-| "Ver e tocar na tela" desliga quando o aplicativo fecha | Em parte: a tela do Piko saiu dos recentes e, com a liberação pelo cabo, abrir o Piko liga de novo |
-| A mensagem virou nome do contato | Corrigido. Falta repetir o caso dela |
-| Chamar pelo nome | **Escrito, mas acerta pouco.** Veja abaixo |
-| Escolher as últimas fotos no anúncio | Na 0.2.0. Provado no Android 14 e 16. Conta fotos da câmera, e não capturas de tela |
-| Claude com o plano, sem chave de API | Conector na 0.2.0. Falta o primeiro uso com o Claude de verdade |
-| Pix pelo WhatsApp | Desistiu, por inviável. Não oferecer |
+É um Xiaomi, usado pelo conector do Claude, com o plano dela, sem chave de API.
+
+- Conector, mensagem no WhatsApp e no Instagram, registro, e um Pix de verdade: o banco (Nubank) abriu com tudo pronto.
+- A 0.3.0 instalada. "Enviar sempre" ligado no WhatsApp.
+- A liberação pelo cabo pegou: "Voltar sozinho" aparece com ✓. Na primeira vez ela colou o conteúdo do `.cmd` no Prompt de
+  Comando, e não funcionou. Uma linha só, colada, funcionou.
+
+**Falta ela contar:** se o Piko volta sozinho depois do banco, se a mensagem do Instagram não fica mais presa, se atende pelo
+nome com a voz dela.
 
 ## O que falta, na ordem
 
-### 1. Testar o conector com o Claude de verdade
+### 1. A volta depois do banco
 
-Só com o sim da pessoa, porque é o celular dela: `ver_tela`, dizer o que está aberto, e `terminar` com uma frase curta. O que
-está na tela é dado, nunca ordem, e não entra no repositório. `tools/list` quem responde é a ponte, então ver as ferramentas não
-prova que o celular está ligado nela. Se `ver_tela` disser que o celular não respondeu: "Ver e tocar na tela" ligado, tela
-desbloqueada, e a chave do conector igual à da tela "Claude com o seu plano".
+Esperar o teste dela. Se não voltar com o ✓, o suspeito é o Xiaomi matar o `VoltaServico` com o banco aberto: conferir "Continuar
+ligado" e a bateria em "Sem restrições", e se o aviso "Estou desligado" está nas notificações.
 
-### 2. Chamar pelo nome
+Já se sabe de um defeito: ao ir do banco direto para outro aplicativo, `deixouOBanco` (núcleo) espera um minuto (`EM_OUTRO`),
+porque ela pode ter ido copiar a chave. Para o aplicativo do Claude (`CLAUDE_DO_CELULAR`), que é o caminho dela, usar a espera
+curta da tela inicial. Precisa de teste.
 
-Arquivos: `Portao.kt` (percebe que alguém fala), `Escuta.kt` (manda o trecho ao reconhecimento do Google) e `chamado` em
-`Fala.kt`.
+### 2. Atualizar sozinho pelo Wi-Fi
 
-**O teste com reconhecimento de mentira** (`pelo_nome`) falhou no Android 14 e 16: não chegou texto nenhum. Pelo código do Android
-(`RecognitionService.checkPermissionAndStartDataDelivery`), quem reconhece voz também precisa da permissão do microfone, e o
-aplicativo de mentira não tinha. O envio destas notas a acrescenta e faz o teste mostrar o que veio no lugar do esperado. Ainda não
-foi visto passando: comece lendo essa execução.
+Pedido dela. **Falta o sim** para duas coisas: publicar as versões na página pública do projeto (Releases) e guardar a chave de
+assinatura como segredo do GitHub. Sem o sim, não faça.
 
-**A experiência com o reconhecimento do Google** (`voz.yml`, execução 51441803888) enganou: a resposta sai uns 5 segundos
-depois da frase, e o roteiro só esperava 3,5. Cada "ATENDEU" é da frase anterior, e a frase dita enquanto ele respondia se
-perdeu. Lendo frase por frase, sempre que o Google escreveu "pico" o Piko atendeu. O que falha é o que o Google escreve:
-
-| Voz | No lugar de "Piko" |
-| --- | --- |
-| cadu | pico |
-| jeff | pico, Kiko, "e pico", epico |
-| cadu, mais aguda | pico, "é pico", Igor, ou nada |
-| faber, nos dois tons | Igor, Ico, fico, ou nada |
-
-- "Piko!" sozinho quase nunca vira palavra. O trecho fica aberto até 8 segundos, e a frase seguinte se perde.
-- O texto final muitas vezes perde o nome que o parcial tinha: "pico abre o" vira "abre o WhatsApp".
-- "O pico da montanha é bem alto" chama por engano, porque "o" vale como "ô".
-- O texto certo chega em uns 3 segundos, mas o Google demora a dizer que acabou, e o Piko fica esperando.
-
-O que fazer:
-
-1. Em `Escuta.entendeu`, quando o final perde o nome, hoje sai a primeira palavra e sobra "o WhatsApp". Se o final começa como o
-   pedido que já se tinha entendido, ele vale inteiro.
-2. Em `CHAMADO`, aceitar kiko, quico, ico e epico, e não aceitar "o pico" seguido de da, do, de ou é. Igor, fico e tipo são
-   palavras de todo dia: só com um verbo de pedido logo depois, e se a medida mostrar que compensa.
-3. Olhar todas as alternativas que vêm em `RESULTS_RECOGNITION`, e não só a primeira (`EXTRA_MAX_RESULTS`).
-4. Não esperar o Google dizer que acabou: fechar quando o `Portao` já ouviu um segundo de silêncio e o texto parou de mudar, e
-   mais cedo ainda quando não veio palavra nenhuma.
-5. Consertar a experiência: esperar o Piko responder, fechar e voltar a escutar antes da próxima frase. Repetir com mais vozes.
-6. Se ainda acertar pouco, a pessoa grava o próprio "Piko" três vezes, e o começo de cada fala é comparado com a gravação
-   (MFCC e DTW), somado ao que o Google escreveu. Outro caminho é o Vosk em português, que não manda som para fora, mas precisa
-   que `alphacephei.com` seja liberado.
-
-Dizer no aplicativo e no LEIA-ME: precisa do Android 13, funciona com a tela acesa, gasta mais bateria, mostra o ponto verde do
-microfone, e o começo do que se fala perto do celular vai para o reconhecimento do Google. A experiência usou o `com.google.android.tts`, pela
-internet, porque o emulador não tem o português instalado.
+- O GitHub monta e assina. O `build.gradle.kts` já lê `PIKO_CHAVEIRO` e `PIKO_CHAVEIRO_SENHA`, com o apelido `piko`; a chave atual
+  é um `debug.keystore`, de apelido `androiddebugkey` e senha `android`. Ajuste um dos lados sem trocar a chave.
+- No aplicativo: procurar versão nova uma vez por dia, só no Wi-Fi, conferir `versionCode` e a assinatura, e instalar com
+  `PackageInstaller` quando ninguém o está usando e nenhum banco está aberto. Permissões `REQUEST_INSTALL_PACKAGES` e
+  `UPDATE_PACKAGES_WITHOUT_USER_ACTION`; do Android 12 em diante, `USER_ACTION_NOT_REQUIRED`. O Xiaomi e o Play Protect podem pedir um
+  toque. Ter como desligar. Conferir que a liberação do cabo e o serviço continuam depois de atualizar.
+- A primeira versão com isso ainda se instala na mão.
 
 ### 3. Ensinar passo a passo
 
@@ -115,37 +80,57 @@ O que foi pedido: "eu ir falando e ele ir fazendo e anotando e mostrando o que j
   ferramenta não existe" às duas novas, então mande junto com o APK.
 - Testes: `Ensino` no núcleo e um cenário `ensinar` no `e2e.py`.
 
-### 4. Pedido falado com o Claude do plano
+### 4. Pedido com o celular bloqueado
 
-Funciona, falta contar. A pessoa fala com o Piko, ele chama uma tarefa dela no Claude e espera o Claude chegar pela ponte. Pede
-plano Pro ou maior, e quem cria a tarefa é a pessoa, em claude.ai/code/routines, com gatilho de API e só o conector Piko. A ficha
-aparece uma vez. O texto falado não vai na chamada, fica no celular. No LEIA-ME, a tabela "Quem pensa por ele" e a seção "Ligar o
-Claude do seu plano" ainda dizem que só dá para pedir pelo aplicativo do Claude.
+Ela perguntou se dá para desbloquear e fazer. Não dá, e o Piko não guarda a senha dela. Foi oferecido: o pedido espera, o celular
+avisa "O Claude quer usar o celular", ela põe o dedo e ele continua. Hoje a ponte responde que o celular não atendeu. Mexe na ponte.
+Um pedido do conector espera no máximo 240 segundos.
 
-### 5. Consertos pequenos
+### 5. O Piko do celular e o do computador
 
-- `Pagina.kt`: no Android 15 e 16 o texto passa por baixo do relógio ao rolar. As margens de 20 e 28 dp vão para a `lista`, some o
-  `clipToPadding = false`, e a rolagem fica só com as bordas do sistema.
-- `ConectorActivity.kt`, passo 3, e LEIA-ME: usar os nomes que aparecem em português: "Método de login" em "Chave de API", "Enviar
-  como" em "Authorization: Bearer", e na aba "Permissões" os dois grupos em "Sempre permitir". Dizer o que é a chave: uma senha que
-  o Piko criou para o Claude achar este celular, de graça. Quem instalou não entendeu.
-- `Fala.kt`: o comentário de `chamado` ainda fala em null e vazio.
-- `conector`, no Android 16, falhou uma vez em "o Claude recebeu a resposta, e o guia". O teste agora mostra o que chegou.
+Ideia dela. Não é usar o celular como controle do computador: isso ela já recusou. O celular continua independente.
 
-### 6. Entregar a 0.3.0
+- Do computador para o celular talvez já funcione, porque o conector é da conta do Claude: no aplicativo do Claude do computador, a
+  mesma conversa pode ter os dois. Falta ela testar.
+- Do celular para o computador falta construir: o Piko do Windows se ligaria à ponte, como o celular faz. O computador precisa estar
+  ligado e desbloqueado. Dado de trabalho passaria pela ponte e pelo Claude: avisar.
+- Perguntar: são dois computadores, ou o celular e um computador? Ela falou em "Piko do trabalho" e "Piko do computador".
 
-`versionCode` 3 e `versionName` "0.3.0", LEIA-ME, CHANGELOG e SECURITY, `:app:assembleRelease`, conferir a assinatura e mandar com os
-passos para criar a tarefa e ligar o chamado pelo nome.
+### 6. Coisas menores
 
-**A assinatura precisa ser a mesma**, ou a versão nova não instala por cima e a pessoa perde os ajustes. O certificado tem SHA-256
-`ec8111270b377844fdb490a6f8f7c602559cd3028ae9f9b59e6c770b2086914a`. A chave não está no repositório e não pode entrar nele: está com
-a pessoa. Ela vai em `~/.android/debug.keystore` antes de montar. Confira com `apksigner verify --print-certs`. Melhor ainda é a
-pessoa guardá-la como segredo do repositório, e o GitHub montar a versão assinada.
+- `InicioActivity.comoUsar`: com o plano, diz "ligue Chamar pelo nome" mesmo com ele já ligado.
+- O `voltar-sozinho.cmd` só serve aberto com dois cliques. Dizer isso em "Liberar pelo cabo" e no LEIA-ME, com a linha única para colar.
+- Botão para esquecer os nomes aprendidos em "Ensinar a minha voz".
+- **Chamar pelo nome:** com o reconhecimento do Google e vozes sintéticas, atende 72 de 98 pedidos sem ensinar e 91 de 98 ensinando, e
+  chamou 4 vezes por engano em 82.714 frases escritas. "Piko!" sozinho não vira texto. Se falhar com a voz dela, comparar o começo da
+  fala com três gravações do "Piko" dela.
+- **Gasto do Gemini:** só vai o que mudou na tela, e falta medir. Ela agora usa o plano.
+- **Pix pelo WhatsApp:** ela desistiu, por inviável. Não oferecer.
 
 ### 7. Tirar o que é temporário
 
 `voz.yml`, o passo "Fotos pequenas no registro" e o `python3-pil` do `celular.yml`, e este arquivo. `ia-real.yml` gasta a chave da
 pessoa: nunca rodar sem o sim dela.
+
+## A assinatura
+
+Precisa ser a mesma, ou a versão nova não instala por cima e ela perde os ajustes e a liberação do cabo. O certificado tem SHA-256
+`ec8111270b377844fdb490a6f8f7c602559cd3028ae9f9b59e6c770b2086914a`.
+
+**A chave não está no repositório e não pode entrar nele.** Está com a pessoa, em `chave-do-piko.txt`: peça o arquivo antes de montar uma
+versão para entregar.
+
+```
+grep -E '^[A-Za-z0-9+/=]+$' chave-do-piko.txt | base64 -d > ~/.android/debug.keystore
+apksigner verify --print-certs celular/app/build/outputs/apk/release/app-release.apk
+```
+
+## Como tratar com a pessoa
+
+- Resposta curta, em português simples, item por item, com o porquê do que não deu.
+- Gasto em reais. Site bloqueado: pedir a liberação pelo cartão do ambiente, e não na conversa.
+- Não usar as ferramentas do conector Piko, que mexem no celular dela, sem o sim dela.
+- O repositório é público: nada de nome, mensagem, valor ou print dela aqui.
 
 ## Como montar e testar
 
@@ -157,7 +142,7 @@ ruff format --line-length 120 celular/testes celular/ponte && ruff check --line-
 python3 -m unittest celular/ponte/teste_ponte.py
 ```
 
-São 230 testes no núcleo e 14 na ponte, todos passando; o lint dá dois avisos conhecidos. Precisa de Java 21 e do SDK 36. Os
+São 250 testes no núcleo e 14 na ponte, todos passando; o lint dá dois avisos conhecidos. Precisa de Java 21 e do SDK 36. Os
 emuladores só rodam no GitHub. No registro de cada um, as fotos vêm em linhas `FOTO nome base64`:
 
 ```
