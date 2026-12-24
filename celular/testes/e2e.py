@@ -1669,7 +1669,8 @@ def preparar_celular(pessoa):
     if celular("settings", "get", "global", "adb_wifi_enabled") != "1":
         celular("settings", "put", "global", "adb_wifi_enabled", "1")
     wifi = r"^depuração (por|sem) (wi-?fi|fio)$"
-    for de, ate in ((900, 1500), (900, 1500), (1500, 600), (1500, 600), (1500, 600)):  # o item pode parar fora da vista
+    # O Android às vezes abre a lista longe do item: sobe até o topo, e só então desce.
+    for de, ate in ((900, 1500),) * 2 + ((700, 1900),) * 6 + ((1500, 600),) * 12:
         if achar_na_tela(wifi, 2, menos=PIKO)[0]:
             break
         celular("input", "swipe", "900", str(de), "900", str(ate), "800")
