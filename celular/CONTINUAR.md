@@ -42,6 +42,8 @@ O [LEIA-ME](README.md) conta o que o aplicativo faz. As regras de código e de p
   vez; atrasou mais de 12 horas, não vai. Ferramentas novas: `agendar` e `agendados` (32 no total).
 - Item 7: LEIA-ME para quem nunca viu o Piko, CHANGELOG e SECURITY.
 - O boneco tapava o “Instalar” do Android: agora some enquanto o Android pergunta se instala ou permite algo.
+- **0.4.0 pronta:** envio `6f34fae`, execução 51526503117, verde nos três Androids. A conversa não pode criar Releases nem etiqueta (403): o APK foi
+  para a pessoa, e é ela quem publica, com a etiqueta `celular-v0.4.0`. A linha do cabo só funciona depois disso.
 - **Ponte:** falta apontar o serviço do Render para este ramo (Settings > Branch), senão o Claude não vê as ferramentas novas.
 
 **A próxima versão é a 0.4.0 (`versionCode` 4), nesta ordem** (lista fechada com a pessoa em 24/12):
