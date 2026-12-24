@@ -1359,8 +1359,11 @@ def fechar(pessoa):
     """Sair da tela do Piko não desliga nada, e ela some da lista de onde a pessoa fecha os aplicativos."""
     celular("am", "start", "-W", "-n", f"{PIKO}/piko.celular.InicioActivity")
     time.sleep(2)
-    celular("input", "keyevent", "KEYCODE_APP_SWITCH")
-    time.sleep(3)
+    for _ in range(3):  # num emulador que acabou de ligar, a tecla pode se perder
+        celular("input", "keyevent", "KEYCODE_APP_SWITCH")
+        time.sleep(3)
+        if not re.search(rf"ResumedActivity.*? {PIKO}/", celular("dumpsys", "activity", "activities")):
+            break
     fotografar("recentes")
     # Vale o que a pessoa vê: a lista inteira do Android guarda também o que ela já fechou.
     lista = celular("dumpsys", "activity", "recents").split("Visible recent tasks")[-1]
