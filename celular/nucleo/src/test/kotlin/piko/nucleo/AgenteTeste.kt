@@ -58,12 +58,8 @@ class AgenteTeste {
 
     private fun claude(vararg respostas: Pair<Int, String>) = agente(Claude("k", gasto, endereco = servir(respostas.toList()), rede = rede))
 
-    private fun compativel(servico: Servico, respostas: List<Pair<Int, String>>) =
-        agente(Compativel(servico, "k", gasto, endereco = servir(respostas), rede = rede, relogio = { relogio }))
-
-    private fun gemini(vararg respostas: Pair<Int, String>) = compativel(Servico.GEMINI, respostas.toList())
-
-    private fun nvidia(vararg respostas: Pair<Int, String>) = compativel(Servico.NVIDIA, respostas.toList())
+    private fun gemini(vararg respostas: Pair<Int, String>) =
+        agente(Gemini("k", gasto, endereco = servir(respostas.toList()), rede = rede, relogio = { relogio }))
 
     private fun diz(texto: String, motivo: String = "end_turn") = 200 to
         """{"content":[{"type":"thinking","thinking":"","signature":"abc"},{"type":"text","text":"$texto"}],"stop_reason":"$motivo",
@@ -359,33 +355,6 @@ class AgenteTeste {
         assertEquals("user", ultima["role"]!!.jsonPrimitive.content)
         assertTrue("data:image/jpeg;base64,aW1n" in ultima.toString())
         assertTrue((ultima["content"] as JsonArray).size == 2)
-    }
-
-    // --- NVIDIA ---
-
-    @Test
-    fun `nvidia so recebe texto e nao cobra`() {
-        val a = nvidia(gUsa("olhar" to "{}"), gDiz("Você está na conversa com a Maria."))
-        assertEquals("Você está na conversa com a Maria.", a.conversar("o que tem na tela?"))
-        assertEquals("nvidia/nemotron-3-ultra-550b-a55b", modelos()[0])
-        assertEquals("""{"enable_thinking":false}""", pedidos[0]["chat_template_kwargs"].toString())
-        assertFalse("reasoning_effort" in pedidos[0])
-        assertEquals(FERRAMENTAS.keys - setOf("olhar", "tocar_em"), funcoes(0).keys)
-        assertTrue("parameters" in funcoes(0).getValue("ver_tela"))
-        assertTrue("você não recebe imagem" in mensagens(1).last().toString())
-        assertFalse("image_url" in pedidos[1].toString())
-        assertEquals(0.0, custo("nvidia/nemotron-3-ultra-550b-a55b", 1_000_000, 0, 0, 1_000_000, 2026))
-    }
-
-    @Test
-    fun `nvidia troca no meio do pedido sem esquecer o que ja fez`() {
-        val a = nvidia(gUsa(tocarEnviar), 503 to "{}", gDiz("Mandei a mensagem."), gDiz("Mandei para a Maria."))
-        assertEquals("Mandei a mensagem.", a.conversar("envia a mensagem"))
-        assertEquals(listOf("nvidia/nemotron-3-ultra-550b-a55b", "nvidia/nemotron-3-ultra-550b-a55b", "nvidia/nemotron-3.5-super-vl-120b-a12b"), modelos())
-        assertEquals(mensagens(1), mensagens(2))
-        assertEquals(listOf("tocar Enviar"), celular.feitos)
-        a.conversar("para quem foi?") // o outro ainda descansa
-        assertEquals("nvidia/nemotron-3.5-super-vl-120b-a12b", modelos().last())
     }
 
     @Test

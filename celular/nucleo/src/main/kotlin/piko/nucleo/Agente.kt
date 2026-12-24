@@ -141,10 +141,6 @@ class Agente(
     @Volatile
     private var cancelado = false
 
-    init {
-        ferramentas.enxerga = cerebro.enxerga
-    }
-
     fun cancelar() {
         cancelado = true
         cerebro.cancelar()

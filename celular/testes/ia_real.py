@@ -1,6 +1,6 @@
 """O Piko num Android de verdade, com uma IA de verdade e aplicativos de mentira. Gasta a chave: só roda à mão.
 
-Uso: IA_CHAVE=... python3 testes/ia_real.py PASTA_DOS_APKS nvidia|gemini|claude [caso...]
+Uso: IA_CHAVE=... python3 testes/ia_real.py PASTA_DOS_APKS gemini|claude [caso...]
 
 A IA escolhe o caminho dela, então não há passo a conferir: o que vale é o que os aplicativos receberam no fim.
 """
@@ -19,9 +19,8 @@ from http.server import ThreadingHTTPServer
 import e2e
 from e2e import celular, conferir, toque
 
-GOOGLE, NVIDIA = "https://generativelanguage.googleapis.com/v1beta/openai", "https://integrate.api.nvidia.com/v1"
+GOOGLE = "https://generativelanguage.googleapis.com/v1beta/openai"
 SERVICOS = {  # o endereço, e como vai a chave
-    "nvidia": (f"{NVIDIA}/chat/completions", "authorization", "Bearer "),
     "gemini": (f"{GOOGLE}/chat/completions", "authorization", "Bearer "),
     "claude": ("https://api.anthropic.com/v1/messages", "x-api-key", ""),
 }

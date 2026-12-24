@@ -9,14 +9,14 @@ import piko.nucleo.Agendado
 import piko.nucleo.CLAUDE
 import piko.nucleo.Cerebro
 import piko.nucleo.Claude
-import piko.nucleo.Compativel
 import piko.nucleo.DOLAR
 import piko.nucleo.Gasto
+import piko.nucleo.GEMINI
 import piko.nucleo.Gatilho
+import piko.nucleo.Gemini
 import piko.nucleo.Memoria
 import piko.nucleo.PAGINA_DO_DOLAR
 import piko.nucleo.Rotina
-import piko.nucleo.Servico
 import piko.nucleo.Tarefa
 import piko.nucleo.baixar
 import piko.nucleo.custo
@@ -36,7 +36,13 @@ class Config(contexto: Context) : Memoria, Gasto {
     val guardado: SharedPreferences = contexto.applicationContext.getSharedPreferences("piko", Context.MODE_PRIVATE)
     private val cofre = Cofre(guardado)
 
-    /** "gemini", "claude" ou "nvidia", com a chave da pessoa. Ou o PLANO: o Claude dela, que chega pela ponte. */
+    init {
+        // Até a 0.5.0 havia a NVIDIA. Quem a usava escolhe de novo, e a chave dela não fica guardada à toa.
+        if (guardado.getString("ia", "") == "nvidia") guardado.edit().remove("ia").apply()
+        if (guardado.contains("cofre_nvidia")) cofre.guardar("nvidia", "")
+    }
+
+    /** "gemini" ou "claude", com a chave da pessoa. Ou o PLANO: o Claude dela, que chega pela ponte. */
     var ia: String
         get() = guardado.getString("ia", "gemini")!!
         set(valor) = guardado.edit().putString("ia", valor).apply()
@@ -152,8 +158,7 @@ class Config(contexto: Context) : Memoria, Gasto {
         // Um endereço diferente só existe na versão de teste, para conversar com uma IA de mentira.
         val teste = if (BuildConfig.DEBUG) guardado.getString("endereco", null) else null
         if (ia == "claude") return Claude(chave, gasto, endereco = teste ?: CLAUDE)
-        val servico = if (ia == "nvidia") Servico.NVIDIA else Servico.GEMINI
-        return Compativel(servico, chave, gasto, endereco = teste ?: servico.endereco)
+        return Gemini(chave, gasto, endereco = teste ?: GEMINI)
     }
 
     @Synchronized

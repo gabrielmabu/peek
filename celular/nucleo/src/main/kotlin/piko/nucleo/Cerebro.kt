@@ -6,9 +6,6 @@ const val MAX_CONTEXTO = 80_000
 
 /** Um modelo de linguagem com a conversa dele. Cada um guarda o histórico no formato da própria API. */
 interface Cerebro {
-    /** Há modelo que só recebe texto. */
-    val enxerga: Boolean get() = true
-
     /** Passou desses tokens, o próximo pedido começa outra conversa, que leva só o que foi dito. */
     val limite: Int get() = MAX_CONTEXTO
 
@@ -57,8 +54,7 @@ private val PRECOS = mapOf(
 private val DOBRAM = setOf("gemini-3.6-flash", "gemini-3.8-flash")
 
 /**
- * Preço cheio, em dólares. No plano grátis do Gemini não se paga nada, e o Piko não tem como saber qual é o da chave. A NVIDIA
- * não cobra.
+ * Preço cheio, em dólares. No plano grátis do Gemini não se paga nada, e o Piko não tem como saber qual é o da chave.
  */
 fun custo(modelo: String, entrada: Int, lido: Int, escrito: Int, saida: Int, ano: Int): Double {
     val preco = PRECOS[modelo] ?: return 0.0

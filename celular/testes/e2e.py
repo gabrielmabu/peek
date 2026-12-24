@@ -666,6 +666,32 @@ def conector(pessoa):
         pessoa.pedir("Resolve uma coisa para mim", iter(()))
         dito = pessoa.terminar()
         conferir("sem o aplicativo do Claude, ele avisa", dito and "Não achei o aplicativo do Claude" in dito)
+        conversa_nova(pessoa)
+
+
+def conversa_nova(pessoa):
+    """Sem a tarefa, o pedido falado vira uma conversa nova no Claude, já enviada. Com um rascunho junto, ele não envia."""
+
+    def enviadas(desde):
+        return [t for de, t in pessoa.diario.linhas[desde:] if de == "MensagemTeste"]
+
+    print(adb("install", "-r", str(next(Path(sys.argv[1]).rglob("mentira-claude-debug.apk"))), segundos=180))
+    try:
+        inicio = len(pessoa.diario.linhas)
+        pessoa.pedir("Resolve uma coisa para mim", iter(()))
+        dito = pessoa.terminar()
+        fotografar("conversa-nova")
+        conferir("o pedido foi enviado sem ninguém tocar", enviadas(inicio) == ["claude|Resolve uma coisa para mim"])
+        conferir("e ele contou", dito and "Mandei para o Claude" in dito)
+
+        celular("am", "start", "-W", "-n", f"{CLAUDE}/ficticio.ClaudeActivity", "--es", "rascunho", "Um rascunho. ")
+        inicio = len(pessoa.diario.linhas)
+        pessoa.pedir("Resolve outra coisa", iter(()))
+        dito = pessoa.terminar()
+        fotografar("conversa-com-rascunho")
+        conferir("com um rascunho junto, quem envia é ela", not enviadas(inicio) and dito and "Depois, envie" in dito)
+    finally:
+        adb("uninstall", CLAUDE)
 
 
 def falado(pessoa):
@@ -1928,6 +1954,7 @@ def entregue(_):
     toque(na_tela("Escolher"))
     time.sleep(1)
     fotografar("entregue-opcoes")
+    conferir("a NVIDIA saiu das opções", not na_tela("NVIDIA"))
     toque(na_tela("Claude com o seu plano"))
     time.sleep(2)
     fotografar("entregue-plano")
@@ -1936,14 +1963,14 @@ def entregue(_):
     time.sleep(1)
     toque(na_tela("Trocar"))
     time.sleep(1)
-    toque(na_tela("NVIDIA"))
+    toque(na_tela("Gemini"))
     time.sleep(1)
     toque(na_tela("Cole a chave aqui"))
-    celular("input", "text", "nvapi-de-mentira")
+    celular("input", "text", "chave-de-mentira")
     fotografar("entregue-chave")
     toque(na_tela("Guardar"))
     time.sleep(1)
-    conferir("escolheu a NVIDIA e guardou a chave", na_tela("Usando NVIDIA"))
+    conferir("escolheu o Gemini e guardou a chave", na_tela("Usando Gemini"))
     celular("settings", "put", "secure", "enabled_accessibility_services", SERVICO)
     celular("settings", "put", "secure", "accessibility_enabled", "1")
     mascote = janelas(1)

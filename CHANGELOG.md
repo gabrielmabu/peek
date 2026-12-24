@@ -1,5 +1,12 @@
 # Novidades
 
+## Piko para celular 0.5.1
+
+- **O que você fala com o Piko já vai enviado.** Com o Claude do seu plano, ele abre uma conversa nova e toca em enviar.
+  Só envia se o texto for exatamente o que você falou; com um rascunho seu no campo, ele deixa para você.
+- **A NVIDIA saiu das opções de IA.** Ficam o Claude, com o seu plano ou com chave, e o Gemini. Quem usava a NVIDIA
+  escolhe de novo.
+
 ## Piko para celular 0.5.0
 
 - **Responder pela notificação,** sem abrir o aplicativo, com o mesmo cartão de um envio.

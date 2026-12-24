@@ -110,9 +110,6 @@ class Ferramentas(
     /** Nada do que se tenta muda esta tela. */
     val empacou get() = paradas >= EMPACOU
 
-    /** Se a IA de agora recebe imagem. */
-    var enxerga = true
-
     /** Quem acompanha cada ação, para o registro. */
     var aoFazer: (nome: String, dados: JsonObject, saida: Saida, ms: Long) -> Unit = { _, _, _, _ -> }
 
@@ -555,7 +552,7 @@ class Ferramentas(
         if (agora.size < itens.size) avisos += "há mais ${itens.size - agora.size} itens que não couberam: role para ver"
         if (tela.itens.none { it.tipo != Tipo.LISTA }) {
             avisos += "este aplicativo não me mostra o que há na tela. " +
-                if (enxerga && !Regras.banco(tela.app, tela.pacote)) "Tente olhar" else "Peça para a pessoa fazer este passo, com esperar_pessoa"
+                if (!Regras.banco(tela.app, tela.pacote)) "Tente olhar" else "Peça para a pessoa fazer este passo, com esperar_pessoa"
         }
         if (Regras.recusa(tela)) avisos += naoAceita(tela.app)
         if (Regras.pedeSenha(tela)) avisos += "esta tela pede senha, digital ou rosto: é com a pessoa, use esperar_pessoa"
@@ -1374,7 +1371,6 @@ class Ferramentas(
     // --- olhar, esperar, lembrar ---
 
     private fun olhar(): Imagem {
-        if (!enxerga) throw NaoDeu("você não recebe imagem. Use o texto da tela, ou peça para a pessoa fazer este passo, com esperar_pessoa")
         val tela = ler()
         if (Regras.financeiro(tela) || Regras.pedeSenha(tela) || Regras.proibido(tela, celular.meuPacote) != null) {
             throw NaoDeu("não tiro imagem de banco, de senha nem de ajuste de segurança")

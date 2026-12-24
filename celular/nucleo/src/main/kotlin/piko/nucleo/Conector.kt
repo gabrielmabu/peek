@@ -173,7 +173,6 @@ class Conector(
         agiram = false
         cobrado = false
         mandouParar = false
-        ferramentas.enxerga = true
     }
 
     /** A pessoa pediu ao Piko, e quem vai fazer é o Claude. O pedido já fica aberto, com o que ela disse, até ele chegar. */
@@ -187,13 +186,16 @@ class Conector(
         fim = vigia.schedule(::naoVeio, chegada, TimeUnit.MILLISECONDS)
     }
 
-    /** Não deu para chamar o Claude. Devolve se o pedido ainda estava aberto: se a pessoa já parou, não há mais o que dizer. */
+    /**
+     * O pedido não fica comigo: não deu para chamar o Claude, ou foi pela conversa com ele. Devolve false se não há mais o que dizer, porque a
+     * pessoa já parou ou porque ele já chegou e é ele quem conta.
+     */
     fun deixar(): Boolean = synchronized(trava) {
-        aberto.also {
-            aberto = false
-            daqui = ""
-            fim?.cancel(false)
-        }
+        if (!aberto || rodando || !novo) return false
+        aberto = false
+        daqui = ""
+        fim?.cancel(false)
+        true
     }
 
     private fun naoVeio() = synchronized(trava) {

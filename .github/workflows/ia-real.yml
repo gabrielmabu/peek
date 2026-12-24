@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       onde:
-        description: Qual Piko medir. No celular valem só o serviço e os casos
+        description: Qual Piko medir. No celular valem só os casos, com o Gemini
         type: choice
         options: [computador, celular]
         default: computador
@@ -59,7 +59,7 @@ jobs:
   celular:
     if: inputs.onde == 'celular'
     runs-on: ubuntu-24.04
-    environment: ${{ inputs.servico == 'nvidia' && 'NVIDIA_API_KEY' || 'GEMINI_API_KEY' }}
+    environment: GEMINI_API_KEY
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v5
@@ -75,8 +75,8 @@ jobs:
       - name: Mede
         run: python3 celular/testes/ia_real.py celular "$SERVICO" $CASOS
         env:
-          IA_CHAVE: ${{ inputs.servico == 'nvidia' && secrets.NVIDIA_API_KEY || secrets.GEMINI_API_KEY }}
-          SERVICO: ${{ inputs.servico }}
+          IA_CHAVE: ${{ secrets.GEMINI_API_KEY }}
+          SERVICO: gemini
           CASOS: ${{ inputs.casos }}
           FOTOS: fotos
       - if: always()

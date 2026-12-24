@@ -92,6 +92,12 @@ class ConectorActivity : Pagina() {
     private fun falando() {
         val tarefa = config.tarefa
         lista.addView(texto("Falar comigo, sem abrir o Claude", 20f, forte = true), embaixo(28))
+        if (!tarefa.pronta) {
+            lista.addView(
+                texto("Isto é opcional. Sem a tarefa, quando você fala comigo, eu abro uma conversa nova no Claude e envio o seu pedido.", 16f, cor = Painel.CLARO),
+                embaixo(6),
+            )
+        }
         if (tarefa.pronta) {
             return etapa(
                 "Pode falar comigo",

@@ -244,14 +244,14 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
         esperarOClaude()
     }
 
-    /** Com o plano, o que a pessoa pede aqui começa a tarefa dela no Claude. Sem a tarefa, vai para a conversa, e quem envia é ela. */
+    /** Com o plano, o que a pessoa pede aqui começa a tarefa dela no Claude. Sem a tarefa, vai para uma conversa nova. */
     private fun levar(pedido: String): String? {
         val tarefa = config.tarefa
         return when {
             config.ia != Config.PLANO -> null
             !config.claudeVeio -> "Falta ligar o Claude a mim. Abra o Piko, toque em Conector do Claude e siga os passos."
             tarefa.pronta -> tarefa.comecar()
-            else -> celular.levarAoClaude(pedido)
+            else -> celular.levarAoClaude(pedido) { conversa.conector.aberto }
         }
     }
 

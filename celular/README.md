@@ -89,10 +89,8 @@ dele. Da 0.3 para a 0.4, a primeira vez é na mão: instale por cima, sem desins
 | Claude com o seu plano, sem chave | nada à parte: usa o limite do plano, até o grátis | você pede na conversa do Claude. Para falar direto com o Piko, crie a tarefa abaixo |
 | Gemini, com chave do [Google AI Studio](https://aistudio.google.com/apikey) | grátis com limite, ou por uso | no grátis, o Google pode usar e ler o que recebe |
 | Claude, com chave de [platform.claude.com](https://platform.claude.com) | por uso | |
-| NVIDIA, com chave de [build.nvidia.com](https://build.nvidia.com) | grátis para testar | só lê texto, às vezes demora, e a NVIDIA pode guardar e usar o que recebe |
 
-A IA recebe o texto das telas. Os modelos do Gemini são os mesmos do Piko econômico do computador. Na NVIDIA, o Nemotron
-3 Ultra atende primeiro; se ele emperrar, o Nemotron 3.5 Super continua de onde parou.
+A IA recebe o texto das telas. Os modelos do Gemini são os mesmos do Piko econômico do computador.
 
 ### Ligar o Claude do seu plano
 
@@ -113,6 +111,9 @@ só:
 
 O Claude só alcança o celular com o Piko ligado e a tela acesa. Quando ninguém usa, a ponte entre os dois dorme, e a
 primeira vez pode levar um minuto. No plano grátis do Claude cabe um conector só.
+
+**Falar com o Piko.** Toque no boneco, ou diga "Piko" e o pedido: ele abre uma conversa nova no Claude e envia. Só envia se o que
+está escrito lá for exatamente o que você falou. Se não achar o botão ou se houver um rascunho seu, quem envia é você.
 
 **Falar sem abrir o Claude.** Nos planos Pro ou maiores, dá para criar no Claude uma
 [tarefa](https://code.claude.com/docs/en/routines) que o Piko chama quando você fala com ele. Os passos estão na mesma
@@ -276,7 +277,7 @@ O GitHub faz o mesmo a cada mudança, nos três Androids, e guarda as fotos das 
 sai nesses aplicativos de mentira, com a sua chave:
 
 ```
-IA_CHAVE=... python3 testes/ia_real.py . nvidia
+IA_CHAVE=... python3 testes/ia_real.py . gemini
 ```
 
 A ponte do projeto é gratuita e pequena. Para ter a sua, rode `python3 ponte.py` em qualquer serviço que publique um

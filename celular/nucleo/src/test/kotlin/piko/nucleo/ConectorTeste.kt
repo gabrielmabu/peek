@@ -533,6 +533,23 @@ class ConectorTeste {
     }
 
     @Test
+    fun `se o Claude chega antes de eu contar que mandei, o pedido fica com ele`() {
+        lateinit var conversa: Conversa
+        conversa = doPlano {
+            conversa.conector.pedir("ver_tela")
+            "Mandei para o Claude."
+        }
+        conversa.ouvir("abre a conversa do João no WhatsApp")
+        Thread.sleep(300) // o bastante para `levar` ter voltado
+        assertTrue(conversa.trabalhando && presenca.falas.isEmpty(), presenca.falas.toString())
+        conversa.conector.terminar("A conversa está aberta.")
+        assertTrue(presenca.fim.await(5, TimeUnit.SECONDS))
+        assertEquals(listOf("A conversa está aberta."), presenca.falas)
+        assertFalse(conversa.trabalhando)
+        assertEquals(1, relatos.size)
+    }
+
+    @Test
     fun `quando nao da para chamar o Claude, ela ouve o motivo e pode pedir de novo`() {
         for (levar in listOf<(String) -> String?>({ "O Claude não aceitou a ficha." }, { error("O Claude não aceitou a ficha.") })) {
             val dela = PresencaDeMentira()

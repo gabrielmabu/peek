@@ -74,7 +74,7 @@ class InicioActivity : Pagina() {
                 when {
                     !config.temIa -> "Falta ligar o Claude a mim. São uns passos, uma vez só."
                     config.tarefa.pronta -> "O Claude já me achou. Fale comigo, ou peça na conversa com ele."
-                    else -> "O Claude já me achou. Peça na conversa com ele. Para falar direto comigo, faltam uns passos: toque em Ver."
+                    else -> "O Claude já me achou. Fale comigo, e eu abro uma conversa nova com o seu pedido. Para nem abrir o aplicativo dele, toque em Ver."
                 },
                 if (config.temIa) null else false, if (config.temIa) "Ver" else "Ligar", ::abrirConector,
             )
@@ -500,11 +500,6 @@ class InicioActivity : Pagina() {
             "claude" to Ia(
                 "Claude com chave", "da Anthropic", "https://platform.claude.com/settings/keys",
                 "A chave é do site platform.claude.com e cobra por uso.",
-            ),
-            "nvidia" to Ia(
-                "NVIDIA", "grátis para testar", "https://build.nvidia.com",
-                "A chave é de graça em build.nvidia.com, só para testar, com limite por minuto. A NVIDIA pode guardar e usar o que passa por " +
-                    "ela, e isso inclui o texto das telas que o Piko lê: não use com o banco. Ela não vê imagens e às vezes demora.",
             ),
         )
         private const val EXEMPLOS = "“Manda um Pix de 50 reais pra Maria”\n“Avisa o João no WhatsApp que eu chego às 8”\n“Tira uma selfie e manda pra Ana”\n" +
