@@ -991,6 +991,29 @@
             }
         },
         {
+            "name": "anotar_passo",
+            "title": "Anotar um passo",
+            "description": "Enquanto a pessoa ensina uma rotina falando com você nesta conversa, conta ao celular o que ela disse agora, antes de fazer o passo. Serve também para “apaga o último”, “pronto” e “cancela”.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "dito": {
+                        "type": "string",
+                        "description": "a frase dela, como ela disse, sem acrescentar nada"
+                    }
+                },
+                "required": [
+                    "dito"
+                ],
+                "additionalProperties": false
+            },
+            "annotations": {
+                "title": "Anotar um passo",
+                "readOnlyHint": false,
+                "destructiveHint": false
+            }
+        },
+        {
             "name": "terminar",
             "title": "Contar como ficou",
             "description": "Conta à pessoa em voz alta como ficou o pedido e o encerra no celular. É sempre a última chamada, dê certo ou não.",

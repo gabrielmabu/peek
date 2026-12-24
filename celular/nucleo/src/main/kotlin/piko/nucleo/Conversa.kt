@@ -22,6 +22,12 @@ interface Presenca {
 
     /** A pessoa está ensinando `nome`, e estes são os passos até aqui. Vazio quando a aula acabou. */
     fun aprendendo(nome: String, passos: List<String>) = Unit
+
+    /** Ela dita os passos ao Claude: aqui fica só a lista, sem perguntar nada nem abrir o microfone. */
+    fun anotando() = Unit
+
+    /** Outro aplicativo está com o microfone aberto, como o Claude no modo de voz. */
+    fun outroOuve() = false
 }
 
 /**
@@ -79,6 +85,7 @@ class Conversa(
             texto.isBlank() -> Unit
             !trabalhando -> {
                 trabalhando = true
+                conector.falaLa = false
                 presenca.comecou()
                 relator.comecou(texto)
                 thread(name = "piko") {
@@ -98,7 +105,7 @@ class Conversa(
                 relator.ouviu(texto)
                 val ordem = if (ferramentas.ensino == null) null else ordemDaAula(texto)
                 when {
-                    ordem != null && conector.perguntando -> conector.ouvir(texto)
+                    ordem != null && (conector.perguntando || conector.anotando) -> conector.ouvir(texto)
                     ordem != null && ordem != Ordem.CANCELA -> depois = ordem
                     mandouParar(texto) -> parar()
                     conector.aberto -> conector.ouvir(texto)
@@ -116,6 +123,7 @@ class Conversa(
     fun mandarAgendada(qual: Agendado, fim: (String) -> Unit): Boolean {
         if (trabalhando) return false
         trabalhando = true
+        conector.falaLa = false
         presenca.comecou()
         relator.comecou("Agendado: ${qual.resumo()}")
         thread(name = "agendada") {

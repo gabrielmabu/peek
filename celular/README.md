@@ -147,6 +147,8 @@ hora, o Piko abre a conversa, confere se é a mesma pessoa e o mesmo texto, most
 Diga "vou te ensinar a mandar o bom dia" e vá falando um passo por vez. Ele faz, anota e mostra a lista. Diga "apaga o
 último" para corrigir e "pronto" para guardar. Depois, é só pedir pelo nome. Repetir não dispensa o cartão.
 
+Também dá para ensinar falando com o Claude, até no modo de voz. Aí você fala só com ele, e o Piko mostra a lista na tela.
+
 ### Começar sozinho
 
 "Quando chegar mensagem da Maria, me avisa." "Quando eu sair de casa, faz o bom dia." Vale para um aviso ou para algo que

@@ -531,7 +531,7 @@ class Celular(private val servico: PikoServico, private val painel: Painel) : Ap
         servico.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Piko", pedido))
         val texto = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, pedido).setPackage(CLAUDE_DO_CELULAR)
         if (comecar(texto).isEmpty()) {
-            return if (enviarNoClaude(pedido, anotar, quer)) "Mandei para o Claude." else "Abri o Claude com o seu pedido. Se ele não aparecer escrito, é só colar. Depois, envie."
+            return if (enviarNoClaude(pedido, anotar, quer)) ENVIADO else "Abri o Claude com o seu pedido. Se ele não aparecer escrito, é só colar. Depois, envie."
         }
         val abre = servico.packageManager.getLaunchIntentForPackage(CLAUDE_DO_CELULAR) ?: return "Não achei o aplicativo do Claude neste celular."
         return if (comecar(abre).isEmpty()) "Copiei o seu pedido e abri o Claude. Cole na conversa e envie." else "Copiei o seu pedido, mas não consegui abrir o Claude."
@@ -553,12 +553,13 @@ class Celular(private val servico: PikoServico, private val painel: Painel) : Ap
         return false
     }
 
-    private companion object {
-        const val ABRIR_O_CLAUDE = 12_000L
-        const val IMAGEM = 100_000 // maior do que isto, a resposta não cabe no que o Claude aceita de um conector
-        const val SEM_WHATSAPP = "o WhatsApp não está instalado neste celular"
-        val LISTAS = Regex("(?:ListView|RecyclerView|GridView)$")
-        val ROLAGENS = listOf(
+    companion object {
+        const val ENVIADO = "Mandei para o Claude."
+        private const val ABRIR_O_CLAUDE = 12_000L
+        private const val IMAGEM = 100_000 // maior do que isto, a resposta não cabe no que o Claude aceita de um conector
+        private const val SEM_WHATSAPP = "o WhatsApp não está instalado neste celular"
+        private val LISTAS = Regex("(?:ListView|RecyclerView|GridView)$")
+        private val ROLAGENS = listOf(
             AccessibilityAction.ACTION_SCROLL_FORWARD, AccessibilityAction.ACTION_SCROLL_BACKWARD, AccessibilityAction.ACTION_SCROLL_DOWN,
             AccessibilityAction.ACTION_SCROLL_UP, AccessibilityAction.ACTION_SCROLL_LEFT, AccessibilityAction.ACTION_SCROLL_RIGHT,
         )

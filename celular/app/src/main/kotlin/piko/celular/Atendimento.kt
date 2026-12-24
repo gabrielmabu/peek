@@ -71,6 +71,7 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
     private var dito = "" // o que o Piko já disse neste pedido
     private var falta = "" // o que disso ainda não saiu em voz alta
     private var duvida = "" // o que o Claude quer saber, até a pessoa responder
+    @Volatile
     private var aula: Pair<String, List<String>>? = null // o que ela está me ensinando, e os passos até aqui
     private val fimDaAula = Runnable {
         aula = null
@@ -84,6 +85,9 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
         Atualiza.quandoDer(servico, trabalhando, App(celular.nomes.de(naFrente), naFrente))
     }
     val trabalhando get() = conversa.trabalhando
+
+    /** Com o Claude no modo de voz, o que eu dissesse entraria no microfone dele, e o meu ouviria o que é para ele. Aí eu só mostro. */
+    private val falo get() = config.fala && !conversa.conector.falaLa
     private val agenda = Runnable { Agenda.conferir(servico) }
 
     @Volatile
@@ -252,6 +256,7 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
             !config.claudeVeio -> "Falta ligar o Claude a mim. Abra o Piko, toque em Conector do Claude e siga os passos."
             tarefa.pronta -> tarefa.comecar()
             else -> celular.levarAoClaude(pedido, relator::naoEnviei) { conversa.conector.aberto }
+                .let { if (it == Celular.ENVIADO && aula != null) "" else it } // na aula, o passo só acaba quando ele fizer
         }
     }
 
@@ -404,7 +409,7 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
         }
     }
 
-    private fun podeResponderFalando(cartao: Cartao) = !cartao.soToque && config.fala && voz.podeOuvir()
+    private fun podeResponderFalando(cartao: Cartao) = !cartao.soToque && falo && voz.podeOuvir()
 
     /** Na versão de teste, um pedido vindo do computador no lugar da voz. */
     fun pedir(texto: String) {
@@ -423,7 +428,7 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
     private fun descansar() {
         principal.removeCallbacks(fecha)
         painel.mascote.estado = Mascote.Estado.REPOUSO
-        if (aula != null && acordado) mostrarAula("Toque em mim para dizer o próximo passo.") else painel.fechar()
+        if (aula != null && acordado) mostrarAula(if (conversa.conector.falaLa) "Fale com o Claude, e eu anoto aqui." else "Toque em mim para dizer o próximo passo.") else painel.fechar()
     }
 
     // --- o que ela agendou ---
@@ -458,6 +463,10 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
         principal.removeCallbacks(fimDaAula)
         if (aula != null) principal.postDelayed(fimDaAula, 600_000)
     }
+
+    override fun anotando() = naTela { if (espera == null) mostrar(::descansar) }
+
+    override fun outroOuve() = voz.outroOuve(escuta?.sessao ?: 0)
 
     /** A lista fica à vista entre um passo e outro. Os botões valem como se ela tivesse falado. */
     private fun mostrarAula(fala: String) {
@@ -509,8 +518,8 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
             duvida = frase
             mostrar {
                 mostrarDuvida()
-                if (config.fala) voz.falar(frase)
-                voz.quandoCalar { if (duvida == frase && !naMao && config.fala && voz.podeOuvir()) ouvir() }
+                if (falo) voz.falar(frase)
+                voz.quandoCalar { if (duvida == frase && !naMao && falo && voz.podeOuvir()) ouvir() }
             }
         }
     }
@@ -525,14 +534,14 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
     private fun contar() {
         painel.mascote.estado = Mascote.Estado.FALANDO
         painel.dizer(dito, if (conversa.trabalhando) "Parar" else "Fechar", ::calarEFechar)
-        if (config.fala && falta.isNotEmpty()) voz.falar(falta)
+        if (falo && falta.isNotEmpty()) voz.falar(falta)
         falta = ""
     }
 
     private fun contarNaAula() {
         painel.mascote.estado = Mascote.Estado.FALANDO
         mostrarAula(dito)
-        if (config.fala && falta.isNotEmpty()) voz.falar(falta)
+        if (falo && falta.isNotEmpty()) voz.falar(falta)
         falta = ""
     }
 
@@ -552,7 +561,7 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
                 if (aula == null || !esperaResposta) contar() else contarNaAula()
                 voz.quandoCalar {
                     painel.mascote.estado = Mascote.Estado.REPOUSO
-                    if (esperaResposta && voz.podeOuvir() && config.fala) ouvir() else principal.postDelayed(fecha, 4000L + dito.length * 50)
+                    if (esperaResposta && voz.podeOuvir() && falo) ouvir() else principal.postDelayed(fecha, 4000L + dito.length * 50)
                 }
             }
         }
@@ -585,7 +594,7 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
             responder(nova, it)
             if (it == Resposta.SEMPRE) Toast.makeText(servico, "Anotado. Para eu voltar a perguntar, abra o Piko.", Toast.LENGTH_LONG).show()
         }
-        if (config.fala) voz.falar(cartao.falado() + if (cartao.soToque) " Se estiver certo, toque no botão." else "")
+        if (falo) voz.falar(cartao.falado() + if (cartao.soToque) " Se estiver certo, toque no botão." else "")
         voz.quandoCalar { if (espera === nova && falando) ouvir() }
     }
 
@@ -640,7 +649,7 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
                 mostrarTeclado(true)
                 painel.mascote.estado = Mascote.Estado.REPOUSO
                 painel.esperar(recado, terminei = { responder(nova, Resposta.SIM) }, desisti = { responder(nova, Resposta.NAO) })
-                if (config.fala) voz.falar(recado)
+                if (falo) voz.falar(recado)
             }
         }
         val limite = SystemClock.uptimeMillis() + segundos * 1000

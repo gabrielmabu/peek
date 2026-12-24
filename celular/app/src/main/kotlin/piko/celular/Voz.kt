@@ -10,6 +10,7 @@ import android.media.AudioManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -20,7 +21,11 @@ import java.util.Locale
 /** Ouve e fala com o que o Android já tem. Só a linha principal usa. */
 class Voz(private val contexto: Context) {
     private val principal = Handler(Looper.getMainLooper())
+    @Volatile
     private var ouvido: SpeechRecognizer? = null
+
+    @Volatile
+    private var fechou = -SOLTAR // quando o meu microfone fechou
     private val aFalar = linkedMapOf<String, String>() // o que falta dizer, na ordem
     private var pronta = false
     private var muda = false // este celular não tem voz
@@ -35,6 +40,10 @@ class Voz(private val contexto: Context) {
 
     /** Este celular está tocando algo, numa ligação, ou outro aplicativo está gravando: um áudio do WhatsApp não é para mim. */
     fun ocupada(minha: Int) = som.isMusicActive || som.mode != AudioManager.MODE_NORMAL ||
+        som.activeRecordingConfigurations.any { it.clientAudioSessionId != minha && it.clientAudioSource != OK_GOOGLE }
+
+    /** Outro aplicativo está gravando? O reconhecimento que eu mesmo usei demora a soltar o microfone, e não conta. */
+    fun outroOuve(minha: Int) = !ouvindo && SystemClock.uptimeMillis() - fechou > SOLTAR &&
         som.activeRecordingConfigurations.any { it.clientAudioSessionId != minha && it.clientAudioSource != OK_GOOGLE }
 
     fun podeOuvir() = contexto.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -183,6 +192,7 @@ class Voz(private val contexto: Context) {
     fun pararDeOuvir() {
         ouvido?.let {
             ouvido = null
+            fechou = SystemClock.uptimeMillis()
             it.cancel()
             it.destroy()
         }
@@ -205,6 +215,7 @@ class Voz(private val contexto: Context) {
     }
 
     private companion object {
+        const val SOLTAR = 3000L
         const val ERRO_IDIOMA = 12 // SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED, do Android 12
         const val ERRO_IDIOMA_AUSENTE = 13
         const val OK_GOOGLE = 1999 // MediaRecorder.AudioSource.HOTWORD: em alguns celulares, ele grava o tempo todo

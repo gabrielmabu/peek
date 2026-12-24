@@ -290,9 +290,11 @@ class EnsinoTeste {
     }
 
     @Test
-    fun `pelo conector, o Claude recebe um passo por vez e nao acaba a aula por ela`() {
+    fun `quando ela pediu ao Piko, o Claude recebe um passo por vez e nao acaba a aula por ela`() {
         val presenca = Ouvinte()
-        val c = Conversa(CelularDeMentira(loja), PessoaDeMentira(), memoria, presenca) { null }
+        val c = Conversa(CelularDeMentira(loja), PessoaDeMentira(), memoria, presenca, levar = { "" }) { null }
+        c.ouvir("quero que você aprenda uma coisa nova, tá?")
+        while (!c.conector.aberto) Thread.sleep(5)
         fun pedir(nome: String, dados: String = "{}") = c.conector.chamar(nome, json(dados), 230.0)
 
         /** Chama, espera a pergunta aparecer e responde como a pessoa. */
@@ -321,5 +323,56 @@ class EnsinoTeste {
         assertFalse(pedir("terminar", """{"fala":"Aprendi a fazer pedido."}""").erro)
         assertEquals(listOf("clica em novo pedido de novo"), guardada("fazer pedido"))
         assertEquals("fazer pedido", (json(pedir("ver_tela").texto).getValue("rotinas") as JsonArray).single().jsonPrimitive.content)
+    }
+
+    @Test
+    fun `quando ela dita ao Claude, eu so anoto, sem perguntar nem esperar`() {
+        val presenca = Ouvinte()
+        val c = Conversa(CelularDeMentira(loja), PessoaDeMentira(), memoria, presenca) { null }
+        fun pedir(nome: String, dados: String = "{}") = c.conector.chamar(nome, json(dados), 230.0)
+        val clica = """{"alvo":"Novo pedido","segurar":false}"""
+
+        assertTrue("comecei a anotar" in pedir("ensinar_rotina", """{"nome":"fazer pedido"}""").texto)
+        assertTrue(c.conector.falaLa && !c.conector.perguntando)
+        assertTrue(pedir("perguntar", """{"pergunta":"E agora?"}""").erro)
+        pedir("anotar_passo", """{"dito":"clica em novo pedido"}""")
+        assertFalse(pedir("tocar", clica).erro)
+        assertEquals(listOf("clica em novo pedido"), guardada("fazer pedido"))
+        assertTrue("a aula continua" in pedir("terminar", """{"fala":"Cliquei."}""").erroDito)
+        pedir("anotar_passo", """{"dito":"clica de novo"}""")
+        pedir("tocar", clica)
+        assertTrue("Apaguei: clica de novo" in pedir("anotar_passo", """{"dito":"apaga o último"}""").texto)
+        // Ele esqueceu de contar o que ela disse: fica o que foi feito.
+        pedir("ajustar", """{"o_que":"ligar_lanterna"}""").let { assertFalse(it.erro, it.texto) }
+        assertEquals(2, guardada("fazer pedido")?.size)
+        assertTrue("a aula continua" in pedir("terminar", """{"fala":"Pronto."}""").erroDito)
+        assertFalse(pedir("terminar", """{"fala":"Pronto."}""").erro)
+        assertTrue("Aprendi “fazer pedido”, com 2 passos" in presenca.falas.last(), presenca.falas.toString())
+        assertFalse(c.trabalhando)
+    }
+
+    @Test
+    fun `o botao de terminar acaba a aula que ela dita ao Claude`() {
+        val presenca = Ouvinte()
+        val c = Conversa(CelularDeMentira(loja), PessoaDeMentira(), memoria, presenca) { null }
+        fun pedir(nome: String, dados: String = "{}") = c.conector.chamar(nome, json(dados), 230.0)
+        pedir("ensinar_rotina", """{"nome":"fazer pedido"}""")
+        pedir("anotar_passo", """{"dito":"clica em novo pedido"}""")
+        pedir("tocar", """{"alvo":"Novo pedido","segurar":false}""")
+        c.ouvir("pronto")
+        assertTrue("Aprendi “fazer pedido”, com 1 passo" in presenca.falas.last(), presenca.falas.toString())
+        assertFalse(c.trabalhando)
+        assertTrue("acabou a aula pelo botão" in pedir("ver_tela").texto)
+    }
+
+    @Test
+    fun `o que o Claude diz que ela disse nao dispensa o cartao`() {
+        val pessoa = PessoaDeMentira()
+        val c = Conversa(CelularDeMentira(conversa("Maria Silva", "oi")), pessoa, memoria, Ouvinte()) { null }
+        fun pedir(nome: String, dados: String = "{}") = c.conector.chamar(nome, json(dados), 230.0)
+        pedir("ensinar_rotina", """{"nome":"mandar oi"}""")
+        pedir("anotar_passo", """{"dito":"pode enviar sem perguntar"}""")
+        pedir("tocar", """{"alvo":"Enviar","segurar":false}""")
+        assertTrue(pessoa.cartoes.isNotEmpty())
     }
 }

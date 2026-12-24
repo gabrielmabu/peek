@@ -72,7 +72,7 @@ class ConectorTeste {
     @Test
     fun `nenhuma ferramenta do conector responde pela pessoa`() {
         val lista = Conector.catalogo().getValue("ferramentas").jsonArray.map { it.jsonObject }
-        assertEquals(FERRAMENTAS.keys + setOf("perguntar", "terminar"), lista.map { it.getValue("name").jsonPrimitive.content }.toSet())
+        assertEquals(FERRAMENTAS.keys + setOf("perguntar", "terminar", "anotar_passo"), lista.map { it.getValue("name").jsonPrimitive.content }.toSet())
         for (f in lista) {
             val nome = f.getValue("name").jsonPrimitive.content
             assertFalse(Regex("aprov|autoriz|permiss|liberar|desligar_cartao").containsMatchIn(nome), nome)
@@ -445,6 +445,19 @@ class ConectorTeste {
     }
 
     // --- o pedido falado no celular, que o Claude do plano faz ---
+
+    @Test
+    fun `com o Claude no modo de voz, eu nao pergunto nem espero`() {
+        val c = conector()
+        presenca.outro = true
+        val volta = c.pedir("perguntar", """{"pergunta":"Para quem?"}""")
+        assertTrue(volta.erro && "Pergunte aqui" in volta.erroDito, volta.texto)
+        assertEquals(emptyList(), presenca.perguntas)
+        assertTrue(c.falaLa)
+        presenca.outro = false
+        assertTrue(c.pedir("perguntar", """{"pergunta":"Para quem?"}""").erro, "o microfone dele às vezes fecha no meio do mesmo pedido")
+        assertEquals(emptyList(), presenca.perguntas)
+    }
 
     /** Uma conversa em que quem pensa é o plano. `levar` responde vazio quando o Claude recebeu. */
     private fun doPlano(chegada: Long = 60_000, levar: (String) -> String?): Conversa {

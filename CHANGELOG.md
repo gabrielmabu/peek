@@ -1,5 +1,11 @@
 # Novidades
 
+## Piko para celular 0.5.2
+
+- **Ensinar falando com o Claude.** Quando você dita a rotina na conversa dele, o Piko só anota e mostra a lista: não abre
+  o microfone, não pergunta e não faz o Claude esperar.
+- **Um microfone só.** Com o Claude no modo de voz, o Piko fica calado, e as perguntas são feitas lá.
+
 ## Piko para celular 0.5.1
 
 - **O que você fala com o Piko já vai enviado.** Com o Claude do seu plano, ele abre uma conversa nova e toca em enviar.

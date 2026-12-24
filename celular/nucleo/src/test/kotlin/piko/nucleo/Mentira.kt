@@ -216,6 +216,9 @@ class PresencaDeMentira : Presenca {
     var comecos = 0
     val fim = CountDownLatch(1)
     var espera = false
+    var outro = false
+
+    override fun outroOuve() = outro
 
     override fun comecou() {
         comecos++

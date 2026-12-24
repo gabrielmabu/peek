@@ -656,6 +656,7 @@ def conector(pessoa):
         conferir("a pessoa parou, e o pedido acabou", pessoa._proximo("fim", 20))
         conferir("insistir não adianta", "mandou parar" in claude.usar("ver_tela"))
 
+        ditado_ao_claude(pessoa, claude)
         celular("am", "start", "-W", "-n", f"{PIKO}/piko.celular.ConectorActivity")
         time.sleep(2)
         fotografar("conector-tela")
@@ -667,6 +668,28 @@ def conector(pessoa):
         dito = pessoa.terminar()
         conferir("sem o aplicativo do Claude, ele avisa", dito and "Não achei o aplicativo do Claude" in dito)
         conversa_nova(pessoa)
+
+
+def ditado_ao_claude(pessoa, claude):
+    """Ela ensina falando com o Claude: o Piko mostra a lista, e não pergunta nem espera por ela."""
+    time.sleep(16)  # a pausa de quem mandou parar
+    pessoa.desde = len(pessoa.diario.linhas)
+    volta = claude.usando("ensinar_rotina", nome="abrir a conversa")
+    cartao = pessoa.painel("Pode", 8)  # ela mandou parar agora há pouco
+    if cartao:
+        toque(cartao["botoes"]["Pode"])
+    conferir("a aula começa sem esperar a pessoa", "comecei a anotar" in volta.result(20))
+    conferir("e perguntar é na conversa", "Pergunte aqui" in claude.usar("perguntar", pergunta="E agora?"))
+    claude.usar("anotar_passo", dito="abre o Mensageiro Fictício")
+    claude.usar("abrir_app", nome="Mensageiro Fictício")
+    lista = pessoa.painel("Apagar o último", 20)
+    fotografar("ditado-lista")
+    escrito = " ".join(lista["textos"]) if lista else ""
+    conferir("a lista mostra o passo", "1. abre o Mensageiro Fictício" in escrito)
+    conferir("e manda falar com o Claude", "Fale com o Claude" in escrito)
+    pessoa.desde = len(pessoa.diario.linhas)
+    toque(lista["botoes"]["Terminar"])
+    conferir("o botão guarda a rotina", "com 1 passo" in (pessoa.terminar() or ""))
 
 
 def conversa_nova(pessoa):

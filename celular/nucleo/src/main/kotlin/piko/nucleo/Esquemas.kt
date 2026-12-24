@@ -245,6 +245,12 @@ val DE_LONGE: Map<String, Ferramenta> = linkedMapOf(
         "pergunta" to texto("uma pergunta curta"),
     ),
     f(
+        "anotar_passo",
+        "Enquanto a pessoa ensina uma rotina falando com você nesta conversa, conta ao celular o que ela disse agora, antes de fazer o passo. " +
+            "Serve também para “apaga o último”, “pronto” e “cancela”.",
+        "dito" to texto("a frase dela, como ela disse, sem acrescentar nada"),
+    ),
+    f(
         "terminar",
         "Conta à pessoa em voz alta como ficou o pedido e o encerra no celular. É sempre a última chamada, dê certo ou não.",
         "fala" to texto("uma ou duas frases curtas, sem lista, sem markdown e sem emoji"),

@@ -96,6 +96,7 @@ class Ensino(val nome: String, private val memoria: Memoria, private val relogio
     private var dito = "" // o passo de agora, enquanto não acabou
     private val feito = mutableListOf<String>()
     private var corrigindo = false
+    private var sozinho = false // ninguém me contou o que ela disse, e o passo leva o nome do que foi feito
     private var ultima = relogio()
     val licencas = mutableSetOf<String>()
 
@@ -124,10 +125,21 @@ class Ensino(val nome: String, private val memoria: Memoria, private val relogio
         }
     }
 
+    /** Ela dita ao Claude, e ele me conta cada passo. Um novo fecha o de antes, menos o que falhou, que a frase dela conserta. */
+    fun contaram(texto: String) {
+        fechar(perguntou = false)
+        ouviu(texto)
+    }
+
     /** Uma ferramenta deu certo. O que ela fez só aparece se `oque` disser. `pedido` é o passo, quando a pessoa já o deu ao pedir a aula. */
     fun fez(oque: String, pedido: String) {
         ultima = relogio()
-        if (!aberto) ouviu(pedido.lines().last().ifBlank { return })
+        if (sozinho && oque.isNotEmpty()) fechar(perguntou = false)
+        if (!aberto) {
+            val disse = pedido.lines().last()
+            ouviu(disse.ifBlank { oque.ifEmpty { return } })
+            sozinho = disse.isBlank()
+        }
         mexeu = true
         if (oque.isNotEmpty() && feito.size < MAX_FEITO && feito.lastOrNull() != oque) feito += oque
         guardar()
@@ -154,6 +166,7 @@ class Ensino(val nome: String, private val memoria: Memoria, private val relogio
         mexeu = false
         tentou = false
         corrigindo = false
+        sozinho = false
     }
 
     /** Tira o passo de agora, ou o último que virou passo. Devolve o que ele dizia. */
