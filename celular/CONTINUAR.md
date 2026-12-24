@@ -37,6 +37,7 @@ O [LEIA-ME](README.md) conta o que o aplicativo faz. As regras de código e de p
   `adb` do Google no `AdbTeste`; o TLS é o Conscrypt. Cenário `preparar_celular`, na parte nova `novidades`.
 - Item 3: `Versao.kt` (núcleo) e `Atualiza.kt`. No CI, `-PversaoDeTeste=99` monta a versão nova, e uma cópia assinada por outra chave tem de
   ser recusada. Cenário `atualiza`.
+- Item 4: `Ensino.kt`, com `EnsinoTeste` e o cenário `ensinar`. `ponte/ferramentas.json` já tem as duas novas (a ponte só publica no fim).
 
 **A próxima versão é a 0.4.0 (`versionCode` 4), nesta ordem** (lista fechada com a pessoa em 24/12):
 

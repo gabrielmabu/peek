@@ -35,6 +35,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import piko.nucleo.Cartao
 import piko.nucleo.Resposta
+import piko.nucleo.cortar
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -193,6 +194,16 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
     fun responder(pergunta: String, escrever: () -> Unit, parar: () -> Unit) = mostrar {
         rolagem(texto(pergunta, 18f))
         linha(botao("Parar", forte = false, parar), botao("Escrever", forte = true, escrever))
+    }
+
+    /** O que a pessoa já ensinou nesta aula. `fala` é a pergunta de agora, ou como continuar. */
+    fun aula(nome: String, passos: List<String>, fala: String, apagar: () -> Unit, terminar: () -> Unit) = mostrar {
+        addView(texto("Aprendendo: $nome", 20f, forte = true))
+        val linhas = passos.mapIndexed { n, passo -> texto("${n + 1}. ${cortar(passo, 120)}", 17f).apply { setPadding(0, servico.dp(6), 0, 0) } }
+        rolagem(*linhas.toTypedArray(), aoFim = true)
+        addView(texto(fala, 16f, cor = CLARO), margem(10))
+        val fim = botao("Terminar", forte = true, terminar)
+        if (passos.isEmpty()) linha(fim) else linha(botao("Apagar o último", forte = false, apagar), fim)
     }
 
     /** Em cima, para deixar livre o teclado do banco. */
@@ -450,12 +461,13 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
         /** O dedo do Piko nunca responde ao próprio cartão. */
         override fun onInterceptTouchEvent(e: MotionEvent) = SystemClock.uptimeMillis() < dedoDoPikoAte
 
-        fun rolagem(vararg vistas: View) {
+        fun rolagem(vararg vistas: View, aoFim: Boolean = false) {
             val dentro = LinearLayout(context).apply { orientation = VERTICAL }
             vistas.forEach { dentro.addView(it) }
             val rola = object : ScrollView(context) {
-                override fun onMeasure(largura: Int, altura: Int) = super.onMeasure(largura, MeasureSpec.makeMeasureSpec(livre().height() / 2, MeasureSpec.AT_MOST))
+                override fun onMeasure(largura: Int, altura: Int) = super.onMeasure(largura, MeasureSpec.makeMeasureSpec(livre().height() / if (aoFim) 4 else 2, MeasureSpec.AT_MOST))
             }
+            if (aoFim) rola.post { rola.fullScroll(View.FOCUS_DOWN) } // o passo novo é o que interessa
             addView(rola.apply { addView(dentro) }, LayoutParams(-1, -2))
         }
 
@@ -469,7 +481,7 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
     }
 
     // `mostrar` monta dentro do quadro: estas duas só encaminham.
-    private fun LinearLayout.rolagem(vararg vistas: View) = (this as Quadro).rolagem(*vistas)
+    private fun LinearLayout.rolagem(vararg vistas: View, aoFim: Boolean = false) = (this as Quadro).rolagem(*vistas, aoFim = aoFim)
 
     private fun LinearLayout.linha(vararg botoes: View) = (this as Quadro).linha(*botoes)
 

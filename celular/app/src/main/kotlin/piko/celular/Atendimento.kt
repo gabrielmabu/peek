@@ -70,6 +70,11 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
     private var dito = "" // o que o Piko já disse neste pedido
     private var falta = "" // o que disso ainda não saiu em voz alta
     private var duvida = "" // o que o Claude quer saber, até a pessoa responder
+    private var aula: Pair<String, List<String>>? = null // o que ela está me ensinando, e os passos até aqui
+    private val fimDaAula = Runnable {
+        aula = null
+        if (!conversa.trabalhando && !naMao) descansar()
+    }
     private val fecha = Runnable { descansar() }
 
     /** A tela está apagada há uns minutos: ninguém percebe a troca de versão. */
@@ -89,6 +94,7 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
             if (aviso.action == Intent.ACTION_SCREEN_OFF) principal.postDelayed(atualiza, if (BuildConfig.DEBUG) 3_000 else 120_000) else principal.removeCallbacks(atualiza)
             painel.bloqueado = bloqueado
             acordado = !bloqueado
+            if (acordado && aula != null && !conversa.trabalhando) descansar()
             esperarOClaude()
             cuidarDaEscuta()
             if (BuildConfig.DEBUG) Espiao.tela(acordado)
@@ -122,6 +128,7 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
         principal.removeCallbacks(fecha)
         principal.removeCallbacks(vejaQuem)
         principal.removeCallbacks(atualiza)
+        principal.removeCallbacks(fimDaAula)
         cuidarDaEscuta()
         voz.encerrar()
         painel.encerrar()
@@ -324,7 +331,7 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
         val pergunta = espera // com um cartão aberto, o microfone só espera um sim ou um não
         naMao = pergunta == null
         painel.mascote.estado = Mascote.Estado.OUVINDO
-        fun mostra(texto: String) = painel.dizer(if (duvida.isEmpty()) texto else "$duvida\n\n$texto", "Cancelar", ::tocaram)
+        fun mostra(texto: String) = if (aula != null) mostrarAula(listOf(duvida, texto).filter { it.isNotEmpty() }.joinToString("\n\n")) else painel.dizer(if (duvida.isEmpty()) texto else "$duvida\n\n$texto", "Cancelar", ::tocaram)
         if (pergunta == null) mostra("Estou ouvindo…")
         escuta?.desligar() // o microfone é um só
         if (BuildConfig.DEBUG) Espiao.abriuMicrofone()
@@ -403,7 +410,21 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
     private fun descansar() {
         principal.removeCallbacks(fecha)
         painel.mascote.estado = Mascote.Estado.REPOUSO
-        painel.fechar()
+        if (aula != null && acordado) mostrarAula("Toque em mim para dizer o próximo passo.") else painel.fechar()
+    }
+
+    // --- ela me ensina ---
+
+    override fun aprendendo(nome: String, passos: List<String>) = naTela {
+        aula = if (nome.isEmpty()) null else nome to passos
+        principal.removeCallbacks(fimDaAula)
+        if (aula != null) principal.postDelayed(fimDaAula, 600_000)
+    }
+
+    /** A lista fica à vista entre um passo e outro. Os botões valem como se ela tivesse falado. */
+    private fun mostrarAula(fala: String) {
+        val (nome, passos) = aula ?: return
+        painel.aula(nome, passos, fala, apagar = { recebeu("apaga o último") }, terminar = { recebeu("pronto") })
     }
 
     // --- a conversa conta o que está fazendo ---
@@ -459,12 +480,20 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
     private fun mostrarDuvida() {
         principal.removeCallbacks(fecha)
         painel.mascote.estado = Mascote.Estado.REPOUSO
+        if (aula != null) return mostrarAula(duvida)
         painel.responder(duvida, escrever = ::escrever, parar = ::parar)
     }
 
     private fun contar() {
         painel.mascote.estado = Mascote.Estado.FALANDO
         painel.dizer(dito, if (conversa.trabalhando) "Parar" else "Fechar", ::calarEFechar)
+        if (config.fala && falta.isNotEmpty()) voz.falar(falta)
+        falta = ""
+    }
+
+    private fun contarNaAula() {
+        painel.mascote.estado = Mascote.Estado.FALANDO
+        mostrarAula(dito)
         if (config.fala && falta.isNotEmpty()) voz.falar(falta)
         falta = ""
     }
@@ -482,7 +511,7 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
             mostrarTeclado(true)
             mostrar {
                 if (dito.isEmpty()) return@mostrar descansar()
-                contar()
+                if (aula == null || !esperaResposta) contar() else contarNaAula()
                 voz.quandoCalar {
                     painel.mascote.estado = Mascote.Estado.REPOUSO
                     if (esperaResposta && voz.podeOuvir() && config.fala) ouvir() else principal.postDelayed(fecha, 4000L + dito.length * 50)

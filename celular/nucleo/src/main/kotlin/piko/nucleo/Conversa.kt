@@ -19,6 +19,9 @@ interface Presenca {
 
     /** Acabou. Com `esperaResposta`, ele fez uma pergunta e o microfone deve abrir de novo. */
     fun terminou(esperaResposta: Boolean)
+
+    /** A pessoa está ensinando `nome`, e estes são os passos até aqui. Vazio quando a aula acabou. */
+    fun aprendendo(nome: String, passos: List<String>) = Unit
 }
 
 /**
@@ -59,8 +62,11 @@ class Conversa(
     )
 
     init {
+        ferramentas.aoEnsinar = { ferramentas.ensino.let { presenca.aprendendo(it?.nome.orEmpty(), it?.lista.orEmpty()) } }
         ferramentas.aoFazer = { nome, dados, saida, ms -> relator.fez(nome, dados, saida, ms, ferramentas.vista()) }
     }
+
+    private var depois: Ordem? = null // dita no meio de um passo, vale quando ele acabar
 
     @Volatile
     var trabalhando = false
@@ -85,12 +91,22 @@ class Conversa(
                             trabalhando = false
                         }
                     }
-                    resposta?.let { presenca.terminou(pergunta(it)) }
+                    resposta?.let { presenca.terminou(pergunta(it) || it.isNotEmpty() && ferramentas.ensino != null) }
                 }
             }
             else -> {
                 relator.ouviu(texto)
-                if (mandouParar(texto)) parar() else if (conector.aberto) conector.ouvir(texto) else agente?.acrescentar(texto)
+                val ordem = if (ferramentas.ensino == null) null else ordemDaAula(texto)
+                when {
+                    ordem != null && conector.perguntando -> conector.ouvir(texto)
+                    ordem != null && ordem != Ordem.CANCELA -> depois = ordem
+                    mandouParar(texto) -> parar()
+                    conector.aberto -> conector.ouvir(texto)
+                    else -> {
+                        ferramentas.ensino?.ouviu(texto)
+                        agente?.acrescentar(texto)
+                    }
+                }
             }
         }
     }
@@ -108,10 +124,37 @@ class Conversa(
 
     /** Devolve o que foi dito, ou null se passou o pedido ao Claude: aí quem fecha é o conector. */
     private fun atender(texto: String): String? = try {
-        val pronto = interpretar(texto, celular.aplicativos())
-        if (pronto != null) fazer(texto, pronto) else pensar(texto)
+        depois = null
+        val ordem = if (ferramentas.ensino == null) null else ordemDaAula(texto)
+        val rotina = querEnsinar(texto)
+        when {
+            ordem != null -> cumprir(ordem)
+            rotina != null -> {
+                ferramentas.ensinar(rotina)
+                dizer(PRIMEIRO_PASSO)
+            }
+            else -> {
+                ferramentas.ensino?.ouviu(texto)
+                val pronto = interpretar(texto, celular.aplicativos())
+                (if (pronto != null) fazer(texto, pronto) else pensar(texto))?.let(::fecharPasso)
+            }
+        }
     } catch (erro: Exception) {
         dizer("Não consegui: ${erro.message ?: "algo deu errado"}.")
+    }
+
+    /** Na aula, o que foi feito vira passo, e quem pede o próximo sou eu. */
+    private fun fecharPasso(resposta: String): String {
+        val aula = ferramentas.ensino ?: return resposta
+        val virou = aula.fechar(pergunta(resposta) && resposta.isNotEmpty())
+        ferramentas.aoEnsinar()
+        depois?.let { return cumprir(it) }
+        return if (virou && resposta.isNotEmpty()) dizer(E_AGORA) else resposta
+    }
+
+    private fun cumprir(ordem: Ordem): String = when (ordem) {
+        Ordem.APAGA -> dizer(apagarPasso(ferramentas))
+        else -> dizer(ferramentas.pararDeEnsinar(guardando = ordem == Ordem.ACABOU))
     }
 
     private fun fazer(pedido: String, pronto: Rapido): String? {
@@ -158,4 +201,11 @@ class Conversa(
         if (texto.isNotEmpty()) falar(texto)
         return texto
     }
+}
+
+/** Tira o último passo da aula e devolve o que dizer. */
+internal fun apagarPasso(ferramentas: Ferramentas): String {
+    val era = ferramentas.ensino?.apagarUltimo()
+    ferramentas.aoEnsinar()
+    return if (era == null) "Ainda não há passo para apagar. $E_AGORA" else "Apaguei: ${era.trimEnd('.')}. $E_AGORA"
 }

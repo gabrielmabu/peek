@@ -37,6 +37,7 @@ internal val COMO_TRABALHAR = """
   últimas fotos são as que a pessoa tirou. Print só entra se ela pedir: procure em procurar_arquivos e passe os códigos.
 - Apagar arquivo: procure, confira que é o certo e use apagar_arquivos. Na dúvida entre dois, pergunte.
 - Se a pessoa corrigir um valor ou um jeito de fazer, corrija e use lembrar com a regra.
+- O que está em rotinas a pessoa já ensinou. Quando ela pedir uma, chame ver_rotina e siga os passos, com o que ela mudou agora.
 - Não invente valor, telefone, chave nem endereço. Faltou um dado, pergunte.
 """.trim()
 
@@ -116,6 +117,7 @@ val PASSOS = mapOf(
     "compromisso" to "Abrindo a agenda", "alarme" to "Criando o aviso", "tirar_foto" to "Abrindo a câmera",
     "procurar_arquivos" to "Procurando o arquivo", "escolher_fotos" to "Escolhendo as fotos", "abrir_arquivo" to "Abrindo o arquivo", "compartilhar_arquivos" to "Preparando o envio",
     "apagar_arquivos" to "Separando para a lixeira", "olhar" to "Olhando a tela", "esperar" to "Esperando a tela",
+    "ensinar_rotina" to "Preparando para aprender", "ver_rotina" to "Lembrando como é",
     "esperar_pessoa" to "Esperando você", "ajustar" to "Ajustando", "lembrar" to "Anotando",
 )
 
@@ -195,6 +197,7 @@ class Agente(
         val partes = mutableListOf("[${agora().format(DATA)}] $pedido")
         if (nova) {
             if (memoria.notas.isNotEmpty()) partes += "<preferencias>\n${memoria.notas.joinToString("\n") { "- $it" }}\n</preferencias>"
+            if (memoria.rotinas.isNotEmpty()) partes += "<rotinas>${memoria.rotinas.joinToString("; ") { it.nome }}</rotinas>"
             if (falas.isNotEmpty()) {
                 val linhas = falas.joinToString("\n") { (p, r) -> "Pessoa: ${cortar(p, 400)}\nVocê: ${cortar(r, 400)}" }
                 partes += "<conversa_anterior>\n$linhas\n</conversa_anterior>"
@@ -204,6 +207,7 @@ class Agente(
             if (nova) putJsonArray("bancos") { ferramentas.bancos().forEach { add(it) } }
             put("tela", ferramentas.situacao(inteira = nova))
         }
+        ferramentas.ensino?.let { partes += "<ensinando>${it.recado()}</ensinando>" }
         partes += "<situacao>$situacao</situacao>"
         return partes.joinToString("\n\n")
     }
@@ -239,7 +243,7 @@ class Agente(
                     cobrado = true
                     cerebro.pessoa("<agora>$invencao</agora>")
                 }
-                !cobrado && !pergunta(resposta.texto) && PROMETE.containsMatchIn(normalizar(resposta.texto)) -> {
+                !cobrado && !pergunta(resposta.texto) && (PROMETE.containsMatchIn(normalizar(resposta.texto)) || naoFezOPasso()) -> {
                     cobrado = true
                     cerebro.pessoa("<agora>$COBRANCA</agora>")
                 }
@@ -248,6 +252,9 @@ class Agente(
         }
         return dizer("Já dei muitos passos nesse pedido. Quer que eu continue?")
     }
+
+    /** Na aula, ela mandou fazer algo, e nada foi feito nem tentado. */
+    private fun naoFezOPasso() = ferramentas.ensino?.let { it.aberto && !it.mexeu && !it.tentou && ORDEM.containsMatchIn(normalizar(ferramentas.pedido)) } == true
 
     private fun usar(chamadas: List<Cerebro.Chamada>) {
         var falhou = false

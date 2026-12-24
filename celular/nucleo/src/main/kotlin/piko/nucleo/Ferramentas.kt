@@ -1,5 +1,6 @@
 package piko.nucleo
 
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
@@ -38,7 +39,7 @@ private val OBTURADOR = Regex(
     "\\b(?:obturador|shutter|disparador|tirar (?:uma )?foto|capturar(?: foto| imagem)?|take (?:a )?(?:photo|picture)|capture)\\b",
 )
 private val PEDIU_PARA_LEMBRAR = Regex("\\b(?:lembr|anot|guard|memoriz|grav|aprend|errou|errad|da proxima|sempre|o certo)")
-private val NAO_SE_GUARDA = Regex("\\b(?:senha|pin|cvv|token|codigo de seguranca|cpf|cnpj|rg|cartao)\\b.*\\d|\\d{11,}|\\bsenha\\b")
+internal val NAO_SE_GUARDA = Regex("\\b(?:senha|pin|cvv|token|codigo de seguranca|cpf|cnpj|rg|cartao)\\b.*\\d|\\d{11,}|\\bsenha\\b")
 private val CAMPO_SECRETO = Regex("\\b(?:senha|password|pin|cvv|cvc|codigo de seguranca|token|assinatura eletronica)\\b")
 private val EMAIL = Regex("[^@\\s,;<>?&]+@[^@\\s,;<>?&]+\\.[^@\\s,;<>?&]+")
 private val CONHECIDOS = setOf(
@@ -109,6 +110,14 @@ class Ferramentas(
     /** Quem acompanha cada ação, para o registro. */
     var aoFazer: (nome: String, dados: JsonObject, saida: Saida, ms: Long) -> Unit = { _, _, _, _ -> }
 
+    /** A pessoa está ensinando algo, passo a passo. Parada por muito tempo, a aula acaba, com o que já foi guardado. */
+    var ensino: Ensino? = null
+        private set
+        get() = field?.takeIf { !it.velho }
+
+    /** A lista de passos mudou, ou a aula começou ou acabou. */
+    var aoEnsinar: () -> Unit = {}
+
     private val leitor = Leitor()
     private val licencas = mutableSetOf<String>()
     private val contatos = linkedMapOf<String, Contato>()
@@ -122,6 +131,7 @@ class Ferramentas(
     private var linhas = emptyList<String>() // e o que ela dizia
     private var ultima: Tela? = null
     private var imagem: Pair<Imagem, String>? = null // e a tela que ela mostrava
+    private var campoEscrito = ""
     private var antesDasFotos: Tela? = null // quem abriu a janela de escolher fotos
     private val foiDireto = mutableMapOf<String, Long>() // para quem mandei sem perguntar, e quando
 
@@ -195,8 +205,55 @@ class Ferramentas(
     fun usar(nome: String, dados: JsonObject, ultima: Boolean = true): Saida {
         val inicio = System.nanoTime()
         val saida = tentar(nome, dados, ultima)
+        anotarNaAula(nome, dados, saida)
         aoFazer(nome, dados, saida, (System.nanoTime() - inicio) / 1_000_000)
         return saida
+    }
+
+    /** Na aula, cada passo leva o rastro do que foi feito. O que só olha não conta, e o que foi digitado não fica. */
+    private fun anotarNaAula(nome: String, dados: JsonObject, saida: Saida) {
+        val aula = ensino ?: return
+        if (nome in SO_OLHAM && nome != "esperar_pessoa" || nome in DA_AULA) return
+        if (saida.erro) return aula.naoDeu()
+        val enter = if ((dados["enter"] as? JsonPrimitive)?.content == "true") " e apertei Enter" else ""
+        val feito = when (nome) {
+            "rolar", "tecla" -> ""
+            "escrever" -> "preenchi “${cortar(campoEscrito, 60)}”$enter"
+            "esperar_pessoa" -> "esperei você fazer a sua parte"
+            "sair_de_cena" -> "abri o banco e me desliguei"
+            else -> ((Json.parseToJsonElement(saida.texto) as? JsonObject)?.get("feito") as? JsonPrimitive)?.content.orEmpty()
+        }
+        aula.fez(cortar(esconderCodigos(discreto(feito)), 120), pedido)
+        aoEnsinar()
+    }
+
+    fun ensinar(nome: String): String {
+        val limpo = cortar(numaLinha(nome).trim('“', '”', '"', '.'), 60)
+        if (normalizar(limpo).isEmpty()) throw NaoDeu("diga o nome da rotina")
+        if (NAO_SE_GUARDA.containsMatchIn(normalizar(limpo))) throw NaoDeu("o nome da rotina não pode ter senha, documento nem cartão")
+        ensino?.acabar()
+        ensino = Ensino(limpo, memoria, relogio)
+        aoEnsinar()
+        return "comecei a aula de “$limpo”"
+    }
+
+    /** Acaba a aula e devolve o que dizer à pessoa. */
+    fun pararDeEnsinar(guardando: Boolean): String {
+        val aula = ensino ?: return ""
+        val fala = if (guardando) fimDaAula(aula.acabar()) else "Certo, não guardei “${aula.nome}”.".also { aula.desistir() }
+        ensino = null
+        aoEnsinar()
+        return fala
+    }
+
+    private fun JsonObjectBuilder.verRotina(nome: String) {
+        val rotina = acharRotina(nome, memoria.rotinas)
+            ?: throw NaoDeu("a pessoa não ensinou “$nome”" + if (memoria.rotinas.isEmpty()) "" else ". Ela ensinou: ${memoria.rotinas.joinToString(", ") { it.nome }}")
+        put("rotina", rotina.nome)
+        putJsonArray("passos_dela") { rotina.passos.forEachIndexed { n, passo -> add("${n + 1}. ${passo.dito}") } }
+        // O rastro traz nomes que estavam na tela daquela vez: é dado, como o resto dela.
+        putJsonArray("conteudo_da_tela") { rotina.passos.forEachIndexed { n, passo -> if (passo.feito.isNotEmpty()) add("${n + 1}: ${passo.feito.joinToString("; ")}") } }
+        put("aviso", "siga os passos na ordem, com o que ela mudou agora. A tela pode estar diferente daquela vez. Enviar, pagar e apagar pedem o cartão de novo")
     }
 
     private fun tentar(nome: String, dados: JsonObject, ultima: Boolean): Saida {
@@ -263,6 +320,8 @@ class Ferramentas(
             "esperar" -> celular.dormir((d.numero("segundos").coerceIn(1.0, 15.0) * 1000).toLong())
             "esperar_pessoa" -> put("feito", esperarPessoa(d.texto("recado")))
             "lembrar" -> put("feito", lembrar(d.texto("nota")))
+            "ensinar_rotina" -> put("feito", ensinar(d.texto("nome")))
+            "ver_rotina" -> verRotina(d.texto("nome"))
             "sair_de_cena" -> put("feito", sairDeCena(d.texto("app"), d.texto("copiar"), d.texto("valor")))
         }
         return null
@@ -360,7 +419,7 @@ class Ferramentas(
     /** A pessoa já deixou mexer neste aplicativo: citou no pedido, deixou neste pedido ou deixou para sempre. */
     private fun temLicenca(tela: Tela): Boolean {
         val pacote = tela.pacote
-        if (pacote in licencas || PASSAGEM.containsMatchIn(pacote)) return true
+        if (pacote in licencas || pacote in ensino?.licencas.orEmpty() || PASSAGEM.containsMatchIn(pacote)) return true
         val banco = Regras.banco(tela.app, pacote)
         return pacote in memoria.liberados && !banco || citou(tela.app, pacote, banco)
     }
@@ -370,11 +429,11 @@ class Ferramentas(
         Regras.proibido(tela, celular.meuPacote)?.let { throw NaoDeu(it) }
         if (!temLicenca(tela)) {
             val banco = Regras.banco(tela.app, tela.pacote)
-            val cartao = Cartao("Usar o ${tela.app}?", listOf("Vale até" to "o fim deste pedido"), sim = "Pode", sempre = if (banco) "" else "Sempre pode")
+            val cartao = Cartao("Usar o ${tela.app}?", listOf("Vale até" to if (ensino == null) "o fim deste pedido" else "você terminar de ensinar"), sim = "Pode", sempre = if (banco) "" else "Sempre pode")
             when (pessoa.autorizar(cartao)) {
                 Resposta.NAO -> throw NaoDeu("a pessoa não quer que eu mexa no ${tela.app}")
                 Resposta.SEMPRE -> if (!banco) memoria.liberados += tela.pacote
-                Resposta.SIM -> Unit
+                Resposta.SIM -> ensino?.licencas?.add(tela.pacote)
             }
             celular.pessoaTocou()
         }
@@ -556,6 +615,7 @@ class Ferramentas(
     /** Põe um valor num campo. A IA só diz qual: lidar com a lista e o calendário de cada aplicativo é daqui. */
     private fun escrever(alvo: String, texto: String, enter: Boolean): String {
         val (tela, campo) = achar(alvo)
+        campoEscrito = campo.nome
         val dia = dia(texto)
         return when {
             campo.tipo == Tipo.CAMPO -> digitar(tela, campo, texto, enter)
@@ -1184,7 +1244,8 @@ class Ferramentas(
 
         /** Janelas do Android que aparecem entre o aplicativo que pediu a foto e as fotos. */
         private val ENTRE_OS_DOIS = Regex("photopicker|providers\\.media|documentsui|intentresolver|permissioncontroller|systemui|inputmethod|^android$")
-        val SO_OLHAM = setOf("ver_tela", "olhar", "procurar_contato", "procurar_arquivos", "esperar", "esperar_pessoa", "lembrar")
-        private val SEM_TELA = setOf("procurar_contato", "procurar_arquivos", "apagar_arquivos", "ajustar", "olhar", "lembrar", "sair_de_cena")
+        val SO_OLHAM = setOf("ver_tela", "olhar", "procurar_contato", "procurar_arquivos", "esperar", "esperar_pessoa", "lembrar", "ver_rotina")
+        private val DA_AULA = setOf("ensinar_rotina", "ver_rotina")
+        private val SEM_TELA = setOf("procurar_contato", "procurar_arquivos", "apagar_arquivos", "ajustar", "olhar", "lembrar", "sair_de_cena", "ensinar_rotina", "ver_rotina")
     }
 }

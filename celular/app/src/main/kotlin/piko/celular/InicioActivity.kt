@@ -133,6 +133,7 @@ class InicioActivity : Pagina() {
             null, "Ver",
         ) { abrir(Intent(this, RegistroActivity::class.java)) }
         versao()
+        ensinadas()
         guardadas()
         comoUsar()
     }
@@ -379,6 +380,20 @@ class InicioActivity : Pagina() {
         .takeIf { packageManager.resolveActivity(it, 0) != null }
 
     // --- o que ele guardou ---
+
+    private fun ensinadas() {
+        val rotinas = config.rotinas
+        titulo("O que você me ensinou")
+        if (rotinas.isEmpty()) {
+            return etapa(
+                "Nada ainda", "Diga “vou te ensinar a mandar o bom dia” e vá falando um passo por vez. Eu faço, anoto e mostro a lista. Depois, é só pedir pelo nome.", false,
+            )
+        }
+        rotinas.asReversed().forEach { rotina ->
+            val passos = rotina.passos.withIndex().joinToString("\n") { (n, passo) -> "${n + 1}. ${passo.dito}" }
+            etapa(rotina.nome, passos, false, "Esquecer" to { config.rotinas = config.rotinas.filter { it.nome != rotina.nome }; refazer() })
+        }
+    }
 
     private fun guardadas() {
         val notas = config.notas

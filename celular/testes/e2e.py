@@ -1498,6 +1498,89 @@ def preparar_celular(pessoa):
     celular("pm", "revoke", PIKO, "android.permission.WRITE_SECURE_SETTINGS")
 
 
+def ensinar(pessoa):
+    """Ela fala um passo por vez, ele faz, anota e mostra a lista. Depois repete, e a licença da aula não sobra."""
+
+    def aula(botao="Terminar"):
+        painel = pessoa.painel(botao, 60)
+        print("   LISTA:", painel and painel["textos"], flush=True)
+        return painel or {"textos": [], "botoes": {}}
+
+    def tem(painel, *linhas):
+        return all(any(linha in texto for texto in painel["textos"]) for linha in linhas)
+
+    pessoa.pedir("vou te ensinar a mandar o oi", iter(()))
+    conferir("começa sem gastar IA", "primeiro passo" in (pessoa.terminar() or "") and not roteiro.recebido)
+    conferir("e mostra que está aprendendo", tem(aula(), "Aprendendo: mandar o oi"))
+
+    pessoa.pedir("abre o Mensageiro Fictício", iter(()))
+    conferir("faz na hora e pede o próximo", "E agora?" in (pessoa.terminar() or ""))
+    conferir("o passo aparece na lista", tem(aula(), "1. abre o Mensageiro Fictício"))
+
+    def abrir_conversa():
+        tela = yield usar("ver_tela")
+        if "Toque para conversar" not in tela:
+            yield tocar("Voltar")
+        yield tocar("João Teste")
+        yield "Abri a conversa."
+
+    pessoa.pedir("clica no João Teste", abrir_conversa())
+    cartao = pessoa.cartao()
+    fotografar("ensinar-licenca")
+    conferir(
+        "a licença diz até quando vale", cartao and cartao["detalhes"].get("Vale até") == "você terminar de ensinar"
+    )
+    pessoa.aprovar(cartao)
+    pessoa.terminar()
+    conferir("a IA sabe que é uma aula", "<ensinando>" in roteiro.recebido[0])
+    aula("Apagar o último")
+
+    def mais_opcoes():
+        yield tocar("Mais opções")
+        yield "Toquei."
+
+    pessoa.pedir("clica nos três pontinhos", mais_opcoes())
+    pessoa.terminar()
+    lista = aula("Apagar o último")
+    fotografar("ensinar-lista")
+    conferir(
+        "na mesma aula, não pergunta de novo, e a lista cresce", tem(lista, "2. clica no João", "3. clica nos três")
+    )
+    pessoa.desde = len(pessoa.diario.linhas)
+    toque(lista["botoes"]["Apagar o último"])
+    conferir("apaga o último com um toque", "Apaguei" in (pessoa.terminar() or ""))
+    lista = aula("Apagar o último")
+    conferir("e a lista encolhe", tem(lista, "2. clica no João") and not tem(lista, "3. "))
+    pessoa.desde = len(pessoa.diario.linhas)
+    toque(lista["botoes"]["Terminar"])
+    conferir("guarda a rotina", "com 2 passos" in (pessoa.terminar() or ""))
+
+    lidas = []
+
+    def repetir():
+        lidas.append((yield usar("ver_rotina", nome="mandar o oi")))
+        yield tocar("Mais opções")
+        yield "Pronto."
+
+    pessoa.pedir("manda o oi", repetir())
+    cartao = pessoa.cartao()
+    conferir(
+        "depois da aula, a licença não vale mais", cartao and cartao["detalhes"].get("Vale até") == "o fim deste pedido"
+    )
+    pessoa.recusar(cartao)
+    pessoa.terminar()
+    conferir("repete pelo nome, com os passos dela", lidas and "clica no João Teste" in lidas[0])
+    onde = botao_da_pagina(pessoa, "Esquecer")
+    fotografar("ensinar-guardada")
+    toque(onde)
+    time.sleep(1)
+    pessoa.pedir("manda o oi", repetir())
+    cartao = pessoa.cartao()
+    pessoa.recusar(cartao)
+    pessoa.terminar()
+    conferir("esqueceu pelo aplicativo", "não ensinou" in lidas[-1])
+
+
 def atualiza(pessoa):
     """Versão nova pelo Wi-Fi: a de outra chave é recusada, e a certa entra com a tela apagada, sem perder nada."""
     onde, apks = f"http://10.0.2.2:{PORTA}/versoes", Path(sys.argv[1])
@@ -1611,7 +1694,7 @@ def entregue(_):
 PARTES = {
     "banco": [pix, pix_deslizando, pix_negado, golpe, correcao, escondido],
     "apps": [mensagem, direto, conector, falado, deitado, imagem, pessoa_no_meio, fotos, pagina, foto, arquivo],
-    "novidades": [preparar_celular, atualiza],
+    "novidades": [ensinar, preparar_celular, atualiza],
     # os últimos no fim: eles desligam o Piko, e um troca o aplicativo de teste pelo que a pessoa instala
     "resto": [
         fechar,

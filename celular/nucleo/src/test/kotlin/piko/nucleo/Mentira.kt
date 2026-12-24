@@ -228,6 +228,7 @@ class PresencaDeMentira : Presenca {
 class MemoriaDeMentira(override var notas: List<String> = emptyList(), override var liberados: Set<String> = emptySet()) : Memoria {
     override var diretos = emptySet<String>()
     override var desligo = mapOf("br.teste.banco" to false)
+    override var rotinas = emptyList<Rotina>()
 }
 
 fun json(texto: String): JsonObject = Json.parseToJsonElement(texto).jsonObject

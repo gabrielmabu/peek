@@ -13,7 +13,7 @@ private const val MAX_RELATO = 9000
 private val NUMERO_COMPRIDO = Regex("\\d(?:[\\s.()/+-]{0,2}\\d){8,}") // telefone, documento, cartão
 
 /** O registro serve para conferir e melhorar. O número inteiro de um documento não ajuda em nada nisso. */
-private fun discreto(texto: String) = NUMERO_COMPRIDO.replace(numaLinha(texto)) { "…" + it.value.filter(Char::isDigit).takeLast(4) }
+internal fun discreto(texto: String) = NUMERO_COMPRIDO.replace(numaLinha(texto)) { "…" + it.value.filter(Char::isDigit).takeLast(4) }
 
 /**
  * Escreve o que aconteceu em cada pedido: o que a pessoa disse, cada passo e o resultado, os cartões, a resposta, o tempo

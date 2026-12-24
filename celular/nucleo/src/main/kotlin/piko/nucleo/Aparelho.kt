@@ -134,4 +134,7 @@ interface Memoria {
 
     /** O Piko se desliga quando este aplicativo abre? Vale a escolha da pessoa, ou a recusa que ele viu. O resto segue a regra. */
     var desligo: Map<String, Boolean>
+
+    /** O que a pessoa ensinou, passo a passo. */
+    var rotinas: List<Rotina>
 }

@@ -696,6 +696,52 @@
             }
         },
         {
+            "name": "ensinar_rotina",
+            "title": "Aprender uma rotina",
+            "description": "A pessoa quer ensinar algo passo a passo, para pedir de novo depois. Ela vai falando, você vai fazendo, e o celular anota. Chame antes de fazer o primeiro passo.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "nome": {
+                        "type": "string",
+                        "description": "um nome curto, com as palavras dela, como mandar o bom dia"
+                    }
+                },
+                "required": [
+                    "nome"
+                ],
+                "additionalProperties": false
+            },
+            "annotations": {
+                "title": "Aprender uma rotina",
+                "readOnlyHint": false,
+                "destructiveHint": false
+            }
+        },
+        {
+            "name": "ver_rotina",
+            "title": "Ver uma rotina",
+            "description": "Lê os passos de algo que a pessoa ensinou, para repetir. Os nomes estão em rotinas.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "nome": {
+                        "type": "string",
+                        "description": "o nome da rotina"
+                    }
+                },
+                "required": [
+                    "nome"
+                ],
+                "additionalProperties": false
+            },
+            "annotations": {
+                "title": "Ver uma rotina",
+                "readOnlyHint": true,
+                "destructiveHint": false
+            }
+        },
+        {
             "name": "sair_de_cena",
             "title": "Abrir o banco e se desligar",
             "description": "Para o banco que não abre com um assistente ligado. Desliga o Piko e só então abre o aplicativo, já com o Pix preenchido quando o banco aceita, ou copiado para colar. A pessoa confere e confirma sozinha. É a última coisa do pedido.",

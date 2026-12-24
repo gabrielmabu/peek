@@ -28,6 +28,8 @@ private const val OCUPADO = "estou terminando outra coisa que a pessoa pediu dir
 private const val SEM_TEMPO = "não deu tempo: o celular estava ocupado ou foi bloqueado. Chame de novo"
 private const val CALOU = "O Claude não pediu mais nada. Veja a resposta na conversa com ele."
 private const val NAO_VEIO = "O Claude não começou. Veja na página de tarefas dele o que houve."
+private const val NA_AULA = "a pessoa ainda está ensinando. Use perguntar com “E agora?” e faça o que ela disser. Quem acaba a aula é ela, dizendo “pronto”"
+private val PROXIMO = Regex("\\b(?:e agora|proximo|seguinte|depois|mais alguma)\\b")
 private const val LEIA = "não executei: a pessoa acabou de falar. Leia o que ela disse antes de continuar"
 
 /** Vai junto da lista de ferramentas, antes de qualquer pedido. */
@@ -92,6 +94,8 @@ class Conector(
     private var levou = "" // o que a pessoa disse e foi nela
     private var levouGuia = false
     private var daqui = "" // o que ela pediu ao Piko, e ele passou ao Claude
+    private var aula = "" // a aula acabou, e isto é o que contar ao Claude
+    private var calada = false // perguntei, e ela não respondeu
     private var desistiu = false // ela parou antes de ele chegar
 
     @Volatile
@@ -103,6 +107,11 @@ class Conector(
     /** O Claude está no meio de um pedido. */
     @Volatile
     var aberto = false
+        private set
+
+    /** Uma pergunta espera a pessoa. */
+    @Volatile
+    var perguntando = false
         private set
 
     /** Quantos segundos a chamada de agora ainda pode esperar pela pessoa. */
@@ -206,7 +215,9 @@ class Conector(
         agiram = true
         if (nome == PERGUNTAR) return perguntar(dados.getValue("pergunta").jsonPrimitive.content.trim())
         PASSOS[nome]?.let(presenca::passo)
-        return ferramentas.usar(nome, dados)
+        val saida = ferramentas.usar(nome, dados)
+        // A aula já começa esperando o primeiro passo: ela está olhando para o celular.
+        return if (nome != ENSINAR || saida.erro) saida else perguntar(PRIMEIRO_PASSO)
     }
 
     private fun deixa(): Boolean {
@@ -217,10 +228,19 @@ class Conector(
     /** Fala a pergunta e espera a pessoa responder, falando ou escrevendo. A resposta vai em `a_pessoa_disse`. */
     private fun perguntar(pergunta: String): Saida {
         val ate = minOf(prazo, relogio() + PERGUNTA)
+        // Só ele sabe se falta um dado deste passo. Pedindo o próximo, este acabou.
+        ferramentas.ensino?.let {
+            it.fechar(perguntou = !PROXIMO.containsMatchIn(normalizar(pergunta)))
+            ferramentas.aoEnsinar()
+        }
+        calada = false
         relator.disse(pergunta)
         presenca.perguntar(pergunta)
         synchronized(trava) {
+            perguntando = true
             while (recados.isEmpty() && !mandouParar && relogio() < ate) (trava as Object).wait(maxOf(1, ate - relogio()))
+            perguntando = false
+            calada = recados.isEmpty()
             if (recados.isEmpty()) return erro("a pessoa não respondeu. Se não der para seguir sem isso, use terminar e conte o que falta")
         }
         return feito("a pessoa respondeu")
@@ -228,6 +248,7 @@ class Conector(
 
     private fun terminar(fala: String): Saida {
         if (fala.isEmpty()) return erro("diga à pessoa como ficou")
+        if (ferramentas.ensino != null && !calada) return erro(NA_AULA)
         if (pergunta(fala) && !cobrado) {
             cobrado = true
             return erro("isto é uma pergunta, e terminar não ouve a resposta. Use perguntar, ou conte como ficou sem perguntar nada")
@@ -249,6 +270,8 @@ class Conector(
         if (daqui.isNotEmpty()) put("pedido_dela", daqui)
         if (memoria.notas.isNotEmpty()) putJsonArray("preferencias") { memoria.notas.forEach { add(it) } }
         putJsonArray("bancos") { ferramentas.bancos().forEach { add(it) } }
+        if (memoria.rotinas.isNotEmpty()) putJsonArray("rotinas") { memoria.rotinas.forEach { add(it.nome) } }
+        ferramentas.ensino?.let { put("ensinando", "${it.recado()} Feito o passo, use perguntar com “E agora?”.") }
     }
 
     private fun sair(nome: String, saida: Saida, guia: JsonObject): Saida {
@@ -265,10 +288,12 @@ class Conector(
         val texto = buildJsonObject {
             guia.forEach { (campo, valor) -> put(campo, valor) }
             if (disse.isNotEmpty()) put("a_pessoa_disse", disse)
+            if (aula.isNotEmpty()) put("aula", aula)
             if (pare) put("erro", PARE) else ler(saida.texto).forEach { (campo, valor) -> put(campo, valor) }
             if (saiu) put("agora", "estou desligado, e nada mais funciona até eu voltar. Não chame outra ferramenta: responda aqui")
             if (estourou && !pare) put("tempo", "a chamada demorou demais, talvez porque a pessoa ainda não respondeu. Veja a tela e, se ainda for preciso, chame de novo")
         }
+        if (!perdeu) aula = ""
         novo = novo && perdeu
         if (mandouParar || saiu || nome == TERMINAR && !saida.erro) {
             fechar()
@@ -294,6 +319,7 @@ class Conector(
         aberto = false
         daqui = ""
         fim?.cancel(false)
+        ferramentas.ensino?.fechar(perguntou = false)
         relator.acabou(ferramentas.vista())
         val sobra = if (mandouParar) "" else recados.joinToString("\n")
         recados.clear()
@@ -304,8 +330,24 @@ class Conector(
 
     /** A pessoa falou no meio do trabalho. O Claude lê junto da próxima resposta. */
     fun ouvir(texto: String) = synchronized(trava) {
+        if (ferramentas.ensino != null && !naAula(texto)) return@synchronized
         recados += texto
         (trava as Object).notifyAll()
+    }
+
+    /** A pessoa está ensinando. Devolve se o Claude precisa saber do que ela disse agora. */
+    private fun naAula(texto: String): Boolean {
+        when (val ordem = ordemDaAula(texto)) {
+            null -> ferramentas.ensino?.ouviu(texto)
+            Ordem.APAGA -> {
+                val fala = apagarPasso(ferramentas)
+                relator.disse(fala)
+                presenca.perguntar(fala)
+                return false
+            }
+            else -> aula = "A aula acabou. Use terminar e diga a ela: ${ferramentas.pararDeEnsinar(guardando = ordem == Ordem.ACABOU)}"
+        }
+        return true
     }
 
     fun parar() = synchronized(trava) {
@@ -353,6 +395,7 @@ class Conector(
     companion object {
         const val PERGUNTAR = "perguntar"
         const val TERMINAR = "terminar"
+        private const val ENSINAR = "ensinar_rotina"
 
         private val TITULOS = mapOf(
             "ver_tela" to "Ver a tela", "tocar" to "Tocar", "escrever" to "Escrever num campo", "rolar" to "Rolar", "tecla" to "Apertar uma tecla",
@@ -362,7 +405,7 @@ class Conector(
             "procurar_arquivos" to "Procurar arquivos", "abrir_arquivo" to "Abrir um arquivo", "escolher_fotos" to "Escolher fotos",
             "compartilhar_arquivos" to "Preparar o envio de arquivos", "apagar_arquivos" to "Mandar para a lixeira", "ajustar" to "Lanterna, som e música",
             "olhar" to "Ver a tela como imagem", "tocar_em" to "Tocar num ponto", "esperar" to "Esperar a tela", "esperar_pessoa" to "Esperar a pessoa",
-            "lembrar" to "Guardar uma preferência", "sair_de_cena" to "Abrir o banco e se desligar", PERGUNTAR to "Perguntar à pessoa", TERMINAR to "Contar como ficou",
+            "lembrar" to "Guardar uma preferência", "ensinar_rotina" to "Aprender uma rotina", "ver_rotina" to "Ver uma rotina", "sair_de_cena" to "Abrir o banco e se desligar", PERGUNTAR to "Perguntar à pessoa", TERMINAR to "Contar como ficou",
         )
         private val SO_LE = Ferramentas.SO_OLHAM - "lembrar" + setOf(PERGUNTAR, TERMINAR)
         private val MUDA = setOf("tocar", "tocar_em", "escrever", "rolar", "apagar_arquivos") // o toque pode ser num botão que envia ou apaga

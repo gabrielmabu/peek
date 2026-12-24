@@ -185,6 +185,13 @@ val FERRAMENTAS: Map<String, Ferramenta> = linkedMapOf(
         "nota" to texto("uma frase"),
     ),
     f(
+        "ensinar_rotina",
+        "A pessoa quer ensinar algo passo a passo, para pedir de novo depois. Ela vai falando, você vai fazendo, e o celular anota. " +
+            "Chame antes de fazer o primeiro passo.",
+        "nome" to texto("um nome curto, com as palavras dela, como mandar o bom dia"),
+    ),
+    f("ver_rotina", "Lê os passos de algo que a pessoa ensinou, para repetir. Os nomes estão em rotinas.", "nome" to texto("o nome da rotina")),
+    f(
         "sair_de_cena",
         "Para o banco que não abre com um assistente ligado. Desliga o Piko e só então abre o aplicativo, já com o Pix preenchido " +
             "quando o banco aceita, ou copiado para colar. A pessoa confere e confirma sozinha. É a última coisa do pedido.",
