@@ -32,6 +32,9 @@ class RespostaReceiver : BroadcastReceiver() {
             .addRemoteInput(RemoteInput.Builder("resposta").setLabel("Mensagem").build()).build()
         val pessoa = Person.Builder().setName(quem).build()
         val conversa = Notification.MessagingStyle(Person.Builder().setName("Eu").build()).addMessage(texto, System.currentTimeMillis(), pessoa)
-        avisos.notify(1, Notification.Builder(contexto, "conversa").setSmallIcon(android.R.drawable.ic_menu_send).setStyle(conversa).addAction(responder).build())
+        // Como no aplicativo de verdade, a notificação de um áudio não diz o que foi falado.
+        val abre = Intent(contexto, MensageiroActivity::class.java).putExtra("quem", quem).putExtra("audio", "voz" in texto)
+        val toque = PendingIntent.getActivity(contexto, 1, abre, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        avisos.notify(1, Notification.Builder(contexto, "conversa").setContentIntent(toque).setSmallIcon(android.R.drawable.ic_menu_send).setStyle(conversa).addAction(responder).build())
     }
 }

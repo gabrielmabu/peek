@@ -1,5 +1,6 @@
 package piko.celular
 
+import android.app.ActivityOptions
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -7,11 +8,13 @@ import android.app.RemoteInput
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import piko.nucleo.NaoDeu
 import piko.nucleo.Notificacao
+import piko.nucleo.atende
 import piko.nucleo.disparam
 import piko.nucleo.disparar
 import piko.nucleo.numaLinha
@@ -34,7 +37,11 @@ class OuvinteServico : NotificationListenerService() {
     override fun onNotificationPosted(chegou: StatusBarNotification) {
         if (chegou.packageName == packageName || resumo(chegou)) return
         val config = Config(this)
-        if (config.escopo.pronto) Atende.chegou(applicationContext, ler(chegou, Nomes(this)))
+        if (config.escopo.pronto) {
+            val n = ler(chegou, Nomes(this))
+            if (atende(config.escopo, n)) guardar(chegou)
+            Atende.chegou(applicationContext, n)
+        }
         if (config.gatilhos.isEmpty()) return
         val agora = System.currentTimeMillis()
         val servem = disparam(config.gatilhos, chegou.packageName, titulo(chegou.notification), agora)
@@ -94,9 +101,33 @@ class OuvinteServico : NotificationListenerService() {
 
         private fun resposta(n: Notification) = n.actions?.firstOrNull { acao -> acao.actionIntent != null && acao.remoteInputs.orEmpty().any { it.allowFreeFormInput } }
 
+        /** As conversas que o atendente tem na mão: ouvir o áudio abre a conversa, e aí a notificação some. */
+        private val guardadas = LinkedHashMap<String, Notification>()
+
+        private fun guardar(n: StatusBarNotification) = synchronized(guardadas) {
+            guardadas.remove(n.key)
+            guardadas[n.key] = n.notification
+            if (guardadas.size > 50) guardadas.remove(guardadas.keys.first())
+        }
+
+        private fun guardada(chave: Any) = synchronized(guardadas) { guardadas[chave] }
+
+        /** O mesmo que tocar na notificação. */
+        fun abrir(contexto: Context, chave: String): Boolean = try {
+            val abre = guardada(chave)?.contentIntent
+            val deixa = if (Build.VERSION.SDK_INT >= 34) {
+                @Suppress("DEPRECATION")
+                ActivityOptions.makeBasic().setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED).toBundle()
+            } else null
+            abre?.send(contexto, 0, null, null, null, null, deixa)
+            abre != null
+        } catch (_: PendingIntent.CanceledException) {
+            false
+        }
+
         /** Faz o que o Android faz quando a pessoa digita na notificação e toca em enviar. */
         fun responder(contexto: Context, chave: Any, texto: String): Boolean {
-            val acao = ativas(contexto)?.firstOrNull { it.key == chave }?.let { resposta(it.notification) } ?: return false
+            val acao = ativas(contexto)?.firstOrNull { it.key == chave }?.notification.let { it ?: guardada(chave) }?.let(::resposta) ?: return false
             val escrito = Bundle()
             acao.remoteInputs.filter { it.allowFreeFormInput }.forEach { escrito.putCharSequence(it.resultKey, texto) }
             val leva = Intent().addFlags(Intent.FLAG_RECEIVER_FOREGROUND)

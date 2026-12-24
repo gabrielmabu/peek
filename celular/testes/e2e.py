@@ -1990,21 +1990,13 @@ def atendente(pessoa):
 
     def deixar(**resto):
         dados = {"ligado": True, "texto": "Entregamos até sábado.", "apps": [MENSAGEIRO], "de": 0, "ate": 0} | resto
-        recado("--es", "escopo", base64.b64encode(json.dumps(dados).encode()).decode())
+        recado("--es", "escopo", em_base64(dados))
 
     def enviadas():
         return [t for de, t in pessoa.diario.linhas[inicio:] if de == "MensagemTeste" and "|" in t]
 
-    def esperar(pronto, segundos=30):
-        limite = time.monotonic() + segundos
-        while time.monotonic() < limite:
-            if pronto():
-                return True
-            time.sleep(1)
-        return False
-
     def no_aviso(texto):
-        return esperar(lambda: texto in celular("dumpsys", "notification", "--noredact"))
+        return ate(lambda: texto in celular("dumpsys", "notification", "--noredact"))
 
     deixar()
     parecer.update(responde=True, resposta="Entregamos sim, até sábado.", motivo="")
@@ -2016,9 +2008,7 @@ def atendente(pessoa):
     time.sleep(2)
     fotografar("atendente-sugere")
     conferir("o aviso tem o botão de enviar", tocar_na_tela("^enviar$"))
-    conferir(
-        "com o toque, a resposta foi", esperar(lambda: enviadas() == ["Maria Teste|Entregamos sim, até sábado."], 10)
-    )
+    conferir("com o toque, a resposta foi", ate(lambda: enviadas() == ["Maria Teste|Entregamos sim, até sábado."], 10))
     celular("cmd", "statusbar", "collapse")
 
     parecer.update(responde=False, resposta="", motivo="é reclamação")
@@ -2029,13 +2019,82 @@ def atendente(pessoa):
     parecer.update(responde=True, resposta="Até sábado.", motivo="")
     chega("João Teste", "Entregam quando?")
     conferir("para quem está na lista, conta antes", no_aviso("Respondo João Teste em"))
-    conferir("e vai sozinho", esperar(lambda: enviadas()[1:] == ["João Teste|Até sábado."]))
+    conferir("e vai sozinho", ate(lambda: enviadas()[1:] == ["João Teste|Até sábado."]))
     conferir("e conta o que respondeu", no_aviso("Respondi João Teste"))
 
     toque(botao_da_pagina(pessoa, "Ver"))
     time.sleep(3)
     fotografar("atendente-tela")
     deixar(ligado=False)
+    pessoa.desde = len(pessoa.diario.linhas)
+    celular("cmd", "notification", "disallow_listener", f"{PIKO}/piko.celular.OuvinteServico")
+
+
+def em_base64(dados):
+    return base64.b64encode(json.dumps(dados).encode()).decode()
+
+
+def ate(pronto, segundos=30):
+    limite = time.monotonic() + segundos
+    while time.monotonic() < limite:
+        if pronto():
+            return True
+        time.sleep(1)
+    return False
+
+
+def atendente_pedido(pessoa):
+    """O cliente pede por áudio. O Piko transcreve, responde e começa a rotina. E o Claude do plano atende bloqueado."""
+    celular("cmd", "notification", "allow_listener", f"{PIKO}/piko.celular.OuvinteServico")
+    celular("pm", "grant", PIKO, "android.permission.POST_NOTIFICATIONS")
+    time.sleep(3)
+    inicio = len(pessoa.diario.linhas)
+    atendidos.clear()
+    escopo = {"ligado": True, "texto": "Entregamos até sábado.", "apps": [MENSAGEIRO], "de": 0, "ate": 0}
+    escopo |= {"sozinho": True, "contatos": ["João Teste"], "assunto": "caixa", "rotina": "pedir caixa", "maximo": 10}
+    rotina = [{"nome": "pedir caixa", "passos": [{"dito": "abre o sistema", "feito": []}]}]
+    recado("--es", "escopo", em_base64(escopo), "--es", "rotinas", em_base64(rotina))
+
+    def enviadas():
+        return [t for de, t in pessoa.diario.linhas[inicio:] if de == "MensagemTeste" and "|" in t]
+
+    chega("Maria Teste", "Preciso de cinco caixas")
+    time.sleep(8)
+    conferir("a mensagem de quem não foi escolhido nem vai para a IA", not atendidos)
+
+    parecer.update(responde=True, resposta="Certo, vou encaminhar 5.", motivo="", quantidade=5)
+
+    def passos():
+        yield "Pedi as caixas."
+
+    roteiro.comecar(passos())
+    chega("João Teste", "🎤 Mensagem de voz (0:05)")
+    conferir("o áudio chega à IA transcrito", ate(lambda: any("Preciso de cinco caixas" in t for t in atendidos), 45))
+    fotografar("atendente-audio")
+    conferir("e a resposta vai", ate(lambda: enviadas() == ["João Teste|Certo, vou encaminhar 5."]))
+    conferir("com o número, a rotina começa", ate(lambda: roteiro.recebido))
+    pedido = " ".join(roteiro.recebido)
+    conferir("com o cliente e a quantidade", "“João Teste”" in pedido and "a quantidade é 5" in pedido)
+    ate(lambda: any(de == "PikoTeste" and t["tipo"] == "fim" for de, t in pessoa.diario.linhas[inicio:]), 20)
+
+    with ClaudeDoPlano() as claude:
+        chamados.clear()
+        recado("--es", "tarefa", f"http://10.0.2.2:{PORTA}/tarefa sk-ant-oat01-ficha-de-mentira-com-bastante-letra")
+        celular("input", "keyevent", "KEYCODE_SLEEP")
+        time.sleep(3)
+        chega("João Teste", "Entregam no sábado?")
+        conferir("com a tela apagada, chama o Claude da conta", ate(lambda: chamados))
+        lido = claude.usar("ver_tela")
+        conferir("ele recebe a mensagem e o escopo", "Entregam no sábado?" in lido and "Entregamos até sábado." in lido)
+        conferir("e não alcança o celular", "só dá para responder" in claude.usar("abrir_app", nome="Banco Fictício"))
+        fala = {"responde": True, "resposta": "Até sábado.", "motivo": "", "quantidade": 0}
+        claude.usar("terminar", fala=json.dumps(fala, ensure_ascii=False))
+        conferir("e a resposta dele vai", ate(lambda: enviadas()[1:] == ["João Teste|Até sábado."]))
+        celular("input", "keyevent", "KEYCODE_WAKEUP")
+        celular("wm", "dismiss-keyguard")
+        time.sleep(3)
+        recado("--es", "tarefa", "", "--es", "escopo", em_base64({}), "--es", "rotinas", em_base64([]))
+    parecer.pop("quantidade")
     pessoa.desde = len(pessoa.diario.linhas)
     celular("cmd", "notification", "disallow_listener", f"{PIKO}/piko.celular.OuvinteServico")
 
@@ -2147,7 +2206,7 @@ PARTES = {
         foto,
         arquivo,
     ],
-    "novidades": [preparar_celular, ensinar, agendar, lista_longa, notificacoes, atendente, atualiza],
+    "novidades": [preparar_celular, ensinar, agendar, lista_longa, notificacoes, atendente, atendente_pedido, atualiza],
     # os últimos no fim: eles desligam o Piko, e um troca o aplicativo de teste pelo que a pessoa instala
     "resto": [
         fechar,

@@ -17,7 +17,13 @@ import piko.nucleo.Notificacao
 import piko.nucleo.Parecer
 import piko.nucleo.atende
 import piko.nucleo.cartaoDaResposta
+import piko.nucleo.comecarRotina
+import piko.nucleo.consultaDoPlano
+import piko.nucleo.cortar
+import piko.nucleo.eAudio
 import piko.nucleo.ecoa
+import piko.nucleo.lerParecer
+import piko.nucleo.podeComecar
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.Executors
@@ -32,7 +38,7 @@ object Atende {
     private const val JUNTAR = 6_000L // quem escreve em pedaços termina de falar
     private const val CONTAGEM = 10_000L
 
-    private class Espera(val marca: String, val n: Notificacao, val resposta: String)
+    private class Espera(val marca: String, val n: Notificacao, val resposta: String, val quantidade: Int)
 
     private val principal = Handler(Looper.getMainLooper())
     private val fila = Executors.newSingleThreadExecutor()
@@ -40,11 +46,24 @@ object Atende {
     private val chegando = mutableMapOf<String, Runnable>() // só na linha principal
     private val esperas = mutableMapOf<String, Espera>()
     private val indo = mutableMapOf<String, Runnable>()
+    private val rotinas = mutableMapOf<String, Espera>() // a rotina que espera o sim dela
+    private val ouvindo = mutableSetOf<String>() // abri a conversa para ouvir: a notificação some, e não foi ela quem cuidou
     private val vistas = mutableMapOf<String, List<String>>() // o WhatsApp mostra de novo a mesma notificação por qualquer coisa
 
     private val mandadas = mutableMapOf<String, String>() // a última que foi em cada conversa: ela volta na notificação, e não é do cliente
 
-    /** Quem pensa. Com o plano, o Claude só pensa quando a pessoa pede: aqui é preciso uma chave. */
+    /** Há com quem pensar? */
+    fun pensa(config: Config) = config.atendePeloPlano || ia(config) != null
+
+    /** Pergunta ao Claude da conta dela, ou à IA da chave. */
+    fun parecer(contexto: Context, n: Notificacao): Parecer {
+        val config = Config(contexto)
+        if (!config.atendePeloPlano) return ia(config)?.parecer(config.escopo, n) ?: Parecer("", "falta escolher quem pensa")
+        val atendimento = PikoServico.vivo?.atendimento ?: return Parecer("", "estou desligado")
+        return atendimento.consultar(consultaDoPlano(config.escopo, n))?.let(::lerParecer) ?: Parecer("", "o Claude não respondeu a tempo")
+    }
+
+    /** A IA da chave, se houver uma. */
     fun ia(config: Config): IaDoAtendente? {
         val claude = config.chave("gemini").isEmpty() || config.ia == "claude" && config.chave("claude").isNotEmpty()
         val chave = config.chave(if (claude) "claude" else "gemini").ifEmpty { return null }
@@ -75,6 +94,7 @@ object Atende {
     /** A notificação saiu: a pessoa abriu a conversa, ou a dispensou. */
     fun saiu(contexto: Context, chave: String) {
         principal.post {
+            if (chave in ouvindo) return@post
             chegando.remove(chave)?.let(principal::removeCallbacks)
             vistas.remove(chave)
             if (esperas.containsKey(chave)) largar(contexto, chave)
@@ -86,23 +106,23 @@ object Atende {
         if (esperas.remove(marca) != null) avisos(contexto).cancel(marca, AVISO)
     }
 
-    private fun pensar(contexto: Context, marca: String, n: Notificacao) {
-        val config = Config(contexto)
+    private fun pensar(contexto: Context, marca: String, veio: Notificacao) {
+        val n = if (eAudio(veio)) ouvir(contexto, marca, veio) ?: return else atendente.comHistorico(veio)
         val parecer = try {
-            ia(config)?.parecer(config.escopo, n) ?: Parecer("", "falta a chave da IA")
+            parecer(contexto, n)
         } catch (erro: RuntimeException) {
             Parecer("", erro.message ?: "a IA não respondeu")
         }
         principal.post {
-            if (vistas[marca] != n.textos) return@post // chegou outra enquanto a IA pensava, ou a pessoa já cuidou desta
-            val escopo = Config(contexto).escopo
-            if (!atende(escopo, n)) return@post
+            if (vistas[marca] != veio.textos) return@post // chegou outra enquanto a IA pensava, ou a pessoa já cuidou desta
+            val config = Config(contexto)
+            val escopo = config.escopo
+            if (!atende(escopo, veio)) return@post
             if (parecer.resposta.isEmpty() || cartaoDaResposta(n, parecer.resposta) == null) {
-                val motivo = parecer.motivo.ifEmpty { "não posso responder a esta conversa" }
-                anotar(contexto, n, "Não respondi: $motivo")
-                return@post mostrar(contexto, marca, "${n.de} precisa de você", "${falou(n)}\n\nNão respondi: $motivo.")
+                return@post comVoce(contexto, marca, n, parecer.motivo.ifEmpty { "não posso responder a esta conversa" })
             }
-            esperas[marca] = Espera(marca, n, parecer.resposta)
+            val quantidade = parecer.quantidade.takeIf { podeComecar(escopo, n, it, config.rotinas) } ?: 0
+            esperas[marca] = Espera(marca, n, parecer.resposta, quantidade)
             val texto = "${falou(n)}\n\nResposta: ${parecer.resposta}"
             if (!atendente.vaiSozinho(escopo, n, parecer.resposta, LocalDateTime.now().hour)) {
                 return@post mostrar(contexto, marca, "Responder ${n.de}?", texto, "Enviar" to ENVIAR, "Não enviar" to NAO)
@@ -114,6 +134,28 @@ object Atende {
         }
     }
 
+    private fun comVoce(contexto: Context, marca: String, n: Notificacao, motivo: String) {
+        anotar(contexto, n, "Não respondi: $motivo")
+        mostrar(contexto, marca, "${n.de} precisa de você", "${falou(n)}\n\nNão respondi: $motivo.")
+    }
+
+    /** O áudio só vira texto dentro da conversa. Sem a tela, ou sem o botão, fica com ela. */
+    private fun ouvir(contexto: Context, marca: String, audio: Notificacao): Notificacao? {
+        val atendimento = PikoServico.vivo?.atendimento
+        principal.post { ouvindo += marca }
+        val dito = if (atendimento?.livre() == true) atendimento.ouvirAudio(audio) { OuvinteServico.abrir(contexto, marca) } else null
+        principal.postDelayed({ ouvindo -= marca }, 3_000)
+        if (dito != null) {
+            val falado = Notificacao(audio.app, audio.de, audio.textos.dropLast(1) + cortar(dito, 1000), audio.responde, audio.origem)
+            return atendente.comHistorico(falado)
+        }
+        principal.post {
+            if (vistas[marca] != audio.textos) return@post
+            comVoce(contexto, marca, audio, if (atendimento?.livre() == true) "não consegui transcrever o áudio" else "é um áudio, e só ouço com a tela acesa e livre")
+        }
+        return null
+    }
+
     private fun falou(n: Notificacao) = "No ${n.app.nome}: ${n.textos.takeLast(3).joinToString(" / ").takeLast(140)}"
 
     private fun enviar(contexto: Context, marca: String, sozinho: Boolean) {
@@ -123,15 +165,48 @@ object Atende {
         val pode = !sozinho || atendente.vaiSozinho(Config(contexto).escopo, espera.n, espera.resposta, LocalDateTime.now().hour)
         vistas[marca] = espera.n.textos
         val foi = pode && OuvinteServico.responder(contexto, marca, espera.resposta)
-        if (foi) mandadas[marca] = espera.resposta
+        if (foi) {
+            mandadas[marca] = espera.resposta
+            atendente.respondi(espera.n, espera.resposta)
+        }
         if (foi && sozinho) atendente.foi(espera.n)
         anotar(contexto, espera.n, if (foi) "${if (sozinho) "Respondi sozinho" else "Respondi com o seu sim"}: ${espera.resposta}" else "A resposta não foi")
+        if (foi && espera.quantidade > 0) return rotina(contexto, marca, espera)
         if (foi) mostrar(contexto, marca, "Respondi ${espera.n.de}", "${falou(espera.n)}\n\nRespondi: ${espera.resposta}")
         else mostrar(contexto, marca, "Não consegui responder ${espera.n.de}", "${falou(espera.n)}\n\nAbra a conversa para responder.")
     }
 
+    /** O cliente disse quantos: começa a rotina, ou pergunta a ela. */
+    private fun rotina(contexto: Context, marca: String, espera: Espera) {
+        val config = Config(contexto)
+        val n = espera.n
+        val oQue = "“${config.escopo.pedido.rotina}” para ${n.de}: ${espera.quantidade}"
+        if (!atendente.comecaSozinho(config.escopo, n, espera.quantidade, config.rotinas, LocalDateTime.now().hour)) {
+            // Outra marca: a próxima mensagem do cliente troca o aviso da conversa, e não pode levar esta pergunta junto.
+            val propria = "rotina $marca"
+            rotinas[propria] = espera
+            mostrar(contexto, marca, "Respondi ${n.de}", "${falou(n)}\n\nRespondi: ${espera.resposta}")
+            return mostrar(contexto, propria, "Começar a rotina?", "$oQue\n\n${falou(n)}\n\nRespondi: ${espera.resposta}", "Começar" to COMECAR, "Não" to NAO)
+        }
+        comecar(contexto, marca, espera, oQue)
+    }
+
+    private fun comecar(contexto: Context, marca: String, espera: Espera, oQue: String) {
+        val config = Config(contexto)
+        val foi = comecarRotina(config.escopo, espera.n, espera.quantidade, config, LocalDateTime.now())
+        if (foi) atendente.comecou(espera.n)
+        anotar(contexto, espera.n, if (foi) "Comecei $oQue" else "Não consegui começar $oQue")
+        mostrar(contexto, marca, if (foi) "Vou fazer a rotina" else "Não consegui começar a rotina", "$oQue\n\nRespondi: ${espera.resposta}")
+        if (foi) Agenda.conferir(contexto)
+    }
+
     /** O toque da pessoa num botão do aviso. */
     fun tocou(contexto: Context, acao: String, marca: String) {
+        val esperava = rotinas.remove(marca)
+        if (acao == COMECAR) {
+            return if (esperava != null) comecar(contexto, marca, esperava, "“${Config(contexto).escopo.pedido.rotina}” para ${esperava.n.de}: ${esperava.quantidade}")
+            else avisos(contexto).cancel(marca, AVISO)
+        }
         if (acao == ENVIAR) return enviar(contexto, marca, sozinho = false)
         esperas[marca]?.let { anotar(contexto, it.n, "Você não quis enviar: ${it.resposta}") }
         largar(contexto, marca)
@@ -155,13 +230,14 @@ object Atende {
             val leva = PendingIntent.getBroadcast(contexto, (acao + marca).hashCode(), toque, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             val botao = Notification.Action.Builder(Icon.createWithResource(contexto, R.drawable.mascote_liso), rotulo, leva)
             // Bloqueado, quem pegar o celular não responde por ela. Cancelar pode.
-            if (Build.VERSION.SDK_INT >= 31 && acao == ENVIAR) botao.setAuthenticationRequired(true)
+            if (Build.VERSION.SDK_INT >= 31 && acao != NAO) botao.setAuthenticationRequired(true)
             aviso.addAction(botao.build())
         }
         avisos.notify(marca, AVISO, aviso.build())
     }
 
     const val ENVIAR = "piko.celular.ATENDE_ENVIAR"
+    const val COMECAR = "piko.celular.ATENDE_COMECAR"
     const val NAO = "piko.celular.ATENDE_NAO"
 }
 

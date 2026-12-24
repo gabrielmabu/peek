@@ -1,5 +1,6 @@
 package ficticio
 
+import android.app.NotificationManager
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
@@ -9,6 +10,7 @@ import android.util.Log
 import android.view.Gravity
 import android.view.WindowInsets
 import android.widget.ArrayAdapter
+import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.LinearLayout
@@ -27,6 +29,10 @@ class MensageiroActivity : Pecas() {
     }
 
     private fun abrir(pedido: Intent) {
+        pedido.getStringExtra("quem")?.let { quem ->
+            getSystemService(NotificationManager::class.java).cancelAll() // abriu a conversa, a notificação some
+            return conversa(quem, "", pedido.getBooleanExtra("audio", false))
+        }
         val endereco = pedido.data ?: return conversas()
         val numero = endereco.getQueryParameter("phone").orEmpty()
         conversa(PESSOAS[numero] ?: "+$numero", endereco.getQueryParameter("text").orEmpty())
@@ -51,7 +57,7 @@ class MensageiroActivity : Pecas() {
      * Por dentro, como no aplicativo de verdade: o nome mora num botão que se chama outra coisa, e uma mensagem comprida
      * passa por baixo da barra. Só a conversa da Maria diz qual é o nome, para o Piko achar dos dois jeitos.
      */
-    private fun conversa(nome: String, rascunho: String) {
+    private fun conversa(nome: String, rascunho: String, audio: Boolean = false) {
         val mensagens = ArrayAdapter(this, android.R.layout.simple_list_item_1, mutableListOf(COMPRIDA, "Oi! Tudo bem?"))
         val quem = LinearLayout(this).apply {
             contentDescription = "Foto e dados"
@@ -95,6 +101,13 @@ class MensageiroActivity : Pecas() {
                 setBackgroundColor(FUNDO)
                 addView(barra)
                 addView(lista, LinearLayout.LayoutParams(-1, 0, 1f))
+                if (audio) addView(Button(context).apply {
+                    text = "Transcrever"
+                    setOnClickListener {
+                        isEnabled = false
+                        postDelayed({ mensagens.add("Preciso de cinco caixas") }, 1500)
+                    }
+                })
                 addView(linha)
                 setOnApplyWindowInsetsListener { v, bordas ->
                     val b = bordas.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())

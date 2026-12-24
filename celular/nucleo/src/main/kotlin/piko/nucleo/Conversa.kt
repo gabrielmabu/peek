@@ -43,6 +43,7 @@ class Conversa(
     private val levar: (pedido: String) -> String? = { null },
     parado: Long = 45_000,
     chegada: Long = 120_000,
+    bloqueado: () -> Boolean = { false },
     private val criarCerebro: () -> Cerebro?,
 ) {
     private val ouvida = object : Pessoa by pessoa {
@@ -65,6 +66,7 @@ class Conversa(
             presenca.terminou(false)
             ouvir(sobra) // ela falou quando ele já tinha acabado
         },
+        bloqueado = bloqueado,
     )
 
     init {
@@ -141,6 +143,19 @@ class Conversa(
         return true
     }
 
+    /** Algo rápido na tela que não é um pedido dela. Devolve null se estou no meio de outra coisa. */
+    fun <T> naVez(faz: () -> T): T? {
+        synchronized(this) {
+            if (trabalhando) return null
+            trabalhando = true
+        }
+        return try {
+            faz()
+        } finally {
+            trabalhando = false
+        }
+    }
+
     fun parar() {
         agente?.cancelar()
         conector.parar()
@@ -215,7 +230,7 @@ class Conversa(
         presenca.passo("Chamando o Claude")
         conector.esperar(pedido)
         val fala = try {
-            levar(pedido) ?: "Falta a chave da inteligência artificial. Abra o Piko e cole a sua."
+            if (conector.jaVem()) "" else levar(pedido) ?: "Falta a chave da inteligência artificial. Abra o Piko e cole a sua."
         } catch (erro: RuntimeException) {
             "Não consegui chamar o Claude: ${erro.message ?: "algo deu errado"}."
         }

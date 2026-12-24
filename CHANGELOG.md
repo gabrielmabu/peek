@@ -4,8 +4,13 @@
 
 - **Atendente.** Chega mensagem no WhatsApp ou no Instagram, e o Piko vê se está no que você deixou responder. Um aviso conta
   o que o cliente falou e a resposta pronta, com **Enviar**. Fora disso, ele diz por que deixou com você.
-- **Responder sozinho,** só para quem você puser na lista e no horário, com dez segundos para cancelar. Dinheiro, link e
-  código sempre perguntam.
+- **Você escolhe quem ele atende:** quem tem uma palavra no nome da agenda, ou uma lista. A mensagem dos outros nem vai para a IA.
+- **Responder sozinho,** só para essas pessoas e no horário, com dez segundos para cancelar. Dinheiro, link e código sempre
+  perguntam.
+- **Pensa com o Claude da sua conta,** pela tarefa, até com o celular bloqueado, ou com uma chave.
+- **Áudio:** com a tela acesa, ele abre a conversa, toca em Transcrever e responde ao que foi dito.
+- **Pedido que começa uma rotina:** o cliente pede, ele pergunta quantos e, com o número, faz a rotina que você ensinou. Do cliente só
+  entram o nome e a quantidade, até o máximo que você der.
 
 ## Piko para celular 0.5.4
 

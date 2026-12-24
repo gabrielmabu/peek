@@ -122,6 +122,11 @@ class Config(contexto: Context) : Memoria, Gasto {
         get() = lerEscopo(guardado.getString("escopo", "{}")!!)
         set(valor) = guardado.edit().putString("escopo", escreverEscopo(valor)).apply()
 
+    /** O atendente pensa com o Claude da conta dela, pela tarefa, ou com uma chave. Sem escolha, com o que houver. */
+    var atendePeloPlano: Boolean
+        get() = tarefa.pronta && guardado.getBoolean("atendePeloPlano", true)
+        set(valor) = guardado.edit().putBoolean("atendePeloPlano", valor).apply()
+
     override var desligo: Map<String, Boolean>
         get() = JSONObject(guardado.getString("desligo", "{}")!!).let { lido -> lido.keys().asSequence().associateWith(lido::getBoolean) }
         set(valor) = guardado.edit().putString("desligo", JSONObject(valor).toString()).apply()

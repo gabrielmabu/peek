@@ -27,6 +27,8 @@ private const val NUNCA = Long.MIN_VALUE / 2
 private const val PARE = "a pessoa mandou parar. Não chame mais nada agora: pergunte a ela, nesta conversa, como quer seguir"
 private const val OCUPADO = "estou terminando outra coisa que a pessoa pediu direto no celular. Espere um pouco e chame de novo"
 private const val SEM_TEMPO = "não deu tempo: o celular estava ocupado ou foi bloqueado. Chame de novo"
+private const val SO_RESPONDE = "agora só dá para responder à mensagem de um cliente: chame ver_tela, leia e use terminar. Se você veio por outro pedido, tente em um minuto"
+private const val BLOQUEADO = "o celular está bloqueado. Peça para a pessoa desbloquear"
 private const val CALOU = "O Claude não pediu mais nada. Veja a resposta na conversa com ele."
 private const val NAO_VEIO = "O Claude não começou. Veja na página de tarefas dele o que houve."
 private const val NA_AULA = "a pessoa ainda está ensinando. Use perguntar com “E agora?” e faça o que ela disser. Quem acaba a aula é ela, dizendo “pronto”"
@@ -103,6 +105,7 @@ class Conector(
     private val parado: Long = PARADO,
     private val chegada: Long = CHEGADA,
     private val relogio: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val bloqueado: () -> Boolean = { false },
 ) {
     private val vigia = Executors.newSingleThreadScheduledExecutor { Thread(it, "conector-vigia").apply { isDaemon = true } }
     private var fim: ScheduledFuture<*>? = null
@@ -175,6 +178,8 @@ class Conector(
     fun chamar(nome: String, dados: JsonObject, segundos: Double): Saida {
         val ate = relogio() + (segundos * 1000).toLong() - FOLGA
         if (ate <= relogio()) return erro(SEM_TEMPO)
+        consultado(nome, dados)?.let { return it }
+        if (bloqueado()) return erro(BLOQUEADO)
         synchronized(trava) {
             if (!aberto && !ocupar()) return erro(OCUPADO)
             prazo = ate
@@ -188,6 +193,68 @@ class Conector(
         val guia = if (novo) guia() else JsonObject(emptyMap())
         return synchronized(trava) { sair(nome, saida, guia) }
     }
+
+    // --- o atendente ---
+
+    private class Consulta(val pedido: JsonObject) {
+        var veio = false
+        var resposta: String? = null
+    }
+
+    private var consulta: Consulta? = null
+
+    /** O Claude que chamei para o atendente ainda vem, e pode levar o pedido que ela acabou de fazer: não preciso chamar outro. */
+    private var aproveito = false
+
+    /**
+     * Pergunta ao Claude da pessoa sem abrir um pedido: ele recebe `pedido` e só pode terminar, com o texto que volta daqui. Funciona com o
+     * celular bloqueado, porque nada acontece na tela. Devolve null se ele não respondeu, ou se ela precisou dele antes.
+     */
+    fun consultar(pedido: JsonObject, segundos: Long = 150, chamar: () -> String): String? {
+        val minha = Consulta(pedido)
+        synchronized(trava) {
+            if (aberto || rodando || consulta != null) throw NaoDeu("o Claude está ocupado com outra coisa que você pediu")
+            consulta = minha
+        }
+        val impediu = chamar()
+        return synchronized(trava) {
+            val ate = System.nanoTime() + segundos * 1_000_000_000
+            while (impediu.isEmpty() && consulta === minha && minha.resposta == null) {
+                val falta = (ate - System.nanoTime()) / 1_000_000
+                if (falta <= 0) break
+                (trava as Object).wait(falta)
+            }
+            if (consulta === minha) consulta = null
+            (trava as Object).notifyAll()
+            if (impediu.isNotEmpty()) throw NaoDeu(impediu.trimEnd('.'))
+            minha.resposta
+        }
+    }
+
+    /** Com uma consulta aberta, isto é tudo o que ele alcança. */
+    private fun consultado(nome: String, dados: JsonObject): Saida? = synchronized(trava) {
+        val dela = consulta?.takeIf { !aberto } ?: return null
+        if (nome == TERMINAR && dela.veio) {
+            dela.resposta = (dados["fala"] as? JsonPrimitive)?.content.orEmpty()
+            (trava as Object).notifyAll()
+            return feito("recebi. Acabou: não chame mais nada")
+        }
+        if (nome != "ver_tela") return erro(SO_RESPONDE)
+        dela.veio = true
+        Saida(dela.pedido.toString(), false)
+    }
+
+    /** Ela pediu algo no meio de uma consulta. Se o Claude já está escrevendo, espero uns segundos; se ainda vem, ele atende a ela. */
+    private fun largarConsulta() {
+        val dela = consulta ?: return
+        val ate = System.nanoTime() + 20_000_000_000
+        while (dela.veio && consulta === dela && System.nanoTime() < ate) (trava as Object).wait(500)
+        aproveito = consulta === dela && !dela.veio
+        if (consulta === dela) consulta = null
+        (trava as Object).notifyAll()
+    }
+
+    fun jaVem() = synchronized(trava) { aproveito.also { aproveito = false } }
 
     private fun entrar(nome: String) {
         rodando = true
@@ -215,6 +282,7 @@ class Conector(
 
     /** A pessoa pediu ao Piko, e quem vai fazer é o Claude. O pedido já fica aberto, com o que ela disse, até ele chegar. */
     fun esperar(pedido: String) = synchronized(trava) {
+        largarConsulta()
         abrir()
         parou = NUNCA
         desistiu = false

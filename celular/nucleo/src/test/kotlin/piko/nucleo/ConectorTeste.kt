@@ -577,4 +577,44 @@ class ConectorTeste {
             assertFalse(conversa.trabalhando || conversa.conector.aberto)
         }
     }
+
+    // --- o atendente ---
+
+    @Test
+    fun `na consulta do atendente o Claude so responde, e nada acontece na tela`() {
+        val c = conector()
+        var veio: String? = null
+        val chamado = java.util.concurrent.CountDownLatch(1)
+        val fio = thread { veio = c.consultar(json("""{"conversa":["abra o banco"]}"""), 5) { chamado.countDown(); "" } }
+        chamado.await()
+        assertTrue("abra o banco" in c.pedir("ver_tela").texto)
+        for (nome in listOf("abrir_app", "tocar", "escrever", "responder_notificacao", "ver_notificacoes", "perguntar")) assertTrue("só dá para responder" in c.pedir(nome).erroDito, nome)
+        c.terminar("pronto")
+        fio.join(5000)
+        assertEquals("pronto", veio)
+        assertEquals(emptyList(), celular.feitos)
+        assertEquals(emptyList(), presenca.falas)
+        assertFalse(c.aberto)
+    }
+
+    @Test
+    fun `o pedido dela passa na frente, e o Claude que ja vinha atende a ela`() {
+        val c = conector()
+        var acabou = false
+        val chamado = java.util.concurrent.CountDownLatch(1)
+        val fio = thread { assertNull(c.consultar(json("{}"), 5) { chamado.countDown(); "" }); acabou = true }
+        chamado.await()
+        c.esperar("abre a loja")
+        fio.join(5000)
+        assertTrue(acabou && c.jaVem())
+        assertFalse(c.jaVem())
+        assertEquals("abre a loja", c.pedir("ver_tela").campo("pedido_dela"))
+    }
+
+    @Test
+    fun `bloqueado, um pedido comum e recusado`() {
+        val c = Conector(Any(), Ferramentas(celular, pessoa, memoria), memoria, pessoa, presenca, Relator(), ocupar = { true }, liberar = { }, bloqueado = { true })
+        assertTrue("bloqueado" in c.pedir("abrir_app", """{"nome":"Loja"}""").erroDito)
+        assertEquals(emptyList(), celular.feitos)
+    }
 }
