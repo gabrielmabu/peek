@@ -20,6 +20,15 @@ Interessa saber, principalmente:
   ou endereço de site;
 - na ponte entre o Claude e o Android, alguém sem a chave que alcance um celular, ou algo que passe por ela e fique
   guardado;
-- a liberação pelo cabo usada para algo além de o Piko se ligar.
+- no Piko para Android, uma atualização que entre com outra assinatura, ou com versão mais velha;
+- no Piko para Android, mensagem agendada que saia com outro texto, para outra pessoa ou duas vezes, ou pagamento agendado;
+- a liberação, pelo Wi-Fi ou pelo cabo, usada para algo além de o Piko se ligar, continuar ligado, desligar a depuração e se
+  atualizar.
+
+## O que a liberação do Android permite
+
+Ela é opcional, feita pela própria pessoa, e acaba quando o aplicativo é desinstalado. O Piko roda uma lista fixa de comandos
+do Android sobre si mesmo, que está em `celular/nucleo/src/main/kotlin/piko/nucleo/Preparo.kt`. A chave do pareamento fica no
+celular, e a depuração por Wi-Fi é desligada no fim.
 
 Só a versão mais recente recebe correções.

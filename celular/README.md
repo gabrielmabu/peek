@@ -1,9 +1,16 @@
 # Piko para celular
 
-O Piko no Android. Você fala, e ele abre o aplicativo, lê a tela, toca e escreve, como faria com o seu dedo.
+Você fala, e o Piko usa o seu Android: abre o aplicativo, lê a tela, toca e escreve, como faria com o seu dedo. É grátis
+e de código aberto.
 
-> **Versão experimental (0.3).** Testada em celulares simulados, com Android 11, 14 e 16. O banco, o mensageiro e a IA
+**[Baixar o Piko-celular.apk](https://github.com/gabrielmabu/piko/releases?q=celular)** · Android 11 ou mais novo ·
+[Instalar](#instalar) · [O que ele não faz](#o-que-ele-não-faz) · [O que sai do celular](#o-que-sai-do-celular)
+
+> **Versão experimental (0.4).** Testada em celulares simulados, com Android 11, 14 e 16. O banco, o mensageiro e a IA
 > desses testes são de mentira. Comece pelo simples, e faça o primeiro Pix de R$ 1, para uma pessoa sua.
+
+Quem pensa por ele é uma IA que você escolhe: o Claude, com o plano que você já tem, ou o Gemini, com uma chave grátis.
+**Enviar, pagar e apagar sempre abrem um cartão, e quem decide é você.**
 
 | Você diz | Ele faz | Quem termina |
 | --- | --- | --- |
@@ -12,35 +19,54 @@ O Piko no Android. Você fala, e ele abre o aplicativo, lê a tela, toca e escre
 | "Tira uma selfie e manda pra Ana" | Abre a câmera, tira a foto e prepara o envio | Você diz "pode enviar" ou toca |
 | "Anuncia meu carro com as últimas 7 fotos" | Preenche o anúncio e escolhe as fotos da câmera | Você toca no cartão antes de publicar |
 | "Apaga o boleto de maio dos downloads" | Acha o arquivo e mostra qual é | Você toca. Vai para a lixeira, e dá para recuperar |
+| "Amanhã às 8 manda bom dia pra Maria" | Agenda a mensagem e a envia na hora | Você aprova ao agendar |
+| "Vou te ensinar a mandar o bom dia" | Faz cada passo que você fala, anota e depois repete | Você, a cada envio |
 | "Me avisa em 10 minutos", "Liga a lanterna" | Faz na hora, sem usar a IA | |
 | Qualquer outra coisa | Abre o aplicativo e vai tocando até chegar lá | Você, se for enviar, pagar, salvar ou apagar |
 
 ## Instalar
 
-Precisa de Android 11 ou mais novo. Não existe versão para iPhone: a Apple não deixa um aplicativo usar os outros.
+Não precisa de computador nem de cabo. São três partes: baixar, preparar o celular e escolher a IA.
 
 O Piko pede a permissão de acessibilidade, a mesma que golpistas usam para controlar o celular dos outros. Por isso o
-Android dificulta a instalação fora da loja, e no Brasil o Play Protect costuma bloquear.
+Android dificulta a instalação fora da loja, e no Brasil o Play Protect costuma bloquear. Esses avisos são do Android, e
+o Piko não tem como tirá-los.
 
-1. Entre no GitHub, abra a última rodada que passou em
-   [Actions](https://github.com/gabrielmabu/piko/actions/workflows/celular.yml), baixe **Piko-celular** no fim da página
-   e extraia o arquivo `Piko-celular.apk`.
-2. No celular, abra a **Play Store**, toque na sua foto e em **Play Protect**. Na engrenagem, pause a verificação.
-3. Abra o arquivo no celular e instale. Depois, ligue a verificação de novo.
-4. Abra o Piko e siga a tela: escolher a IA, liberar o microfone e ligar **Ver e tocar na tela**. Se aparecer
-   "configuração restrita", a própria tela explica como liberar.
+**1. Baixe e instale**
 
-Se o celular for **Samsung**, antes desligue o **Bloqueador automático**, em **Configurações > Segurança e
-privacidade**. Se for **Xiaomi**, siga também o passo **Continuar ligado** e, na bateria do aplicativo, escolha **Sem
-restrições**. Sem isso, o celular desliga o Piko quando você fecha os aplicativos.
+1. No celular, abra a [página das versões](https://github.com/gabrielmabu/piko/releases?q=celular) e, em
+   **Piko para celular**, baixe o arquivo que termina em `.apk`.
+2. Abra a **Play Store**, toque na sua foto e em **Play Protect**. Na engrenagem, pause a verificação.
+3. Abra o arquivo e instale. Se o Android pedir, deixe o navegador instalar aplicativos. Depois, ligue a verificação de
+   novo.
 
-Se tiver de ligar **Ver e tocar na tela** toda vez, faça a [liberação pelo cabo](#voltar-sozinho). Depois dela, basta
-abrir o Piko.
+**2. Prepare o celular**
 
-A **Proteção Avançada** do Android 17 não deixa ligar, e o Piko não tem como contornar isso.
+Abra o Piko e toque em **Preparar o celular**. A tela mostra um passo por vez e pula o que já está feito:
 
-Por enquanto, cada arquivo do GitHub sai com uma assinatura diferente. Para trocar de versão, desinstale a anterior; a
-chave da IA sai junto, e você a cola de novo.
+1. **Depuração por Wi-Fi.** O Piko abre o ajuste, você toca em **Parear dispositivo com código** e digita o código na
+   notificação dele. É o que o deixa voltar sozinho depois do banco e se atualizar. No fim, ele desliga a depuração.
+2. **Ver e tocar na tela.** Com o passo anterior feito, é um toque.
+
+Se as **Opções do desenvolvedor** estiverem escondidas, há uma etapa antes: tocar sete vezes no número da versão do
+celular. A tela leva até lá.
+
+- **Xiaomi, Redmi e Poco:** ligue também **Depuração USB (Configurações de segurança)**, que pode pedir a conta da
+  Xiaomi e o chip. Se o campo do código não aparecer na notificação, mude o estilo das notificações para **Android**.
+  Na bateria do Piko, escolha **Sem restrições**.
+- **Samsung:** antes de instalar, desligue o **Bloqueador automático**, em **Configurações > Segurança e privacidade**.
+- **"Configuração restrita":** a própria tela explica como liberar.
+
+**3. Escolha a IA** e libere o microfone. As opções estão logo abaixo.
+
+Quem não quiser a depuração pode pular essa parte: o Piko funciona, mas você o liga na mão depois do banco. A
+**Proteção Avançada** do Android 17 não deixa ligar, e o Piko não tem como contornar isso.
+
+### Atualizar
+
+Uma vez por dia, no Wi-Fi, o Piko vê se há versão nova nesta página, confere se ela tem a mesma assinatura e a instala
+quando ninguém está usando o celular. Alguns celulares pedem um toque. Para desligar, use **Atualizar sozinho**, na tela
+dele. Da 0.3 para a 0.4, a primeira vez é na mão: instale por cima, sem desinstalar, e nada se perde.
 
 <details>
 <summary>Não instalou? Pelo cabo costuma dar certo</summary>
@@ -103,6 +129,20 @@ tela do conector. Ela leva um tempo para começar, e o Claude limita quantas vez
 - O **Registro**, na tela do Piko, conta o que ele fez em cada pedido, quanto demorou e quanto custou, em reais. Quando
   algo der errado, é o que ajuda a corrigir: **Mandar este**.
 
+### Agendar
+
+"Amanhã às 8 manda essa mensagem para o João." O cartão vem na hora de agendar, com a pessoa, o texto e o horário. Na
+hora, o Piko abre a conversa, confere se é a mesma pessoa e o mesmo texto, mostra por uns segundos e envia.
+
+- **Celular bloqueado:** ele não mexe na tela. Avisa, e envia quando você desbloquear. Depois de 12 horas, não envia mais.
+- Também dá para agendar um aviso ou algo que você ensinou. **Pix, compra e apagar não se agendam.**
+- A lista fica em **Agendados**, na tela do Piko, com **Cancelar**.
+
+### Ensinar
+
+Diga "vou te ensinar a mandar o bom dia" e vá falando um passo por vez. Ele faz, anota e mostra a lista. Diga "apaga o
+último" para corrigir e "pronto" para guardar. Depois, é só pedir pelo nome. Repetir não dispensa o cartão.
+
 ### Mensagem sem perguntar
 
 No cartão de uma mensagem, **Enviar sempre** vale para aquele aplicativo, e também o deixa usar o aplicativo sem
@@ -136,12 +176,13 @@ Dinheiro só anda com o seu dedo: voz não serve, porque pode ser de outra pesso
 
 ### Voltar sozinho
 
-O Android só deixa um aplicativo se ligar de novo depois de uma liberação pelo cabo do computador, uma vez só. A tela
-**Como liberar** mostra onde fica a **Depuração USB** no seu celular.
+O Android só deixa um aplicativo se ligar de novo depois de uma liberação, feita uma vez só. O caminho mais fácil é
+**Preparar o celular**, na tela do Piko, sem cabo. Se preferir um computador, dá no mesmo:
 
-No Windows, baixe [voltar-sozinho.cmd](voltar-sozinho.cmd), abra **com dois cliques** e aceite a pergunta que aparece no
-celular. Se o Windows estranhar o arquivo, toque em **Mais informações** e **Executar assim mesmo**. Colar o conteúdo dele
-no Prompt de Comando não funciona. Para colar, use esta linha, que baixa o arquivo e o abre:
+No Windows, com a **Depuração USB** ligada, baixe [voltar-sozinho.cmd](voltar-sozinho.cmd), abra **com dois cliques** e
+aceite a pergunta que aparece no celular. Se o Windows estranhar o arquivo, toque em **Mais informações** e **Executar
+assim mesmo**. Colar o conteúdo dele no Prompt de Comando não funciona. Para colar, use esta linha, que baixa o arquivo
+e o abre:
 
 ```
 cmd /c "cd /d %TEMP% && curl -fLo piko.cmd https://raw.githubusercontent.com/gabrielmabu/piko/celular-v0.4.0/celular/voltar-sozinho.cmd && piko.cmd"
@@ -155,8 +196,19 @@ adb shell pm grant io.github.gabrielmabu.piko android.permission.WRITE_SECURE_SE
 adb shell appops set io.github.gabrielmabu.piko GET_USAGE_STATS allow
 ```
 
-No fim, desligue a depuração. A liberação deixa o Piko mudar os ajustes do Android, e ele só a usa para se ligar. Ela
-acaba quando você o desinstala.
+No fim, desligue a depuração. A liberação deixa mudar ajustes do Android, e o Piko só a usa para se ligar e para desligar
+a depuração. A do Wi-Fi também permite que ele instale as próprias atualizações e não seja desligado pela economia de
+bateria. Tudo acaba quando você o desinstala.
+
+## O que ele não faz
+
+- **Não existe para iPhone.** A Apple não deixa um aplicativo usar os outros.
+- **Não põe senha, digital nem rosto,** e não confirma pagamento. Essa parte é sua.
+- **Não trabalha com o celular bloqueado** nem com a tela apagada.
+- **Não lê gerenciador de senhas** nem aplicativo de código.
+- **Pode errar.** Aplicativos mudam de tela, e a IA às vezes entende outra coisa. Leia o cartão antes de tocar.
+- **Em 2027, o Google deve exigir registro de quem faz aplicativo fora da loja.** Se isso valer aqui, instalar e
+  atualizar pode ficar mais trabalhoso.
 
 ## O que sai do celular
 
@@ -172,8 +224,9 @@ Com o Claude do seu plano, tudo isso passa antes pela **ponte**, um serviço na 
 registra nada. Quem tem a chave do conector usa o seu celular, com o Piko ligado e você vendo. Não mande a chave para
 ninguém; se ela escapar, troque na mesma tela.
 
-Uma vez por dia, ele pergunta ao Banco Central quanto vale o dólar, para mostrar o gasto em reais. A pergunta não leva
-nada seu.
+Uma vez por dia, ele pergunta ao Banco Central quanto vale o dólar, para mostrar o gasto em reais, e ao GitHub se há
+versão nova. As perguntas não levam nada seu. O que você agenda e o que ensina ficam guardados no celular, e a IA vê os
+passos quando você pede.
 
 Quem transforma a sua voz em texto é o reconhecimento de fala do celular, em geral o do Google, que pode usar a internet
 para isso. Sem um pedido seu, o Piko não lê a tela: só repara em qual aplicativo você abre, para sair da frente do

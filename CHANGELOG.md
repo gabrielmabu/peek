@@ -1,5 +1,17 @@
 # Novidades
 
+## Piko para celular 0.4.0
+
+- **Instalar sem cabo e sem computador.** "Preparar o celular" mostra um passo por vez: parear com o próprio celular e
+  ligar o Piko com um toque. Inclui o que muda no Xiaomi.
+- **Atualiza sozinho pelo Wi-Fi.** Confere se a versão nova tem a mesma assinatura e a instala quando ninguém está usando
+  o celular. Dá para desligar.
+- **Ensinar passo a passo.** Você fala, ele faz, anota e mostra a lista. Depois repete quando você pede pelo nome.
+- **Agendar.** "Amanhã às 8 manda essa mensagem para o João": você aprova ao agendar, e ela vai na hora, ou quando você
+  desbloquear o celular. Há uma lista com cancelar. Pix não se agenda.
+- **Volta em 8 segundos** quando você sai do banco direto para o Claude. Antes, levava um minuto.
+- **Esquecer os nomes** aprendidos em "Ensinar a minha voz", e uma linha para colar no Prompt de Comando.
+
 ## Piko para celular 0.3.0
 
 - **Mensagem não fica mais presa no campo.** Ele toca no botão de enviar, confere se o texto saiu e, se não saiu, conta.
