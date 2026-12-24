@@ -2052,6 +2052,7 @@ def atendente_pedido(pessoa):
     atendidos.clear()
     escopo = {"ligado": True, "texto": "Entregamos até sábado.", "apps": [MENSAGEIRO], "de": 0, "ate": 0}
     escopo |= {"sozinho": True, "contatos": ["João Teste"], "assunto": "caixa", "rotina": "pedir caixa", "maximo": 10}
+    escopo["confirmacao"] = "Suas {quantidade} caixas foram liberadas."
     rotina = [{"nome": "pedir caixa", "passos": [{"dito": "abre o sistema", "feito": []}]}]
     recado("--es", "escopo", em_base64(escopo), "--es", "rotinas", em_base64(rotina))
 
@@ -2065,7 +2066,8 @@ def atendente_pedido(pessoa):
     parecer.update(responde=True, resposta="Certo, vou encaminhar 5.", motivo="", quantidade=5)
 
     def passos():
-        yield "Pedi as caixas."
+        yield usar("abrir_app", nome="Mensageiro Fictício")
+        yield "Concluído: pedi as caixas."
 
     roteiro.comecar(passos())
     chega("João Teste", "🎤 Mensagem de voz (0:05)")
@@ -2075,7 +2077,8 @@ def atendente_pedido(pessoa):
     conferir("com o número, a rotina começa", ate(lambda: roteiro.recebido))
     pedido = " ".join(roteiro.recebido)
     conferir("com o cliente e a quantidade", "“João Teste”" in pedido and "a quantidade é 5" in pedido)
-    ate(lambda: any(de == "PikoTeste" and t["tipo"] == "fim" for de, t in pessoa.diario.linhas[inicio:]), 20)
+    liberado = "João Teste|Suas 5 caixas foram liberadas."
+    conferir("e no fim o cliente fica sabendo", ate(lambda: enviadas()[1:] == [liberado], 40))
 
     with ClaudeDoPlano() as claude:
         chamados.clear()
@@ -2089,7 +2092,7 @@ def atendente_pedido(pessoa):
         conferir("e não alcança o celular", "só dá para responder" in claude.usar("abrir_app", nome="Banco Fictício"))
         fala = {"responde": True, "resposta": "Até sábado.", "motivo": "", "quantidade": 0}
         claude.usar("terminar", fala=json.dumps(fala, ensure_ascii=False))
-        conferir("e a resposta dele vai", ate(lambda: enviadas()[1:] == ["João Teste|Até sábado."]))
+        conferir("e a resposta dele vai", ate(lambda: enviadas()[2:] == ["João Teste|Até sábado."]))
         celular("input", "keyevent", "KEYCODE_WAKEUP")
         celular("wm", "dismiss-keyguard")
         time.sleep(3)

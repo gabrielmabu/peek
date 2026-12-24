@@ -29,6 +29,7 @@ private const val MAX_LINHAS = 140
 private const val MAX_LETRAS = 7000
 private const val MAX_LISTA = 14_000 // letras de uma lista longa, por vez
 private const val SEM_NOTIFICACOES = "a pessoa não me deu acesso às notificações. Peça para ela abrir o Piko e permitir em “Ler e responder notificações”"
+private const val MAX_ESCOPO = 3000
 private const val MAX_ROLAGENS = 40
 private const val TEMPO_DA_LISTA = 40_000L // quem pediu, pela ponte, também espera
 private const val MAX_MESES = 24 // cada toque na seta leva quase um segundo
@@ -310,6 +311,48 @@ class Ferramentas(
         if (memoria.gatilhos.isNotEmpty()) putJsonArray("comecam_sozinhos") { memoria.gatilhos.forEach { add("g${it.id}. ${it.resumo()}") } }
     }
 
+    // --- o atendente ---
+
+    private fun JsonObjectBuilder.verAtendente() {
+        put("atendente", Json.parseToJsonElement(escreverEscopo(memoria.escopo)))
+        putJsonArray("rotinas") { memoria.rotinas.filterNot(::naoSeAgenda).forEach { add(it.nome) } }
+    }
+
+    private fun prepararAtendente(d: Dados): String {
+        if (celular.notificacoes() == null) throw NaoDeu(SEM_NOTIFICACOES)
+        val texto = d.texto("texto").ifEmpty { throw NaoDeu("diga o que ele pode responder") }
+        if (texto.length > MAX_ESCOPO) throw NaoDeu("o texto passou de $MAX_ESCOPO letras. Encurte")
+        if (NAO_SE_GUARDA.containsMatchIn(normalizar(texto))) throw NaoDeu("não guardo senha nem documento, e o cliente não pode saber disso")
+        val apps = d.lista("aplicativos").map(::escolherApp)
+        apps.firstOrNull { !Regras.conversa(it.pacote) }?.let { throw NaoDeu("${it.nome} não é de conversa") }
+        fun nomes(campo: String) = d.lista(campo).map(::numaLinha).filter { it.isNotEmpty() }.distinct().take(100)
+        fun hora(campo: String) = d.numero(campo).toInt().takeIf { it in 0..23 } ?: throw NaoDeu("$campo é uma hora cheia, de 0 a 23")
+        val palavra = numaLinha(d.texto("palavra"))
+        if (palavra.isNotEmpty() && normalizar(palavra).length < 3) throw NaoDeu("a palavra é curta demais, e pegaria quem ela não quer")
+        val novo = Escopo(true, texto, apps.map { it.pacote }.toSet(), d.sim("sozinho"), nomes("contatos"), hora("de"), hora("ate"), palavra, pedidoDoCliente(d), nomes("nunca"))
+        if (apps.isEmpty()) throw NaoDeu("diga em quais aplicativos")
+        if (!novo.escolheu) throw NaoDeu("diga quem atender: uma palavra do nome ou uma lista. Os contatos pessoais dela não podem entrar sem ela saber")
+        if (pessoa.autorizar(cartaoDoEscopo(novo, apps.map { it.nome })) == Resposta.NAO) throw NaoDeu("a pessoa não quis. Pergunte o que mudar. O atendente ficou como estava")
+        celular.pessoaTocou()
+        memoria.escopo = novo
+        agiu = true
+        concluiu = true
+        return "o atendente está ligado, do jeito que ela leu no cartão. Ela muda ou desliga em Atendente, na tela do Piko"
+    }
+
+    private fun pedidoDoCliente(d: Dados): PedidoDoCliente {
+        val assunto = numaLinha(d.texto("assunto"))
+        val nome = d.texto("rotina")
+        if (assunto.isEmpty() && nome.isEmpty()) return PedidoDoCliente()
+        if (assunto.isEmpty() || nome.isEmpty()) throw NaoDeu("assunto e rotina vão juntos")
+        val rotina = acharRotina(nome, memoria.rotinas) ?: throw NaoDeu("a pessoa não ensinou “$nome” no celular. As que há estão em ver_atendente")
+        if (naoSeAgenda(rotina)) throw NaoDeu("“${rotina.nome}” mexe com dinheiro ou apaga algo, e isso não começa sozinho")
+        val maximo = d.numero("maximo").toInt().takeIf { it in 1..999 } ?: throw NaoDeu("pergunte a ela a maior quantidade que pode ir sem perguntar")
+        val confirmacao = numaLinha(d.texto("confirmacao"))
+        if (confirmacao.length > MAX_RESPOSTA) throw NaoDeu("a confirmação passou de $MAX_RESPOSTA letras. Encurte")
+        return PedidoDoCliente(assunto, rotina.nome, maximo, confirmacao)
+    }
+
     // --- o que começa sozinho ---
 
     private fun quandoAcontecer(evento: String, nomeDoApp: String, de: String, lugar: String, rotina: String, aviso: String): String {
@@ -500,6 +543,8 @@ class Ferramentas(
             "quando_acontecer" -> put("feito", quandoAcontecer(d.texto("evento"), d.texto("app"), d.texto("de"), d.texto("lugar"), d.texto("rotina"), d.texto("aviso")))
             "ver_notificacoes" -> verNotificacoes()
             "responder_notificacao" -> put("feito", responder(d.texto("notificacao"), d.texto("mensagem")))
+            "ver_atendente" -> verAtendente()
+            "preparar_atendente" -> put("feito", prepararAtendente(d))
             "sair_de_cena" -> put("feito", sairDeCena(d.texto("app"), d.texto("copiar"), d.texto("valor")))
         }
         return null
@@ -1489,8 +1534,8 @@ class Ferramentas(
 
         /** Janelas do Android que aparecem entre o aplicativo que pediu a foto e as fotos. */
         private val ENTRE_OS_DOIS = Regex("photopicker|providers\\.media|documentsui|intentresolver|permissioncontroller|systemui|inputmethod|^android$")
-        val SO_OLHAM = setOf("ver_tela", "olhar", "procurar_contato", "procurar_arquivos", "esperar", "esperar_pessoa", "lembrar", "ver_rotina", "ler_lista", "ver_notificacoes")
+        val SO_OLHAM = setOf("ver_tela", "olhar", "procurar_contato", "procurar_arquivos", "esperar", "esperar_pessoa", "lembrar", "ver_rotina", "ler_lista", "ver_notificacoes", "ver_atendente")
         private val DA_AULA = setOf("ensinar_rotina", "ver_rotina")
-        private val SEM_TELA = setOf("ler_lista", "ver_notificacoes", "responder_notificacao", "quando_acontecer", "procurar_contato", "procurar_arquivos", "apagar_arquivos", "ajustar", "olhar", "lembrar", "sair_de_cena", "ensinar_rotina", "ver_rotina", "agendar", "agendados")
+        private val SEM_TELA = setOf("ver_atendente", "preparar_atendente", "ler_lista", "ver_notificacoes", "responder_notificacao", "quando_acontecer", "procurar_contato", "procurar_arquivos", "apagar_arquivos", "ajustar", "olhar", "lembrar", "sair_de_cena", "ensinar_rotina", "ver_rotina", "agendar", "agendados")
     }
 }

@@ -228,6 +228,28 @@ val FERRAMENTAS: Map<String, Ferramenta> = linkedMapOf(
     f("ver_rotina", "Lê os passos de algo que a pessoa ensinou, para repetir aqui no celular, sites também. Chame primeiro quando ela pedir uma tarefa " +
             "do dia a dia, como criar ou aprovar uma solicitação. Se não houver uma com esse nome, vêm os nomes das que há.", "nome" to texto("o nome da rotina")),
     f(
+        "ver_atendente",
+        "Mostra como está o atendente, que responde sozinho às mensagens que chegam no WhatsApp e no Instagram, e as rotinas que ele pode começar. Chame " +
+            "antes de preparar_atendente, para não perder o que ela já deixou.",
+    ),
+    f(
+        "preparar_atendente",
+        "Use quando a pessoa disser a quem, sobre o quê ou como o celular dela deve responder às mensagens que chegam. Organize o que ela falou, pergunte " +
+            "o que faltar e mande tudo de uma vez: isto troca o que havia. Abre um cartão com o resumo, e só vale com o toque dela.",
+        "texto" to texto("o que ele pode responder, com as respostas certas, o tom e o que deixar para ela. Só o que ela disse, em frases curtas"),
+        "aplicativos" to lista("nomes, como WhatsApp"),
+        "palavra" to texto("atende quem tem esta palavra no nome salvo na agenda, só no WhatsApp, ou vazio"),
+        "contatos" to lista("e estas pessoas, com o nome igual ao da notificação"),
+        "nunca" to lista("quem ele nunca atende, mesmo com a palavra no nome"),
+        "sozinho" to simNao("responder sem ela tocar em Enviar. Só true se ela pediu"),
+        "de" to numero("das, hora cheia de 0 a 23"),
+        "ate" to numero("até as, hora cheia. Igual a de é o dia todo"),
+        "assunto" to texto("o que o cliente pede em quantidade e começa uma rotina, com os nomes que ele usa, ou vazio"),
+        "rotina" to texto("o nome de uma rotina que ela ensinou no celular, ou vazio"),
+        "maximo" to numero("a maior quantidade que vai sem perguntar a ela. Pergunte. 0 sem rotina"),
+        "confirmacao" to texto("o que dizer ao cliente quando a rotina terminar, ou vazio. {quantidade} vira o número"),
+    ),
+    f(
         "sair_de_cena",
         "Para o banco que não abre com um assistente ligado. Desliga o Piko e só então abre o aplicativo, já com o Pix preenchido " +
             "quando o banco aceita, ou copiado para colar. A pessoa confere e confirma sozinha. É a última coisa do pedido.",

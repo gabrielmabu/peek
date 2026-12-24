@@ -33,6 +33,7 @@ import piko.nucleo.falado
 import piko.nucleo.pedidoDaRotina
 import piko.nucleo.respostaFalada
 import piko.nucleo.senhaFalada
+import piko.nucleo.terminouMesmo
 import piko.nucleo.transcrever
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -483,6 +484,7 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
         }
         Agenda.tirar(servico, qual)
         if (qual.tipo == Agendado.Tipo.ROTINA) {
+            if (qual.para.isNotEmpty()) doCliente = qual
             conversa.ouvir(pedidoDaRotina(qual))
         } else if (!conversa.mandarAgendada(qual) { fala -> Agenda.avisar(servico, qual, "Agendado", fala) }) {
             Agenda.avisar(servico, qual, "Agendado", "Não mandei: eu estava no meio de outra coisa. ${qual.resumo()}")
@@ -514,6 +516,8 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
         val modo = if (sim) AccessibilityService.SHOW_MODE_AUTO else AccessibilityService.SHOW_MODE_HIDDEN
         servico.softKeyboardController.setShowMode(modo)
     }
+
+    private var doCliente: Agendado? = null // a rotina que um cliente pediu, até ela terminar
 
     override fun comecou() {
         config.atualizarDolar()
@@ -588,7 +592,10 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
 
     override fun terminou(esperaResposta: Boolean) {
         if (BuildConfig.DEBUG) Espiao.acabou()
+        val agiu = conversa.agiu
         naTela {
+            doCliente?.let { Atende.rotinaAcabou(servico, it, terminouMesmo(dito, agiu)) }
+            doCliente = null
             mostrarTeclado(true)
             mostrar {
                 if (dito.isEmpty()) return@mostrar descansar()

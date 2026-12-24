@@ -188,7 +188,10 @@ Para desfazer, na tela do Piko, **Voltar a perguntar isto**.
 
 ### Atendente
 
-Na tela do Piko, **Atendente > Preparar**. Escreva o que ele pode responder, escolha os aplicativos e quem atender, teste e
+O jeito fácil é contar ao Claude: “prepara o atendente do Piko”, quem atender, o que responder e o que deixar com você. Ele organiza
+e manda para o celular, que mostra o resumo. Só vale com o seu toque. Se ele não achar a ferramenta, desligue e ligue o conector.
+
+Ou na tela do Piko, **Atendente > Preparar**. Escreva o que ele pode responder, escolha os aplicativos e quem atender, teste e
 ligue. Precisa da permissão de notificações e de quem pense: o Claude da sua conta, pela tarefa do “Conector do Claude” (plano Pro ou
 maior; cada mensagem gasta um pouco do limite), ou uma chave do Gemini ou do Claude, que responde mais rápido.
 
@@ -202,7 +205,8 @@ link ou código, e depois de cinco respostas em uma hora para a mesma pessoa. Gr
 **Áudio** só vira texto dentro da conversa: com a tela acesa e livre, ele a abre, toca em Transcrever e volta. Bloqueado, avisa você.
 
 **Pedido que começa uma rotina:** o cliente pede, ele pergunta quantos e, com o número, começa a rotina que você ensinou. Do cliente
-só entram o nome e a quantidade, que ele precisa ter dito. Acima do máximo, ou no segundo pedido do dia, pergunta a você. O que a
+só entram o nome e a quantidade, que ele precisa ter dito. Acima do máximo, ou no segundo pedido do dia, pergunta a você. Quando a rotina termina, ele confirma ao cliente com a frase que você escolheu. Se não
+terminou, avisa só você. O que a
 rotina envia segue as mesmas regras de sempre, e com o celular bloqueado ela espera.
 
 A mensagem do cliente e o seu texto vão para a IA. No plano grátis do Gemini, o Google pode usar o que recebe para melhorar os

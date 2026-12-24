@@ -36,6 +36,12 @@ class AtendenteActivity : Pagina() {
             ),
             embaixo(6),
         )
+        etapa(
+            "O jeito fácil: conte ao Claude",
+            "Diga a ele, por texto ou voz: “prepara o atendente do Piko”, quem atender, o que responder e o que deixar com você. Ele organiza e manda para " +
+                "cá. Eu mostro o resumo, e só vale com o seu toque. Abaixo dá para ver e mudar tudo.",
+            false,
+        )
         falta()
         val pode = e.texto.isNotBlank() && e.apps.isNotEmpty()
         val estado = when {
@@ -200,11 +206,14 @@ class AtendenteActivity : Pagina() {
             addView(texto("E estas pessoas, um nome por linha, igual ao da notificação", 16f, cor = Painel.CLARO), embaixo(8))
             val nomes = campo(e.contatos.joinToString("\n"), "Loja de Exemplo", 3)
             addView(nomes, embaixo(4))
+            addView(texto("Nunca atender, um nome por linha", 16f, cor = Painel.CLARO), embaixo(8))
+            val nunca = campo(e.nunca.joinToString("\n"), "", 2)
+            addView(nunca, embaixo(4))
             addView(
                 pilula("Guardar quem atender", forte = false).apply {
                     setOnClickListener {
-                        val lista = nomes.text.lines().map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-                        mudar(config.escopo.copy(palavra = palavra.text.toString().trim(), contatos = lista))
+                        fun lista(c: EditText) = c.text.lines().map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+                        mudar(config.escopo.copy(palavra = palavra.text.toString().trim(), contatos = lista(nomes), nunca = lista(nunca)))
                     }
                 },
                 embaixo(10),
@@ -240,6 +249,9 @@ class AtendenteActivity : Pagina() {
             addView(texto("O máximo que vai sem perguntar", 16f, cor = Painel.CLARO), embaixo(8))
             val maximo = campo(if (e.pedido.maximo > 0) "${e.pedido.maximo}" else "", "10", 1).apply { inputType = InputType.TYPE_CLASS_NUMBER }
             addView(maximo, embaixo(4))
+            addView(texto("O que dizer ao cliente quando terminar ({quantidade} vira o número)", 16f, cor = Painel.CLARO), embaixo(8))
+            val fim = campo(e.pedido.confirmacao, "Prontinho, suas {quantidade} caixas foram liberadas.", 2)
+            addView(fim, embaixo(4))
             addView(
                 pilula("Guardar o pedido", forte = false).apply {
                     setOnClickListener {
@@ -248,7 +260,7 @@ class AtendenteActivity : Pagina() {
                         if (config.rotinas.firstOrNull { it.nome == qual }?.let(::naoSeAgenda) == true) {
                             return@setOnClickListener Toast.makeText(context, "“$qual” mexe com dinheiro ou apaga algo, e isso não começa sozinho.", Toast.LENGTH_LONG).show()
                         }
-                        mudar(config.escopo.copy(pedido = PedidoDoCliente(assunto.text.toString().trim(), qual, ate)))
+                        mudar(config.escopo.copy(pedido = PedidoDoCliente(assunto.text.toString().trim(), qual, ate, fim.text.toString().trim())))
                     }
                 },
                 embaixo(10),

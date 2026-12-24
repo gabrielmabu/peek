@@ -18,13 +18,16 @@ import java.time.LocalDateTime
 
 /**
  * O que a pessoa deixou o atendente fazer. `texto` é o que ele sabe e pode responder. `sozinho` vale só para `contatos` e no horário: `de` e
- * `ate` são horas cheias, e iguais querem dizer o dia todo. Só a tela do Piko muda isto: a IA não tem como.
+ * `ate` são horas cheias, e iguais querem dizer o dia todo. Muda na tela do Piko ou
+ * num cartão que mostra tudo: a IA propõe, e só o toque da pessoa vale.
  */
 data class Escopo(
     val ligado: Boolean = false, val texto: String = "", val apps: Set<String> = emptySet(),
     val sozinho: Boolean = false, val contatos: List<String> = emptyList(), val de: Int = 8, val ate: Int = 18,
     /** Quem tem esta palavra no nome salvo na agenda. */
     val palavra: String = "", val pedido: PedidoDoCliente = PedidoDoCliente(),
+    /** Estes nunca, mesmo com a palavra no nome. */
+    val nunca: List<String> = emptyList(),
 ) {
     val pronto get() = ligado && texto.isNotBlank() && apps.isNotEmpty()
 
@@ -33,8 +36,11 @@ data class Escopo(
 
     fun conhece(n: Notificacao): Boolean {
         val quem = normalizar(n.de)
+        if (proibido(n)) return false
         return contatos.any { normalizar(it) == quem } || palavra.isNotBlank() && salvo(n) && contem(palavra, n.de)
     }
+
+    fun proibido(n: Notificacao) = nunca.any { normalizar(it) == normalizar(n.de) }
 
     fun naHora(hora: Int) = de == ate || if (de < ate) hora in de until ate else hora >= de || hora < ate
 }
@@ -43,7 +49,11 @@ data class Escopo(
  * Algo que o cliente costuma pedir em quantidade. Quando ele diz quantos, começa a rotina que a pessoa ensinou, até `maximo`. Dele só entra o
  * número: o texto que ele escreveu nunca chega a quem mexe na tela.
  */
-data class PedidoDoCliente(val assunto: String = "", val rotina: String = "", val maximo: Int = 0) {
+data class PedidoDoCliente(
+    val assunto: String = "", val rotina: String = "", val maximo: Int = 0,
+    /** O que dizer ao cliente quando a rotina termina. `{quantidade}` vira o número. Vazio não diz nada. */
+    val confirmacao: String = "",
+) {
     val pronto get() = assunto.isNotBlank() && rotina.isNotBlank() && maximo > 0
 }
 
@@ -62,6 +72,8 @@ fun escreverEscopo(e: Escopo): String = buildJsonObject {
     put("assunto", e.pedido.assunto)
     put("rotina", e.pedido.rotina)
     put("maximo", e.pedido.maximo)
+    put("confirmacao", e.pedido.confirmacao)
+    putJsonArray("nunca") { e.nunca.forEach { add(it) } }
 }.toString()
 
 fun lerEscopo(texto: String): Escopo {
@@ -70,8 +82,8 @@ fun lerEscopo(texto: String): Escopo {
     fun sim(campo: String) = (lido[campo] as? JsonPrimitive)?.booleanOrNull == true
     fun hora(campo: String, senao: Int) = (lido[campo] as? JsonPrimitive)?.intOrNull?.takeIf { it in 0..23 } ?: senao
     fun dito(campo: String) = (lido[campo] as? JsonPrimitive)?.contentOrNull.orEmpty()
-    val pedido = PedidoDoCliente(dito("assunto"), dito("rotina"), (lido["maximo"] as? JsonPrimitive)?.intOrNull ?: 0)
-    return Escopo(sim("ligado"), dito("texto"), lista("apps").toSet(), sim("sozinho"), lista("contatos"), hora("de", 8), hora("ate", 18), dito("palavra"), pedido)
+    val pedido = PedidoDoCliente(dito("assunto"), dito("rotina"), (lido["maximo"] as? JsonPrimitive)?.intOrNull ?: 0, dito("confirmacao"))
+    return Escopo(sim("ligado"), dito("texto"), lista("apps").toSet(), sim("sozinho"), lista("contatos"), hora("de", 8), hora("ate", 18), dito("palavra"), pedido, lista("nunca"))
 }
 
 /** O que a IA achou da mensagem. Sem `resposta`, é com a pessoa, e `motivo` diz por quê. */
@@ -103,7 +115,7 @@ Devolva só um JSON, sem mais nada: {"responde": true ou false, "resposta": "o t
 
 /** Esta notificação é uma conversa que o atendente pode ver? */
 fun atende(e: Escopo, n: Notificacao) = e.pronto && n.app.pacote in e.apps && Regras.conversa(n.app.pacote) && n.responde && !n.grupo && !n.minha &&
-    n.de.isNotBlank() && (!e.escolheu || e.conhece(n)) && n.textos.any { it.isNotBlank() } && podeLer(n) && cartaoDaResposta(n, "oi") != null
+    n.de.isNotBlank() && !e.proibido(n) && (!e.escolheu || e.conhece(n)) && n.textos.any { it.isNotBlank() } && podeLer(n) && cartaoDaResposta(n, "oi") != null
 
 /** A última mensagem é a que eu mesmo mandei? Responder a ela seria falar sozinho, sem fim. */
 fun ecoa(n: Notificacao, mandada: String?) = !mandada.isNullOrBlank() && n.textos.lastOrNull()?.let { numaLinha(it).endsWith(numaLinha(mandada)) } == true
@@ -190,17 +202,42 @@ fun podeComecar(e: Escopo, n: Notificacao, quantidade: Int, rotinas: List<Rotina
     return e.pedido.pronto && quantidade in 1..MAIS_QUE_ISSO_E_ENGANO && disse(quantidade, n) && !naoSeAgenda(rotina)
 }
 
-/** Fica agendada para já: com o celular bloqueado ou ocupado, espera a vez. Devolve false se já não cabe. */
-fun comecarRotina(e: Escopo, n: Notificacao, quantidade: Int, memoria: Memoria, agora: LocalDateTime): Boolean {
-    if (!podeComecar(e, n, quantidade, memoria.rotinas) || memoria.agendados.size >= MAX_AGENDADOS) return false
+/** Fica agendada para já: com o celular bloqueado ou ocupado, espera a vez. Devolve null se já não cabe. */
+fun comecarRotina(e: Escopo, n: Notificacao, quantidade: Int, memoria: Memoria, agora: LocalDateTime): Agendado? {
+    if (!podeComecar(e, n, quantidade, memoria.rotinas) || memoria.agendados.size >= MAX_AGENDADOS) return null
     val para = cortar(numaLinha(n.de), 60)
-    memoria.agendados += Agendado((memoria.agendados.maxOfOrNull { it.id } ?: 0) + 1, agora, Agendado.Tipo.ROTINA, e.pedido.rotina, para, "$quantidade")
-    return true
+    val nova = Agendado((memoria.agendados.maxOfOrNull { it.id } ?: 0) + 1, agora, Agendado.Tipo.ROTINA, e.pedido.rotina, para, "$quantidade")
+    memoria.agendados += nova
+    return nova
 }
 
 /** O que digo a quem vai fazer a rotina agendada. */
 fun pedidoDaRotina(a: Agendado) = "Faça agora “${a.texto}”, que eu agendei" +
-    if (a.para.isEmpty()) "" else ". O cliente é “${a.para}”, e a quantidade é ${a.numero}. Use estes dois no lugar dos que ensinei"
+    if (a.para.isEmpty()) "" else ". O cliente é “${a.para}”, e a quantidade é ${a.numero}. Use estes dois no lugar dos que ensinei. Vá até o " +
+        "último passo. No fim, comece a sua última frase com “$CONCLUI:” só se a tela mostrou que tudo foi feito. Se faltou algo, comece com “Não concluí:”"
+
+private const val CONCLUI = "Concluído"
+
+/** A rotina terminou mesmo? Sem a palavra combinada, e sem nada ter sido feito na tela, o cliente não recebe confirmação. */
+fun terminouMesmo(dito: String, agiu: Boolean) = agiu && normalizar(dito).let { "concluido" in it && "nao conclui" !in it }
+
+/** O que dizer ao cliente, ou vazio. As palavras são as que a pessoa aprovou. */
+fun confirmacao(e: Escopo, quantidade: Int) = e.pedido.confirmacao.replace("{quantidade}", "$quantidade").trim()
+
+/** O cartão que a pessoa lê quando a IA propõe como o atendente trabalha. Vai tudo, e em destaque o que ele faz sozinho. */
+fun cartaoDoEscopo(e: Escopo, apps: List<String>): Cartao {
+    val quem = listOfNotNull(e.palavra.takeIf { it.isNotBlank() }?.let { "quem tem “$it” no nome da agenda" }, e.contatos.takeIf { it.isNotEmpty() }?.joinToString(", "))
+    val detalhes = mutableListOf("Onde" to apps.joinToString(", "), "Quem" to quem.joinToString("; e "))
+    if (e.nunca.isNotEmpty()) detalhes += "Nunca" to e.nunca.joinToString(", ")
+    detalhes += "Responder" to if (!e.sozinho) "só com o seu toque em cada uma" else "sozinho, ${if (e.de == e.ate) "o dia todo" else "das ${e.de}h às ${e.ate}h"}"
+    if (e.pedido.pronto) {
+        detalhes += "Quando pedirem" to e.pedido.assunto
+        detalhes += "Faço" to "“${e.pedido.rotina}”, até ${e.pedido.maximo}" + if (e.sozinho) " sem perguntar" else ", se você deixar"
+        if (e.pedido.confirmacao.isNotBlank()) detalhes += "No fim, digo" to e.pedido.confirmacao
+    }
+    detalhes += "O que posso dizer" to e.texto
+    return Cartao("Atender assim?", detalhes, soToque = true, sim = "Ligar")
+}
 
 /** Lê o que a IA devolveu. O que não vier como pedi é com a pessoa. */
 fun lerParecer(texto: String): Parecer {

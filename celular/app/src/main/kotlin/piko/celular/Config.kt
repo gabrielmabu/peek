@@ -117,8 +117,7 @@ class Config(contexto: Context) : Memoria, Gasto {
         get() = guardado.getStringSet("botoes", emptySet())!!.toSet()
         set(valor) = guardado.edit().putStringSet("botoes", valor).apply()
 
-    /** O que o atendente sabe e pode. Fica fora da `Memoria`, que a IA alcança pelas ferramentas. */
-    var escopo: Escopo
+    override var escopo: Escopo
         get() = lerEscopo(guardado.getString("escopo", "{}")!!)
         set(valor) = guardado.edit().putString("escopo", escreverEscopo(valor)).apply()
 

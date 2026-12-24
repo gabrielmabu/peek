@@ -143,6 +143,9 @@ class Conversa(
         return true
     }
 
+    /** O pedido que acabou fez algo na tela? */
+    val agiu get() = ferramentas.agiu
+
     /** Algo rápido na tela que não é um pedido dela. Devolve null se estou no meio de outra coisa. */
     fun <T> naVez(faz: () -> T): T? {
         synchronized(this) {

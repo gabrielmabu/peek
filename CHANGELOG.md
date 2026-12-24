@@ -10,7 +10,9 @@
 - **Pensa com o Claude da sua conta,** pela tarefa, até com o celular bloqueado, ou com uma chave.
 - **Áudio:** com a tela acesa, ele abre a conversa, toca em Transcrever e responde ao que foi dito.
 - **Pedido que começa uma rotina:** o cliente pede, ele pergunta quantos e, com o número, faz a rotina que você ensinou. Do cliente só
-  entram o nome e a quantidade, até o máximo que você der.
+  entram o nome e a quantidade, até o máximo que você der. Se a rotina terminou mesmo, ele confirma ao cliente, com as suas palavras.
+- **Não confunde mais o toque dele com o seu** quando o celular está lento.
+- **Conte ao Claude como quer o atendente:** ele organiza quem, o quê e quando, e manda para o Piko. Vale com um toque seu no resumo.
 
 ## Piko para celular 0.5.4
 

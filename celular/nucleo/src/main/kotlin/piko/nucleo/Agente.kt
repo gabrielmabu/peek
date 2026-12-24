@@ -120,7 +120,7 @@ val PASSOS = mapOf(
     "apagar_arquivos" to "Separando para a lixeira", "olhar" to "Olhando a tela", "esperar" to "Esperando a tela",
     "agendar" to "Agendando", "agendados" to "Vendo o que está agendado", "quando_acontecer" to "Combinando",
     "ver_notificacoes" to "Lendo as notificações", "responder_notificacao" to "Respondendo", "ensinar_rotina" to "Preparando para aprender", "ver_rotina" to "Lembrando como é",
-    "esperar_pessoa" to "Esperando você", "ajustar" to "Ajustando", "lembrar" to "Anotando",
+    "ver_atendente" to "Vendo o atendente", "preparar_atendente" to "Preparando o atendente", "esperar_pessoa" to "Esperando você", "ajustar" to "Ajustando", "lembrar" to "Anotando",
 )
 
 /** A conversa: manda o pedido, usa as ferramentas e entrega a resposta frase por frase. */

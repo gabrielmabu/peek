@@ -11,6 +11,7 @@ import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import piko.nucleo.Agendado
 import piko.nucleo.Atendente
 import piko.nucleo.IaDoAtendente
 import piko.nucleo.Notificacao
@@ -18,6 +19,7 @@ import piko.nucleo.Parecer
 import piko.nucleo.atende
 import piko.nucleo.cartaoDaResposta
 import piko.nucleo.comecarRotina
+import piko.nucleo.confirmacao
 import piko.nucleo.consultaDoPlano
 import piko.nucleo.cortar
 import piko.nucleo.eAudio
@@ -47,6 +49,7 @@ object Atende {
     private val esperas = mutableMapOf<String, Espera>()
     private val indo = mutableMapOf<String, Runnable>()
     private val rotinas = mutableMapOf<String, Espera>() // a rotina que espera o sim dela
+    private val emRotina = mutableMapOf<Int, Espera>() // o que um cliente pediu e ainda está sendo feito
     private val ouvindo = mutableSetOf<String>() // abri a conversa para ouvir: a notificação some, e não foi ela quem cuidou
     private val vistas = mutableMapOf<String, List<String>>() // o WhatsApp mostra de novo a mesma notificação por qualquer coisa
 
@@ -163,10 +166,11 @@ object Atende {
         val espera = esperas.remove(marca) ?: return avisos(contexto).cancel(marca, AVISO)
         // Desligou o atendente durante a contagem? Então não vai.
         val pode = !sozinho || atendente.vaiSozinho(Config(contexto).escopo, espera.n, espera.resposta, LocalDateTime.now().hour)
-        vistas[marca] = espera.n.textos
-        val foi = pode && OuvinteServico.responder(contexto, marca, espera.resposta)
+        val conversa = marca.removePrefix(FIM)
+        if (conversa == marca) vistas[marca] = espera.n.textos
+        val foi = pode && OuvinteServico.responder(contexto, conversa, espera.resposta)
         if (foi) {
-            mandadas[marca] = espera.resposta
+            mandadas[conversa] = espera.resposta
             atendente.respondi(espera.n, espera.resposta)
         }
         if (foi && sozinho) atendente.foi(espera.n)
@@ -194,10 +198,35 @@ object Atende {
     private fun comecar(contexto: Context, marca: String, espera: Espera, oQue: String) {
         val config = Config(contexto)
         val foi = comecarRotina(config.escopo, espera.n, espera.quantidade, config, LocalDateTime.now())
-        if (foi) atendente.comecou(espera.n)
-        anotar(contexto, espera.n, if (foi) "Comecei $oQue" else "Não consegui começar $oQue")
-        mostrar(contexto, marca, if (foi) "Vou fazer a rotina" else "Não consegui começar a rotina", "$oQue\n\nRespondi: ${espera.resposta}")
-        if (foi) Agenda.conferir(contexto)
+        if (foi != null) {
+            atendente.comecou(espera.n)
+            emRotina[foi.id] = espera
+        }
+        anotar(contexto, espera.n, if (foi != null) "Comecei $oQue" else "Não consegui começar $oQue")
+        mostrar(contexto, marca, if (foi != null) "Vou fazer a rotina" else "Não consegui começar a rotina", "$oQue\n\nRespondi: ${espera.resposta}")
+        if (foi != null) Agenda.conferir(contexto)
+    }
+
+    /** A rotina que o cliente pediu terminou. Ele só fica sabendo se deu certo, e com as palavras que a pessoa escolheu. */
+    fun rotinaAcabou(contexto: Context, qual: Agendado, deuCerto: Boolean) {
+        val espera = emRotina.remove(qual.id) ?: return
+        val escopo = Config(contexto).escopo
+        val oQue = "“${qual.texto}” para ${qual.para}: ${qual.numero}"
+        val fala = confirmacao(escopo, espera.quantidade)
+        anotar(contexto, espera.n, if (deuCerto) "Terminei $oQue" else "Não terminei $oQue")
+        // Se o cliente escreveu outra coisa nesse meio tempo, a conversa dele já tem uma resposta esperando: a confirmação vai num aviso à parte.
+        val marca = "$FIM${espera.marca}"
+        if (!deuCerto) return mostrar(contexto, marca, "A rotina não terminou", "$oQue\n\nNão confirmei ao cliente. Veja o que faltou.")
+        if (fala.isEmpty()) return mostrar(contexto, marca, "A rotina terminou", oQue)
+        val nova = Espera(marca, espera.n, fala, 0)
+        esperas[marca] = nova
+        if (cartaoDaResposta(espera.n, fala) == null || !atendente.vaiSozinho(escopo, espera.n, fala, LocalDateTime.now().hour)) {
+            return mostrar(contexto, marca, "Terminei. Confirmar para ${espera.n.de}?", "$oQue\n\nMensagem: $fala", "Enviar" to ENVIAR, "Não enviar" to NAO)
+        }
+        mostrar(contexto, marca, "Confirmo para ${espera.n.de} em ${CONTAGEM / 1000} segundos", "$oQue\n\nMensagem: $fala", "Cancelar" to NAO, "Enviar já" to ENVIAR)
+        val vai = Runnable { enviar(contexto, marca, sozinho = true) }
+        indo[marca] = vai
+        principal.postDelayed(vai, CONTAGEM)
     }
 
     /** O toque da pessoa num botão do aviso. */
@@ -237,6 +266,7 @@ object Atende {
     }
 
     const val ENVIAR = "piko.celular.ATENDE_ENVIAR"
+    private const val FIM = "fim "
     const val COMECAR = "piko.celular.ATENDE_COMECAR"
     const val NAO = "piko.celular.ATENDE_NAO"
 }
