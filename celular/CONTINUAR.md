@@ -30,6 +30,20 @@ O [LEIA-ME](README.md) conta o que o aplicativo faz. As regras de código e de p
 
 ## O que falta, na ordem
 
+**A próxima versão é a 0.4.0 (`versionCode` 4), com tudo isto junto, nesta ordem** (lista fechada com a pessoa em 24/12):
+
+1. Volta em 8 segundos quando ela sai do banco direto para o Claude (seção 1).
+2. Liberação pelo Wi-Fi do próprio celular, sem cabo e sem computador ("Para virar um projeto aberto", abaixo).
+3. Atualizar sozinho pelo Wi-Fi (seção 2).
+4. Ensinar passo a passo (seção 3).
+5. Agendar mensagem e rotina ensinada (seção 4).
+6. Coisas menores (seção 6): os três primeiros itens.
+7. LEIA-ME para quem nunca viu o Piko, com download, instalação e limites; CHANGELOG e SECURITY.
+8. Tirar o que é temporário (seção 7), menos este arquivo, que sai quando a 0.4.0 estiver testada por ela.
+
+Tudo que mexe em `celular/ponte/**` vai num envio só, no fim, e ela é avisada antes. **Ficam para depois:** Tailscale, segunda tela, gatilho
+por lugar ou notificação, responder pela notificação, e a seção 5 (ela ainda usa o Piko do Windows no Excel do trabalho: não mexer nele).
+
 ### 1. A volta depois do banco
 
 Esperar o teste dela. Se não voltar com o ✓, o suspeito é o Xiaomi matar o `VoltaServico` com o banco aberto: conferir "Continuar
@@ -41,10 +55,13 @@ curta da tela inicial. Precisa de teste.
 
 ### 2. Atualizar sozinho pelo Wi-Fi
 
-Pedido dela. **Falta o sim** para duas coisas: publicar as versões na página pública do projeto (Releases) e guardar a chave de
-assinatura como segredo do GitHub. Sem o sim, não faça.
+Pedido dela. Publicar o APK na página pública do projeto (Releases) precisa do sim dela, na mensagem que abre a conversa.
 
-- O GitHub monta e assina. O `build.gradle.kts` já lê `PIKO_CHAVEIRO` e `PIKO_CHAVEIRO_SENHA`, com o apelido `piko`; a chave atual
+- **Sem guardar a chave no GitHub:** a conversa monta, assina com o arquivo dela e publica. A conversa também não consegue criar
+  segredo do GitHub (o acesso é negado). Se o envio do arquivo para o Releases for negado, dê a ela o APK e o passo para publicar.
+- O Releases é também do Piko do Windows. Use a etiqueta `celular-v0.4.0` e `make_latest=false`, e no aplicativo procure só etiquetas
+  `celular-v`, para um não atrapalhar o outro.
+- Se um dia o GitHub for montar: o `build.gradle.kts` já lê `PIKO_CHAVEIRO` e `PIKO_CHAVEIRO_SENHA`, com o apelido `piko`; a chave atual
   é um `debug.keystore`, de apelido `androiddebugkey` e senha `android`. Ajuste um dos lados sem trocar a chave.
 - No aplicativo: procurar versão nova uma vez por dia, só no Wi-Fi, conferir `versionCode` e a assinatura, e instalar com
   `PackageInstaller` quando ninguém o está usando e nenhum banco está aberto. Permissões `REQUEST_INSTALL_PACKAGES` e
@@ -93,7 +110,7 @@ escrito. O Claude pode criar o agendamento por uma ferramenta nova (muda a ponte
 - **Celular bloqueado:** ninguém toca na tela com senha. Um aviso, e a mensagem sai quando ela desbloquear. Dizer isso ao agendar.
 - Lista "Agendados" no aplicativo, com cancelar. Exemplo aberto: `routine/` do OpenPhoneUse (`NOTIFY_LOCKED`).
 
-### 5. Trocar o assunto do projeto para o celular
+### 5. Trocar o assunto do projeto para o celular (depois)
 
 Ideia dela, **falta o sim**. O computador do trabalho ela já faz com o Claude. O `main` ainda se apresenta como o Piko do Windows.
 
