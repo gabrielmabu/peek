@@ -670,7 +670,7 @@ def conector(pessoa):
 
 
 def conversa_nova(pessoa):
-    """Sem a tarefa, o pedido falado vira uma conversa nova no Claude, já enviada. Com um rascunho junto, ele não envia."""
+    """Sem a tarefa, o pedido falado vira uma conversa nova no Claude, já enviada. Com rascunho, ele não envia."""
 
     def enviadas(desde):
         return [t for de, t in pessoa.diario.linhas[desde:] if de == "MensagemTeste"]
