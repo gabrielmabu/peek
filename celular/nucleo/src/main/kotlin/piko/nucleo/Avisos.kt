@@ -1,7 +1,12 @@
 package piko.nucleo
 
-/** Uma notificação que está no celular. `de` é o título: numa conversa, quem escreveu. `responde`: ela aceita resposta ali mesmo. */
-class Notificacao(val app: App, val de: String, val textos: List<String>, val responde: Boolean, val origem: Any)
+/**
+ * Uma notificação que está no celular. `de` é o título: numa conversa, quem escreveu. `responde`: ela aceita resposta ali mesmo. `minha`: a última
+ * mensagem é da própria pessoa.
+ */
+class Notificacao(
+    val app: App, val de: String, val textos: List<String>, val responde: Boolean, val origem: Any, val grupo: Boolean = false, val minha: Boolean = false,
+)
 
 private val CODIGO = Regex("\\b(?:codigos?|token|senhas?|pin|otp|verificacao|verification|code|autenticacao)\\b")
 

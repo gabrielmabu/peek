@@ -128,6 +128,9 @@ class Roteiro:
         self.passos = passos
 
     def responder(self, corpo):
+        if "tools" not in corpo:  # o atendente, que nunca recebe ferramenta
+            atendidos.append(corpo["messages"][-1]["content"])
+            return {"content": [{"type": "text", "text": json.dumps(parecer, ensure_ascii=False)}], "usage": {}}
         ultima = corpo["messages"][-1]["content"]
         blocos = ultima if isinstance(ultima, list) else [{"type": "text", "text": ultima}]
         textos = []
@@ -218,7 +221,20 @@ PAGINAS = {
     "/dentro": (Path(__file__).parent / "formulario.html").read_text(encoding="utf-8"),
 }
 PAGINAS["/demanda"] = PAGINAS["/dentro"].replace("Enviar pedido", "Enviar demanda")
+# O mesmo formulário com a fila de aprovação embaixo, que só tem algo depois do envio.
+FILA = """<p id="linha"></p><button id="aprovar" hidden onclick="aprovar()">Aprovar</button>
+<script>
+  const antes = enviar, fila = document.getElementById("linha"), botao = document.getElementById("aprovar")
+  enviar = () => { antes(); fila.textContent = "Pedido de " + valor("quantidade"); botao.hidden = false }
+  function aprovar() {
+    fetch("/enviado", { method: "POST", body: "aprovado " + fila.textContent })
+    botao.hidden = true
+  }
+</script>"""
+PAGINAS["/fila"] = PAGINAS["/demanda"].replace("</html>", FILA + "</html>")
 enviados = []
+atendidos = []  # o que o atendente mandou para a IA
+parecer = {}  # e o que ela responde
 chamados = []  # as vezes em que o Piko chamou o Claude do plano: a ficha, e o que foi junto
 
 
@@ -321,6 +337,7 @@ class Pessoa:
         inicio = self.desde
         acabou = self._proximo("fim", 60)
         ditas = [t["texto"] for de, t in self.diario.linhas[inicio:] if de == "PikoTeste" and t["tipo"] == "fala"]
+        print("   DISSE:", " ".join(ditas), flush=True)
         return " ".join(ditas) if acabou else None
 
 
@@ -934,6 +951,47 @@ def botao_de_rotina(pessoa):
     fotografar("rotina-guardada")
     toque(onde)
     time.sleep(1)
+
+
+def rotina_inteira(pessoa):
+    """Na rotina que ela ensinou, um “sempre” vale para a demanda toda: enviar e aprovar, com qualquer quantidade."""
+    rotina = [{"nome": "pedir material", "passos": [{"dito": "envia", "feito": []}, {"dito": "aprova", "feito": []}]}]
+    recado("--es", "rotinas", em_base64(rotina))
+    enviados.clear()
+    lidos = []
+
+    def fazer(quantidade):
+        onde = f"http://{SITE}:{PORTA}/fila"
+        celular("am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", onde, "-p", navegador())
+        time.sleep(8)
+
+        def passos():
+            yield usar("ver_rotina", nome="pedir material")
+            yield escrever("Quantidade", quantidade)
+            lidos.append((yield tocar("Enviar demanda")))
+            yield usar("rolar", direcao="baixo", alvo="")
+            lidos.append((yield tocar("Aprovar")))
+            yield "Pronto."
+
+        pessoa.pedir(f"Na página do Chrome, pedir material com {quantidade}", passos())
+
+    fazer("50")
+    cartao = pessoa.cartao()
+    fotografar("rotina-inteira")
+    sempre = cartao and cartao["botoes"].get("Sempre nesta rotina, contando 3 segundos")
+    conferir("o cartão oferece o sempre da rotina", sempre and not enviados)
+    comeco = len(pessoa.diario.linhas)
+    toque(sempre)
+    pessoa.terminar()
+    conferir("a IA é lembrada do que falta", "aprova" in lidos[0])
+    conferir("enviou e aprovou com um sim só", len(enviados) == 2 and enviados[1] == "aprovado Pedido de 50")
+    fazer("60")
+    pessoa.terminar()
+    conferir("outra quantidade também vai até o fim", enviados[2:] and enviados[3:] == ["aprovado Pedido de 60"])
+    conferir("sem mais nenhum cartão", not pessoa.diario.procurar("PikoTeste", lambda t: t["tipo"] == "cartao", comeco))
+    toque(botao_da_pagina(pessoa, "Voltar a perguntar isto"))
+    time.sleep(1)
+    recado("--es", "rotinas", em_base64([]))
 
 
 def pagina(pessoa):
@@ -1975,6 +2033,128 @@ def notificacoes(pessoa):
     celular("cmd", "notification", "disallow_listener", f"{PIKO}/piko.celular.OuvinteServico")
 
 
+def atendente(pessoa):
+    """Chega mensagem, e o Piko sugere a resposta num aviso. Para quem ela escolheu, vai sozinho após a contagem."""
+    celular("cmd", "notification", "allow_listener", f"{PIKO}/piko.celular.OuvinteServico")
+    celular("pm", "grant", PIKO, "android.permission.POST_NOTIFICATIONS")
+    time.sleep(3)
+    inicio = len(pessoa.diario.linhas)
+
+    def deixar(**resto):
+        dados = {"ligado": True, "texto": "Entregamos até sábado.", "apps": [MENSAGEIRO], "de": 0, "ate": 0} | resto
+        recado("--es", "escopo", em_base64(dados))
+
+    def enviadas():
+        return [t for de, t in pessoa.diario.linhas[inicio:] if de == "MensagemTeste" and "|" in t]
+
+    def no_aviso(texto):
+        return ate(lambda: texto in celular("dumpsys", "notification", "--noredact"))
+
+    recado("--ez", "limpar", "true")  # os avisos dos outros cenários: juntos, o Android esconde os botões
+    deixar()
+    parecer.update(responde=True, resposta="Entregamos sim, até sábado.", motivo="")
+    chega("Maria Teste", "Entregam no sábado?")
+    conferir("a mensagem que chega é que aciona", no_aviso("Responder Maria Teste?"))
+    conferir("a IA recebeu a pergunta e o escopo", atendidos and "Entregam no sábado?" in atendidos[-1])
+    conferir("sem o toque dela, nada vai", not enviadas())
+    celular("cmd", "statusbar", "expand-notifications")
+    time.sleep(2)
+    fotografar("atendente-sugere")
+    conferir("o aviso tem o botão de enviar", tocar_na_tela("^enviar$"))
+    conferir("com o toque, a resposta foi", ate(lambda: enviadas() == ["Maria Teste|Entregamos sim, até sábado."], 10))
+    celular("cmd", "statusbar", "collapse")
+
+    parecer.update(responde=False, resposta="", motivo="é reclamação")
+    chega("Maria Teste", "Veio tudo quebrado")
+    conferir("fora do escopo, avisa e deixa com ela", no_aviso("Maria Teste precisa de você") and len(enviadas()) == 1)
+
+    deixar(sozinho=True, contatos=["João Teste"])
+    parecer.update(responde=True, resposta="Até sábado.", motivo="")
+    chega("João Teste", "Entregam quando?")
+    conferir("para quem está na lista, conta antes", no_aviso("Respondo João Teste em"))
+    conferir("e vai sozinho", ate(lambda: enviadas()[1:] == ["João Teste|Até sábado."]))
+    conferir("e conta o que respondeu", no_aviso("Respondi João Teste"))
+
+    toque(botao_da_pagina(pessoa, "Ver"))
+    time.sleep(3)
+    fotografar("atendente-tela")
+    deixar(ligado=False)
+    pessoa.desde = len(pessoa.diario.linhas)
+    celular("cmd", "notification", "disallow_listener", f"{PIKO}/piko.celular.OuvinteServico")
+
+
+def em_base64(dados):
+    return base64.b64encode(json.dumps(dados).encode()).decode()
+
+
+def ate(pronto, segundos=30):
+    limite = time.monotonic() + segundos
+    while time.monotonic() < limite:
+        if pronto():
+            return True
+        time.sleep(1)
+    return False
+
+
+def atendente_pedido(pessoa):
+    """O cliente pede por áudio. O Piko transcreve, responde e começa a rotina. E o Claude do plano atende bloqueado."""
+    celular("cmd", "notification", "allow_listener", f"{PIKO}/piko.celular.OuvinteServico")
+    celular("pm", "grant", PIKO, "android.permission.POST_NOTIFICATIONS")
+    time.sleep(3)
+    inicio = len(pessoa.diario.linhas)
+    atendidos.clear()
+    escopo = {"ligado": True, "texto": "Entregamos até sábado.", "apps": [MENSAGEIRO], "de": 0, "ate": 0}
+    escopo |= {"sozinho": True, "contatos": ["João Teste"], "assunto": "caixa", "rotina": "pedir caixa", "maximo": 10}
+    escopo["confirmacao"] = "Suas {quantidade} caixas foram liberadas."
+    rotina = [{"nome": "pedir caixa", "passos": [{"dito": "abre o sistema", "feito": []}]}]
+    recado("--es", "escopo", em_base64(escopo), "--es", "rotinas", em_base64(rotina))
+
+    def enviadas():
+        return [t for de, t in pessoa.diario.linhas[inicio:] if de == "MensagemTeste" and "|" in t]
+
+    chega("Maria Teste", "Preciso de cinco caixas")
+    time.sleep(8)
+    conferir("a mensagem de quem não foi escolhido nem vai para a IA", not atendidos)
+
+    parecer.update(responde=True, resposta="Certo, vou encaminhar 5.", motivo="", quantidade=5)
+
+    def passos():
+        yield usar("abrir_app", nome="Mensageiro Fictício")
+        yield "Concluído: pedi as caixas."
+
+    roteiro.comecar(passos())
+    chega("João Teste", "🎤 Mensagem de voz (0:05)")
+    conferir("o áudio chega à IA transcrito", ate(lambda: any("Preciso de cinco caixas" in t for t in atendidos), 45))
+    fotografar("atendente-audio")
+    conferir("e a resposta vai", ate(lambda: enviadas() == ["João Teste|Certo, vou encaminhar 5."]))
+    conferir("com o número, a rotina começa", ate(lambda: roteiro.recebido))
+    pedido = " ".join(roteiro.recebido)
+    conferir("com o cliente e a quantidade", "“João Teste”" in pedido and "a quantidade é 5" in pedido)
+    liberado = "João Teste|Suas 5 caixas foram liberadas."
+    conferir("e no fim o cliente fica sabendo", ate(lambda: enviadas()[1:] == [liberado], 40))
+
+    with ClaudeDoPlano() as claude:
+        chamados.clear()
+        recado("--es", "tarefa", f"http://10.0.2.2:{PORTA}/tarefa sk-ant-oat01-ficha-de-mentira-com-bastante-letra")
+        celular("input", "keyevent", "KEYCODE_SLEEP")
+        time.sleep(3)
+        chega("João Teste", "Entregam no sábado?")
+        conferir("com a tela apagada, chama o Claude da conta", ate(lambda: chamados))
+        lido = claude.usar("ver_tela")
+        conferir("ele recebe a mensagem e o escopo", "Entregam no sábado?" in lido and "Entregamos até sábado." in lido)
+        conferir("e não alcança o celular", "só dá para responder" in claude.usar("abrir_app", nome="Banco Fictício"))
+        fala = {"responde": True, "resposta": "Até sábado.", "motivo": "", "quantidade": 0}
+        claude.usar("terminar", fala=json.dumps(fala, ensure_ascii=False))
+        conferir("e a resposta dele vai", ate(lambda: enviadas()[2:] == ["João Teste|Até sábado."]))
+        celular("input", "keyevent", "KEYCODE_WAKEUP")
+        celular("wm", "dismiss-keyguard")
+        time.sleep(3)
+        recado("--es", "tarefa", "", "--es", "escopo", em_base64({}), "--es", "rotinas", em_base64([]))
+    parecer.pop("quantidade")
+    pessoa.desde = len(pessoa.diario.linhas)
+    celular("cmd", "notification", "disallow_listener", f"{PIKO}/piko.celular.OuvinteServico")
+
+
 def lugar(combinar, avisou):
     """Um lugar de mentira, pelo provedor de teste do Android. Longe e de volta."""
 
@@ -2079,10 +2259,11 @@ PARTES = {
         fotos,
         pagina,
         botao_de_rotina,
+        rotina_inteira,
         foto,
         arquivo,
     ],
-    "novidades": [preparar_celular, ensinar, agendar, lista_longa, notificacoes, atualiza],
+    "novidades": [preparar_celular, ensinar, agendar, lista_longa, notificacoes, atendente, atendente_pedido, atualiza],
     # os últimos no fim: eles desligam o Piko, e um troca o aplicativo de teste pelo que a pessoa instala
     "resto": [
         fechar,

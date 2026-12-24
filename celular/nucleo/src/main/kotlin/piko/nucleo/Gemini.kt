@@ -191,7 +191,7 @@ class Gemini(
             // Um modelo que emperrou não pode prender a pessoa, se há outro para tentar.
             val prazo = if (podeTrocar) 12_000 else 60_000
             try {
-                val resposta = rede.pedir(endereco, mapOf("authorization" to "Bearer $chave"), corpo, prazo)
+                val resposta = rede.insistir(endereco, mapOf("authorization" to "Bearer $chave"), corpo, prazo)
                 return if (rede.cortada) null else resposta
             } catch (erro: RuntimeException) {
                 if (rede.cortada) break

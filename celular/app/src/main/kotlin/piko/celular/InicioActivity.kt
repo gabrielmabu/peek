@@ -18,6 +18,7 @@ import android.widget.LinearLayout
 import android.widget.Switch
 import piko.nucleo.App
 import piko.nucleo.Chamado
+import piko.nucleo.DA_ROTINA
 import piko.nucleo.PARA_APRENDER
 import piko.nucleo.Regras
 import piko.nucleo.chamado
@@ -127,12 +128,16 @@ class InicioActivity : Pagina() {
         val lista = Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
             .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, OuvinteServico.componente(this).flattenToString())
         passo(
-            "Ler e responder notificações", "Para responder sem abrir o aplicativo, e para começar algo quando uma chega. Só leio quando você pede. Banco e código ficam de fora.",
+            "Ler e responder notificações", "Para responder sem abrir o aplicativo, e para começar algo quando uma chega. Só leio quando você pede ou deixa o atendente ligado. Banco e código ficam de fora.",
             OuvinteServico.permitido(this), "Permitir",
         ) { abrir(lista) }
         passo("Lugares", "Para começar algo quando você chega ou sai. Escolha “Permitir o tempo todo”. O lugar fica no celular.", Lugares.permitido(this), "Permitir") {
             pedir(if (tem(Manifest.permission.ACCESS_FINE_LOCATION)) Manifest.permission.ACCESS_BACKGROUND_LOCATION else Manifest.permission.ACCESS_FINE_LOCATION)
         }
+        passo(
+            "Atendente", if (config.escopo.pronto) "Atendendo as mensagens que chegam." else "Quando chega mensagem no WhatsApp ou no Instagram, sugiro a resposta, só no que você deixar.",
+            null, if (config.escopo.pronto) "Ver" else "Preparar",
+        ) { abrir(Intent(this, AtendenteActivity::class.java)) }
         chamarPeloNome()
         passo("Voz do Piko", if (config.fala) "Ele responde falando." else "Ele responde só por escrito.", null, if (config.fala) "Desligar" else "Ligar") {
             config.fala = !config.fala
@@ -457,7 +462,7 @@ class InicioActivity : Pagina() {
         botoes.sorted().forEach { botao ->
             val (pacote, lugar, nome) = botao.split("\n")
             etapa(
-                "Toca sem perguntar: ${nome.replaceFirstChar(Char::uppercase)}",
+                if (nome.startsWith(DA_ROTINA)) "Faz sem perguntar: ${nome.removePrefix(DA_ROTINA).replaceFirstChar(Char::uppercase)}" else "Toca sem perguntar: ${nome.replaceFirstChar(Char::uppercase)}",
                 "${Nomes(this).de(pacote)}, em ${lugar.take(60)}. Conto três segundos com o que foi preenchido na tela, e o botão de cancelar.",
                 false, "Voltar a perguntar isto" to { config.botoes -= botao; refazer() },
             )

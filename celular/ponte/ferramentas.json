@@ -935,6 +935,109 @@
             }
         },
         {
+            "name": "ver_atendente",
+            "title": "Ver como o atendente trabalha",
+            "description": "Mostra como está o atendente, que responde sozinho às mensagens que chegam no WhatsApp e no Instagram, e as rotinas que ele pode começar. Chame antes de preparar_atendente, para não perder o que ela já deixou.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {},
+                "required": [],
+                "additionalProperties": false
+            },
+            "annotations": {
+                "title": "Ver como o atendente trabalha",
+                "readOnlyHint": true,
+                "destructiveHint": false
+            }
+        },
+        {
+            "name": "preparar_atendente",
+            "title": "Preparar o atendente",
+            "description": "Use quando a pessoa disser a quem, sobre o quê ou como o celular dela deve responder às mensagens que chegam. Organize o que ela falou, pergunte o que faltar e mande tudo de uma vez: isto troca o que havia. Abre um cartão com o resumo, e só vale com o toque dela.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "texto": {
+                        "type": "string",
+                        "description": "o que ele pode responder, com as respostas certas, o tom e o que deixar para ela. Só o que ela disse, em frases curtas"
+                    },
+                    "aplicativos": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "description": "nomes, como WhatsApp"
+                    },
+                    "palavra": {
+                        "type": "string",
+                        "description": "atende quem tem esta palavra no nome salvo na agenda, só no WhatsApp, ou vazio"
+                    },
+                    "contatos": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "description": "e estas pessoas, com o nome igual ao da notificação"
+                    },
+                    "nunca": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "description": "quem ele nunca atende, mesmo com a palavra no nome"
+                    },
+                    "sozinho": {
+                        "type": "boolean",
+                        "description": "responder sem ela tocar em Enviar. Só true se ela pediu"
+                    },
+                    "de": {
+                        "type": "number",
+                        "description": "das, hora cheia de 0 a 23"
+                    },
+                    "ate": {
+                        "type": "number",
+                        "description": "até as, hora cheia. Igual a de é o dia todo"
+                    },
+                    "assunto": {
+                        "type": "string",
+                        "description": "o que o cliente pede em quantidade e começa uma rotina, com os nomes que ele usa, ou vazio"
+                    },
+                    "rotina": {
+                        "type": "string",
+                        "description": "o nome de uma rotina que ela ensinou no celular, ou vazio"
+                    },
+                    "maximo": {
+                        "type": "number",
+                        "description": "a maior quantidade que vai sem perguntar a ela. Pergunte. 0 sem rotina"
+                    },
+                    "confirmacao": {
+                        "type": "string",
+                        "description": "o que dizer ao cliente quando a rotina terminar, ou vazio. {quantidade} vira o número"
+                    }
+                },
+                "required": [
+                    "texto",
+                    "aplicativos",
+                    "palavra",
+                    "contatos",
+                    "nunca",
+                    "sozinho",
+                    "de",
+                    "ate",
+                    "assunto",
+                    "rotina",
+                    "maximo",
+                    "confirmacao"
+                ],
+                "additionalProperties": false
+            },
+            "annotations": {
+                "title": "Preparar o atendente",
+                "readOnlyHint": false,
+                "destructiveHint": false
+            }
+        },
+        {
             "name": "sair_de_cena",
             "title": "Abrir o banco e se desligar",
             "description": "Para o banco que não abre com um assistente ligado. Desliga o Piko e só então abre o aplicativo, já com o Pix preenchido quando o banco aceita, ou copiado para colar. A pessoa confere e confirma sozinha. É a última coisa do pedido.",

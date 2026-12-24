@@ -186,6 +186,33 @@ Ele ainda pergunta quando há dinheiro na tela, quando o mesmo formulário vai d
 minutos e quando não dá para saber em que página está. Apagar, publicar, aceitar termos e dar permissão nunca vão sozinhos.
 Para desfazer, na tela do Piko, **Voltar a perguntar isto**.
 
+### Atendente
+
+O jeito fácil é contar ao Claude: “prepara o atendente do Piko”, quem atender, o que responder e o que deixar com você. Ele organiza
+e manda para o celular, que mostra o resumo. Só vale com o seu toque. Se ele não achar a ferramenta, desligue e ligue o conector.
+
+Ou na tela do Piko, **Atendente > Preparar**. Escreva o que ele pode responder, escolha os aplicativos e quem atender, teste e
+ligue. Precisa da permissão de notificações e de quem pense: o Claude da sua conta, pela tarefa do “Conector do Claude” (plano Pro ou
+maior; cada mensagem gasta um pouco do limite), ou uma chave do Gemini ou do Claude, que responde mais rápido.
+
+**Quem atender** é uma palavra que está no nome dos seus clientes na agenda, uma lista de nomes, ou as duas. A mensagem das outras
+pessoas nem vai para a IA. A palavra só vale no WhatsApp, e nunca para quem não está na agenda.
+
+Quando chega uma mensagem, um aviso mostra o que o cliente falou e a resposta. Você toca em **Enviar**, mesmo sem abrir a
+conversa. Se o Android juntar os avisos do Piko num bloco, toque nele para ver os botões. Com **Responder sozinho**, ela vai depois de dez segundos para cancelar, no horário. Ele ainda pergunta quando há dinheiro,
+link ou código, e depois de cinco respostas em uma hora para a mesma pessoa. Grupos e bancos ficam de fora.
+
+**Áudio** só vira texto dentro da conversa: com a tela acesa e livre, ele a abre, toca em Transcrever e volta. Bloqueado, avisa você.
+
+**Pedido que começa uma rotina:** o cliente pede, ele pergunta quantos e, com o número, começa a rotina que você ensinou. Do cliente
+só entram o nome e a quantidade, que ele precisa ter dito. Acima do máximo, ou no segundo pedido do dia, pergunta a você. Quando a rotina termina, ele confirma ao cliente com a frase que você escolheu. Se não
+terminou, avisa só você. O que a
+rotina envia segue as mesmas regras de sempre, e com o celular bloqueado ela espera.
+
+A mensagem do cliente e o seu texto vão para a IA. No plano grátis do Gemini, o Google pode usar o que recebe para melhorar os
+produtos dele. Responder a muita gente por robô no aplicativo comum pode bloquear o número: para isso existe o WhatsApp oficial
+de empresas.
+
 ## Bancos
 
 Muitos bancos não abrem com um aplicativo destes ligado. O Piko não tenta enganar o banco nem se esconder: ele sai da

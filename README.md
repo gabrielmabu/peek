@@ -8,7 +8,10 @@
 O Piko é um mascote que mora na tela do seu Android. Você fala, e ele abre os aplicativos, lê, toca e escreve por você.
 Antes de enviar, pagar ou apagar, ele mostra um cartão e espera o seu sim. É grátis e de código aberto.
 
-> **Versão experimental (0.5).** Testada em celulares simulados, com Android 11, 14 e 16. O banco, o mensageiro e a IA
+Você pode liberar um **sempre** para mensagens e rotinas. Aí ele mostra o que vai fazer, conta uns segundos e segue, com
+tempo de cancelar. Dinheiro e apagar perguntam toda vez.
+
+> **Versão experimental (0.6).** Testada em celulares simulados, com Android 11, 14 e 16. O banco, o mensageiro e a IA
 > desses testes são de mentira. Comece pelo simples, e faça o primeiro Pix de R$ 1, para uma pessoa sua.
 
 ## O que dá para pedir
@@ -20,6 +23,7 @@ Antes de enviar, pagar ou apagar, ele mostra um cartão e espera o seu sim. É g
 | "Tira uma selfie e manda pra Ana" | Abre a câmera, tira a foto e prepara o envio |
 | "Amanhã às 8 manda bom dia pra Maria" | Agenda, com o seu sim, e envia na hora |
 | "Vou te ensinar a mandar o bom dia" | Faz e anota cada passo que você fala. Depois, repete quando você pede |
+| Ligar o **Atendente** | Prepara a resposta de quem você escolher no WhatsApp e no Instagram, no que você deixou responder |
 
 A lista inteira está no [guia](celular/README.md).
 

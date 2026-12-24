@@ -99,6 +99,16 @@
             android:label="Registro do Piko" />
 
         <activity
+            android:name=".AtendenteActivity"
+            android:exported="false"
+            android:label="Atendente"
+            android:windowSoftInputMode="adjustResize" />
+
+        <receiver
+            android:name=".AtendeReceiver"
+            android:exported="false" />
+
+        <activity
             android:name=".ConectorActivity"
             android:exported="false"
             android:label="Claude com o seu plano" />

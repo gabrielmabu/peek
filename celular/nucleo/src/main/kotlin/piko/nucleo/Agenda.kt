@@ -16,7 +16,7 @@ import java.util.Locale
 
 /**
  * Algo que a pessoa deixou marcado. Numa mensagem, `para`, `numero` e `texto` são exatamente o que ela leu no cartão, e é só isso que o
- * sim dela vale, uma vez. Numa rotina, `texto` é o nome dela. Num aviso, é o que dizer.
+ * sim dela vale, uma vez. Numa rotina, `texto` é o nome dela; se um cliente pediu, `para` é ele, e `numero`, a quantidade. Num aviso, é o que dizer.
  */
 class Agendado(val id: Int, val quando: LocalDateTime, val tipo: Tipo, val texto: String, val para: String = "", val numero: String = "") {
     enum class Tipo { MENSAGEM, ROTINA, AVISO }
@@ -24,7 +24,7 @@ class Agendado(val id: Int, val quando: LocalDateTime, val tipo: Tipo, val texto
     /** Uma linha para a lista e para a IA. O número não aparece. */
     fun resumo() = when (tipo) {
         Tipo.MENSAGEM -> "Mensagem para $para: $texto"
-        Tipo.ROTINA -> "Fazer “$texto”"
+        Tipo.ROTINA -> "Fazer “$texto”" + if (para.isEmpty()) "" else " para $para: $numero"
         Tipo.AVISO -> "Avisar: $texto"
     }
 }

@@ -15,7 +15,7 @@ aconteceu antes de seguir.
 O Piko é um assistente de voz aberto para Android: https://github.com/gabrielmabu/piko. Ele abre os aplicativos, lê a
 tela, toca e escreve. Antes de enviar, pagar ou apagar, abre um cartão e espera o sim.
 
-É a versão 0.5, experimental. Passa em celulares simulados, com aplicativos de mentira. Falta saber como se sai em
+É a versão 0.6, experimental. Passa em celulares simulados, com aplicativos de mentira. Falta saber como se sai em
 celulares e aplicativos de verdade.
 
 ## Regras do teste

@@ -49,6 +49,9 @@ O [LEIA-ME](README.md) conta o que o aplicativo faz. As regras de código e de p
 - **0.5.1 (`versionCode` 6), pedido dela em 24/12:** sem a tarefa, o pedido falado vai enviado numa conversa nova do Claude (`Envio.kt`, cenário
   `conector`). O nome do botão no aplicativo de verdade é suposição: falta ver no celular dela. O modo de voz do Claude não tem entrada documentada
   para outro aplicativo. A NVIDIA saiu do celular, e continua no do computador.
+- **0.6.0 (`versionCode` 10), o atendente:** `Atendente.kt` no núcleo decide, `Atende.kt` ouve as notificações e avisa. A IA dele não recebe
+  ferramenta nenhuma, e o `Escopo` só muda na tela ou no cartão de `preparar_atendente`. O Claude do plano entra por
+  `Conector.consultar`: nesse estado, só `ver_tela` e `terminar` respondem. Falta ver no aparelho o Instagram e o nome do botão de transcrever.
 - **0.5.4 (`versionCode` 9), do uso dela com a 0.5.3:** “sempre” para o botão de um formulário, com a contagem de três segundos
   (`Regras.deRotina`, `Memoria.botoes`). A chave é o pacote, a página pela barra do navegador (ou o título da tela) e o nome do botão. Sem a
   barra à vista, pergunta. O painel da aula ficou pequeno.

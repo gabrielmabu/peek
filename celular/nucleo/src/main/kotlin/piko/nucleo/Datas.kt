@@ -4,6 +4,8 @@ import java.time.DateTimeException
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.YearMonth
+import java.time.temporal.ChronoUnit
+import kotlin.math.abs
 
 private val MESES = listOf(
     "janeiro|january|jan", "fevereiro|february|fev|feb", "marco|march|mar", "abril|april|abr|apr", "maio|may|mai", "junho|june|jun",
@@ -50,8 +52,15 @@ fun momento(texto: String): LocalDateTime? {
 }
 
 /** O mês que um calendário aberto mostra: está no título, ou no nome dos próprios dias. */
-fun mesMostrado(nomes: List<String>): YearMonth? =
+fun mesMostrado(nomes: List<String>, hoje: LocalDate = LocalDate.now()): YearMonth? =
     nomes.firstNotNullOfOrNull { nome -> MES_E_ANO.find(normalizar(nome))?.destructured?.let { (m, a) -> YearMonth.of(a.toInt(), mes(m)) } }
-        ?: nomes.mapNotNull { dia(it) }.groupingBy(YearMonth::from).eachCount().maxByOrNull { it.value }?.key
+        ?: nomes.mapNotNull { dia(it) }.maisVisto()
+        // Sem o ano em lugar nenhum, é o mais perto de hoje.
+        ?: nomes.mapNotNull { nome -> (-1..1).mapNotNull { dia(nome, hoje.year + it) }.minByOrNull { abs(ChronoUnit.DAYS.between(hoje, it)) } }.maisVisto()
+
+private fun List<LocalDate>.maisVisto() = groupingBy(YearMonth::from).eachCount().maxByOrNull { it.value }?.key
+
+/** Um calendário aberto mostra quase um mês de dias. Uma página com algumas datas, não. */
+fun mostraCalendario(nomes: List<String>): Boolean = nomes.count { nome -> nome.trim().toIntOrNull()?.let { it in 1..31 } ?: (dia(nome, 2000) != null) } >= 15
 
 fun escreverDia(dia: LocalDate): String = "%02d/%02d/%04d".format(dia.dayOfMonth, dia.monthValue, dia.year)

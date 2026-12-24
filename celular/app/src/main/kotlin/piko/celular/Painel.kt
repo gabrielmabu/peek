@@ -113,6 +113,7 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
     val tocaramFora = AtomicBoolean(false)
     private val toquesMeus = AtomicInteger(0)
     private var toqueMeuAte = 0L
+    private val meusToques = ArrayDeque<LongRange>() // quando toquei: num celular ocupado, o aviso de um toque chega bem depois dele
 
     @Volatile
     private var dedoDoPikoAte = 0L
@@ -375,7 +376,7 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
         override fun onTouch(v: View, e: MotionEvent): Boolean {
             when (e.action) {
                 MotionEvent.ACTION_OUTSIDE -> {
-                    val meu = toquesMeus.get() > 0 || SystemClock.uptimeMillis() < toqueMeuAte
+                    val meu = toquesMeus.get() > 0 || SystemClock.uptimeMillis() < toqueMeuAte || synchronized(meusToques) { meusToques.any { e.eventTime in it } }
                     if (!meu && !noQuadro(e)) tocaramFora.set(true)
                 }
                 MotionEvent.ACTION_DOWN -> {
@@ -427,9 +428,14 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
      */
     fun <T> tocando(faz: () -> T): T {
         toquesMeus.incrementAndGet()
+        val comecei = SystemClock.uptimeMillis()
         try {
             return faz()
         } finally {
+            synchronized(meusToques) {
+                meusToques.addLast(comecei..SystemClock.uptimeMillis())
+                if (meusToques.size > 20) meusToques.removeFirst()
+            }
             // Na fila da linha principal, atrás do aviso: por mais ocupada que ela esteja, ele passa antes.
             principal.post {
                 toqueMeuAte = SystemClock.uptimeMillis() + 400

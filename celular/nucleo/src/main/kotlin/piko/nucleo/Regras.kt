@@ -31,6 +31,9 @@ class Cartao(
     fun com(linha: Pair<String, String>) =
         if (linha in detalhes) this else Cartao(titulo, listOf(linha) + detalhes, avisos, soToque, sim, sempre, prova)
 
+    /** O mesmo cartão, com outro texto no botão de não perguntar mais. */
+    fun comSempre(texto: String) = Cartao(titulo, detalhes, avisos, soToque, sim, texto, prova)
+
     /** O título enquanto conto os segundos, quando não preciso perguntar. */
     fun contando(faltam: Long) = if (titulo.startsWith(TOCAR)) "Toco em ${titulo.removePrefix(TOCAR).removeSuffix("?")} em $faltam…" else "Envio em $faltam…"
 
@@ -258,6 +261,9 @@ object Regras {
     private fun conversa(tela: Tela) = COMUNICADOR.containsMatchIn(tela.pacote)
 
     /** Só conversa: e-mail e publicação, a pessoa vê na tela. */
+    /** Fala de dinheiro, código, documento ou leva a um site. */
+    fun delicada(texto: String) = DELICADA.containsMatchIn(normalizar(texto)) || ENDERECO.containsMatchIn(texto)
+
     fun conversa(pacote: String) = SO_CONVERSA.containsMatchIn(pacote)
 
     private fun comBanco(tela: Tela) = conversa(tela) && !tela.topoIncerto && BANCO.containsMatchIn(normalizar(tela.topo))
@@ -587,7 +593,7 @@ object Regras {
         val texto = campo.valor // o cartão mostra até 400 letras, e o que não cabe nele a pessoa não viu
         return SO_CONVERSA.containsMatchIn(tela.pacote) && !tela.topoIncerto && !SEM_DONO.containsMatchIn(normalizar(tela.topo)) &&
             !LEGENDA.containsMatchIn(normalizar("${campo.nome} ${campo.pista}")) &&
-            texto.length <= 400 && !DELICADA.containsMatchIn(normalizar(texto)) && !ENDERECO.containsMatchIn(texto)
+            texto.length <= 400 && !delicada(texto)
     }
 
     /** O que está escrito em volta, para a pessoa saber do que se trata. */

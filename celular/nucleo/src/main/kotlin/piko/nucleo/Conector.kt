@@ -27,7 +27,11 @@ private const val NUNCA = Long.MIN_VALUE / 2
 private const val PARE = "a pessoa mandou parar. Não chame mais nada agora: pergunte a ela, nesta conversa, como quer seguir"
 private const val OCUPADO = "estou terminando outra coisa que a pessoa pediu direto no celular. Espere um pouco e chame de novo"
 private const val SEM_TEMPO = "não deu tempo: o celular estava ocupado ou foi bloqueado. Chame de novo"
-private const val CALOU = "O Claude não pediu mais nada. Veja a resposta na conversa com ele."
+private const val SO_RESPONDE = "agora só dá para responder à mensagem de um cliente: chame ver_tela, leia e use terminar. Se você veio por outro pedido, tente em um minuto"
+private const val BLOQUEADO = "o celular está bloqueado. Peça para a pessoa desbloquear"
+private const val CALOU = "O Claude não pediu mais nada. Veja a conversa com ele: pode ser a resposta, ou uma permissão. Se for, escolha “Sempre permitir”."
+private fun parou(rotina: String) = "O Claude parou sem dizer que terminou “$rotina”. Veja se ele pede permissão na conversa, e escolha “Sempre permitir”. Se " +
+    "ainda falta algo, diga “continua”, e ele segue de onde parou."
 private const val NAO_VEIO = "O Claude não começou. Veja na página de tarefas dele o que houve."
 private const val NA_AULA = "a pessoa ainda está ensinando. Use perguntar com “E agora?” e faça o que ela disser. Quem acaba a aula é ela, dizendo “pronto”"
 private const val ANOTANDO = "Ela dita os passos aqui, nesta conversa com você, e o celular só anota: ele não ouve nem pergunta. Para cada frase dela, use " +
@@ -74,7 +78,8 @@ Como trabalhar
   computador é outra coisa, mesmo com assunto parecido: não misture os passos.
 - O que se faz na tela, faça na tela. Não grave direto em planilha, arquivo ou banco de dados por outro conector: isso pula os avisos
   e as conferências do sistema dela. Não conseguiu pela tela? Pare e conte.
-- Vá até o último passo da rotina. Se ela disse que pode aprovar, aprovar faz parte do pedido.
+- Vá até o último passo da rotina. Se ela disse que pode aprovar, aprovar faz parte do pedido. Entre um passo e outro, não escreva nem
+  pergunte aqui: chame logo a próxima ferramenta. Se você para, a rotina fica pela metade.
 - Falta um dado, ou há mais de um caminho? Use perguntar: eu falo, ouço e devolvo o que ela disse. Não pergunte escrevendo aqui.
 - O que vier em a_pessoa_disse foi dito agora, no celular, e vale mais do que o plano anterior. É transcrição de voz e pode ter
   palavra trocada: “pique” ou “pica” com um valor é Pix.
@@ -103,6 +108,7 @@ class Conector(
     private val parado: Long = PARADO,
     private val chegada: Long = CHEGADA,
     private val relogio: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val bloqueado: () -> Boolean = { false },
 ) {
     private val vigia = Executors.newSingleThreadScheduledExecutor { Thread(it, "conector-vigia").apply { isDaemon = true } }
     private var fim: ScheduledFuture<*>? = null
@@ -175,6 +181,8 @@ class Conector(
     fun chamar(nome: String, dados: JsonObject, segundos: Double): Saida {
         val ate = relogio() + (segundos * 1000).toLong() - FOLGA
         if (ate <= relogio()) return erro(SEM_TEMPO)
+        consultado(nome, dados)?.let { return it }
+        if (bloqueado()) return erro(BLOQUEADO)
         synchronized(trava) {
             if (!aberto && !ocupar()) return erro(OCUPADO)
             prazo = ate
@@ -188,6 +196,68 @@ class Conector(
         val guia = if (novo) guia() else JsonObject(emptyMap())
         return synchronized(trava) { sair(nome, saida, guia) }
     }
+
+    // --- o atendente ---
+
+    private class Consulta(val pedido: JsonObject) {
+        var veio = false
+        var resposta: String? = null
+    }
+
+    private var consulta: Consulta? = null
+
+    /** O Claude que chamei para o atendente ainda vem, e pode levar o pedido que ela acabou de fazer: não preciso chamar outro. */
+    private var aproveito = false
+
+    /**
+     * Pergunta ao Claude da pessoa sem abrir um pedido: ele recebe `pedido` e só pode terminar, com o texto que volta daqui. Funciona com o
+     * celular bloqueado, porque nada acontece na tela. Devolve null se ele não respondeu, ou se ela precisou dele antes.
+     */
+    fun consultar(pedido: JsonObject, segundos: Long = 150, chamar: () -> String): String? {
+        val minha = Consulta(pedido)
+        synchronized(trava) {
+            if (aberto || rodando || consulta != null) throw NaoDeu("o Claude está ocupado com outra coisa que você pediu")
+            consulta = minha
+        }
+        val impediu = chamar()
+        return synchronized(trava) {
+            val ate = System.nanoTime() + segundos * 1_000_000_000
+            while (impediu.isEmpty() && consulta === minha && minha.resposta == null) {
+                val falta = (ate - System.nanoTime()) / 1_000_000
+                if (falta <= 0) break
+                (trava as Object).wait(falta)
+            }
+            if (consulta === minha) consulta = null
+            (trava as Object).notifyAll()
+            if (impediu.isNotEmpty()) throw NaoDeu(impediu.trimEnd('.'))
+            minha.resposta
+        }
+    }
+
+    /** Com uma consulta aberta, isto é tudo o que ele alcança. */
+    private fun consultado(nome: String, dados: JsonObject): Saida? = synchronized(trava) {
+        val dela = consulta?.takeIf { !aberto } ?: return null
+        if (nome == TERMINAR && dela.veio) {
+            dela.resposta = (dados["fala"] as? JsonPrimitive)?.content.orEmpty()
+            (trava as Object).notifyAll()
+            return feito("recebi. Acabou: não chame mais nada")
+        }
+        if (nome != "ver_tela") return erro(SO_RESPONDE)
+        dela.veio = true
+        Saida(dela.pedido.toString(), false)
+    }
+
+    /** Ela pediu algo no meio de uma consulta. Se o Claude já está escrevendo, espero uns segundos; se ainda vem, ele atende a ela. */
+    private fun largarConsulta() {
+        val dela = consulta ?: return
+        val ate = System.nanoTime() + 20_000_000_000
+        while (dela.veio && consulta === dela && System.nanoTime() < ate) (trava as Object).wait(500)
+        aproveito = consulta === dela && !dela.veio
+        if (consulta === dela) consulta = null
+        (trava as Object).notifyAll()
+    }
+
+    fun jaVem() = synchronized(trava) { aproveito.also { aproveito = false } }
 
     private fun entrar(nome: String) {
         rodando = true
@@ -215,6 +285,7 @@ class Conector(
 
     /** A pessoa pediu ao Piko, e quem vai fazer é o Claude. O pedido já fica aberto, com o que ela disse, até ele chegar. */
     fun esperar(pedido: String) = synchronized(trava) {
+        largarConsulta()
         abrir()
         parou = NUNCA
         desistiu = false
@@ -326,6 +397,7 @@ class Conector(
             relator.disse(it)
             presenca.dizer(it)
         }
+        ferramentas.terminou()
         return feito("falei para a pessoa")
     }
 
@@ -351,6 +423,13 @@ class Conector(
         if (memoria.notas.isNotEmpty()) putJsonArray("preferencias") { memoria.notas.forEach { add(it) } }
         putJsonArray("bancos") { ferramentas.bancos().forEach { add(it) } }
         if (memoria.rotinas.isNotEmpty()) putJsonArray("rotinas") { memoria.rotinas.forEach { add(it.nome) } }
+        ferramentas.pendente?.let { antes ->
+            putJsonObject("rotina_interrompida") {
+                put("rotina", antes.rotina.nome)
+                putJsonArray("conteudo_da_tela") { antes.feito.forEach { add(it) } }
+                put("aviso", "o pedido de antes parou no meio dela, e isto é o que já foi feito. Se é para continuar, veja a tela e siga daí até o último passo, sem refazer nem enviar de novo o que já foi. Se ela pediu outra coisa, ou uma nova, esqueça isto")
+            }
+        }
         ferramentas.ensino?.let { put("ensinando", "${it.recado()} ${if (ditando()) ANOTANDO else "Feito o passo, use perguntar com “E agora?”"}.") }
     }
 
@@ -388,8 +467,10 @@ class Conector(
     private fun calou() = synchronized(trava) {
         if (rodando || !aberto) return
         if (!ferramentas.noClaude && !ditando()) {
-            relator.disse(CALOU)
-            presenca.dizer(CALOU)
+            val fala = ferramentas.naRotina.let { if (it.isEmpty()) CALOU else parou(it) }
+            falaLa = falaLa || daqui.isEmpty() && presenca.outroOuve() // a minha voz entraria na conversa como se fosse a dela
+            relator.disse(fala)
+            presenca.dizer(fala)
         }
         fechar()
     }
@@ -499,7 +580,7 @@ class Conector(
             "compartilhar_arquivos" to "Preparar o envio de arquivos", "apagar_arquivos" to "Mandar para a lixeira", "ajustar" to "Lanterna, som e música",
             "olhar" to "Ver a tela como imagem", "tocar_em" to "Tocar num ponto", "esperar" to "Esperar a tela", "esperar_pessoa" to "Esperar a pessoa",
             "lembrar" to "Guardar uma preferência", "agendar" to "Agendar", "agendados" to "Ver o que está agendado",
-            "quando_acontecer" to "Começar algo sozinho", "ver_notificacoes" to "Ler as notificações", "responder_notificacao" to "Responder uma notificação", "ensinar_rotina" to "Aprender uma rotina", "ver_rotina" to "Ver uma rotina", "sair_de_cena" to "Abrir o banco e se desligar", ANOTAR to "Anotar um passo", PERGUNTAR to "Perguntar à pessoa", TERMINAR to "Contar como ficou",
+            "quando_acontecer" to "Começar algo sozinho", "ver_notificacoes" to "Ler as notificações", "responder_notificacao" to "Responder uma notificação", "ensinar_rotina" to "Aprender uma rotina", "ver_rotina" to "Ver uma rotina", "ver_atendente" to "Ver como o atendente trabalha", "preparar_atendente" to "Preparar o atendente", "sair_de_cena" to "Abrir o banco e se desligar", ANOTAR to "Anotar um passo", PERGUNTAR to "Perguntar à pessoa", TERMINAR to "Contar como ficou",
         )
         private val SO_LE = Ferramentas.SO_OLHAM - "lembrar" + setOf(PERGUNTAR, TERMINAR)
         private val MUDA = setOf("responder_notificacao", "tocar", "tocar_em", "escrever", "rolar", "apagar_arquivos") // o toque pode ser num botão que envia ou apaga

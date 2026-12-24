@@ -1,5 +1,31 @@
 # Novidades
 
+## Piko para celular 0.6.1
+
+- **Um “sempre” vale para a rotina inteira.** No cartão de enviar ou aprovar, dentro de uma rotina ensinada, aparece **Sempre nesta rotina,
+  contando 3 segundos**. Daí em diante ele envia e aprova até o fim, com qualquer cliente, quantidade ou data. Pedir de novo uma demanda
+  igual também vai, com um aviso e dez segundos para cancelar. Dinheiro e apagar continuam perguntando.
+- **Datas:** no navegador em que o toque só seleciona o campo, ele abre o calendário pelo desenho da ponta e marca o dia sozinho.
+- **O Claude é lembrado do que falta.** Depois de enviar, ele recebe o último passo da rotina, para não parar antes de aprovar. Se parar no
+  meio, o Piko avisa, e com “continua” ele segue de onde estava, sem refazer o que já foi.
+- **Permissão do Claude parada na conversa:** quando ele some no meio, o Piko diz para ver se ele pede permissão e escolher **Sempre permitir**.
+- **Botão mais abaixo na página:** o Piko rola sozinho até achar. Se for um de aprovar ou enviar, o Claude confere qual é antes de tocar.
+- **Campo escondido pelo teclado:** ele rola a página e preenche.
+
+## Piko para celular 0.6.0
+
+- **Atendente.** Chega mensagem no WhatsApp ou no Instagram, e o Piko vê se está no que você deixou responder. Um aviso conta
+  o que o cliente falou e a resposta pronta, com **Enviar**. Fora disso, ele diz por que deixou com você.
+- **Você escolhe quem ele atende:** quem tem uma palavra no nome da agenda, ou uma lista. A mensagem dos outros nem vai para a IA.
+- **Responder sozinho,** só para essas pessoas e no horário, com dez segundos para cancelar. Dinheiro, link e código sempre
+  perguntam.
+- **Pensa com o Claude da sua conta,** pela tarefa, até com o celular bloqueado, ou com uma chave.
+- **Áudio:** com a tela acesa, ele abre a conversa, toca em Transcrever e responde ao que foi dito.
+- **Pedido que começa uma rotina:** o cliente pede, ele pergunta quantos e, com o número, faz a rotina que você ensinou. Do cliente só
+  entram o nome e a quantidade, até o máximo que você der. Se a rotina terminou mesmo, ele confirma ao cliente, com as suas palavras.
+- **Não confunde mais o toque dele com o seu** quando o celular está lento.
+- **Conte ao Claude como quer o atendente:** ele organiza quem, o quê e quando, e manda para o Piko. Vale com um toque seu no resumo.
+
 ## Piko para celular 0.5.4
 
 - **Botão de rotina sem perguntar toda vez.** Em enviar, salvar ou aprovar um formulário, o cartão ganhou **Sempre, contando
@@ -13,6 +39,7 @@
   perguntar se é no celular quando não há uma e não está claro, a
   não gravar direto numa planilha por outro conector e a não parar antes do último passo.
 - **A lista de passos ficou pequena** e rola sozinha até o último, para você ver o aplicativo por baixo.
+- **Internet que pisca não derruba o pedido.** Se a ligação com a IA cai por um instante, ele tenta de novo e continua de onde estava.
 
 ## Piko para celular 0.5.3
 

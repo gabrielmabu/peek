@@ -11,6 +11,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.widget.Toast
+import kotlinx.serialization.json.JsonObject
 import piko.nucleo.Agendado
 import piko.nucleo.App
 import piko.nucleo.CLAUDE_DO_CELULAR
@@ -18,16 +19,22 @@ import piko.nucleo.Cartao
 import piko.nucleo.Conversa
 import piko.nucleo.Fio
 import piko.nucleo.Linha
+import piko.nucleo.NaoDeu
+import piko.nucleo.Notificacao
 import piko.nucleo.Pessoa
 import piko.nucleo.Presenca
 import piko.nucleo.Regras
 import piko.nucleo.Relator
 import piko.nucleo.Resposta
 import piko.nucleo.TELA_INICIAL
+import piko.nucleo.Tecla
 import piko.nucleo.corrige
 import piko.nucleo.falado
+import piko.nucleo.pedidoDaRotina
 import piko.nucleo.respostaFalada
 import piko.nucleo.senhaFalada
+import piko.nucleo.terminouMesmo
+import piko.nucleo.transcrever
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -43,7 +50,7 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
     private val voz = Voz(servico)
     val celular = Celular(servico, painel)
     private val relator = Relator(config, dolar = config::dolar, guardar = Registro(servico)::guardar)
-    private val conversa = Conversa(celular, this, config, this, relator, ::levar) { config.cerebro(relator) }
+    private val conversa = Conversa(celular, this, config, this, relator, ::levar, bloqueado = { celular.bloqueado() }) { config.cerebro(relator) }
     private var fio: Fio? = null // até a ponte, por onde chega o Claude do plano
     private var acordado = false // a tela está acesa e desbloqueada
 
@@ -218,8 +225,36 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
 
     /** Quem escolheu o plano é atendido enquanto pode ver o que acontece: com a tela acesa e desbloqueada. */
     private fun esperarOClaude() {
-        if (ligado && acordado && config.ia == Config.PLANO) (fio ?: novoFio().also { fio = it }).ligar() else fio?.desligar()
+        if (ligado && (acordado && config.ia == Config.PLANO || consultando)) (fio ?: novoFio().also { fio = it }).ligar() else fio?.desligar()
     }
+
+    @Volatile
+    private var consultando = false
+
+    /** O atendente pergunta ao Claude da pessoa. Só para isso a ponte me alcança com o celular bloqueado. Chamado de outra linha de execução. */
+    fun consultar(pedido: JsonObject): String? {
+        if (!ligado) throw NaoDeu("estou desligado")
+        consultando = true
+        principal.post(::esperarOClaude)
+        try {
+            return conversa.conector.consultar(pedido) { config.tarefa.comecar() }
+        } finally {
+            consultando = false
+            principal.postDelayed(::esperarOClaude, 5_000) // a última resposta ainda está indo para a ponte
+        }
+    }
+
+    /** Abre a conversa e lê a transcrição do áudio. Devolve null se agora não dá, ou se não achei o botão. */
+    fun ouvirAudio(n: Notificacao, abrir: () -> Boolean): String? {
+        if (!livre()) return null
+        return conversa.naVez {
+            if (!avisar(Cartao("Vou ouvir o áudio de ${n.de}", listOf("No" to n.app.nome), sim = "Ouvir"))) return@naVez null
+            transcrever(celular, n, abrir).also { celular.tecla(Tecla.VOLTAR) }
+        }
+    }
+
+    /** A tela está à vista, e nem ela nem eu estamos no meio de algo comigo. */
+    fun livre() = ligado && acordado && !saindo && !naMao && espera == null && aula == null && !conversa.trabalhando && !conversa.conector.aberto
 
     private fun novoFio(): Fio {
         lateinit var novo: Fio
@@ -449,7 +484,8 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
         }
         Agenda.tirar(servico, qual)
         if (qual.tipo == Agendado.Tipo.ROTINA) {
-            conversa.ouvir("Faça agora “${qual.texto}”, que eu agendei")
+            if (qual.para.isNotEmpty()) doCliente = qual
+            conversa.ouvir(pedidoDaRotina(qual))
         } else if (!conversa.mandarAgendada(qual) { fala -> Agenda.avisar(servico, qual, "Agendado", fala) }) {
             Agenda.avisar(servico, qual, "Agendado", "Não mandei: eu estava no meio de outra coisa. ${qual.resumo()}")
         }
@@ -480,6 +516,8 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
         val modo = if (sim) AccessibilityService.SHOW_MODE_AUTO else AccessibilityService.SHOW_MODE_HIDDEN
         servico.softKeyboardController.setShowMode(modo)
     }
+
+    private var doCliente: Agendado? = null // a rotina que um cliente pediu, até ela terminar
 
     override fun comecou() {
         config.atualizarDolar()
@@ -554,7 +592,10 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
 
     override fun terminou(esperaResposta: Boolean) {
         if (BuildConfig.DEBUG) Espiao.acabou()
+        val agiu = conversa.agiu
         naTela {
+            doCliente?.let { Atende.rotinaAcabou(servico, it, terminouMesmo(dito, agiu)) }
+            doCliente = null
             mostrarTeclado(true)
             mostrar {
                 if (dito.isEmpty()) return@mostrar descansar()

@@ -13,6 +13,8 @@ Interessa saber, principalmente:
 - mensagem que saia sem perguntar num aplicativo que a pessoa não liberou, ou com dinheiro, código ou endereço de site;
 - mensagem agendada que saia com outro texto, para outra pessoa ou duas vezes, ou pagamento agendado;
 - resposta pela notificação que saia sem as regras de um envio;
+- o Atendente respondendo a quem não foi escolhido, fora do que a pessoa deixou, ou obedecendo a uma ordem do cliente;
+- um **sempre** que passe do que foi liberado: outro aplicativo, outra rotina, dinheiro ou apagar;
 - leitura de senha, de gerenciador de senhas ou de aplicativo de código;
 - microfone aberto quando a pessoa não chamou;
 - na ponte entre o Claude e o celular, alguém sem a chave que alcance um aparelho, ou algo que passe por ela e fique

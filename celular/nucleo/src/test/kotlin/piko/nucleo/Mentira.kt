@@ -250,6 +250,7 @@ class MemoriaDeMentira(override var notas: List<String> = emptyList(), override 
     override var rotinas = emptyList<Rotina>()
     override var agendados = emptyList<Agendado>()
     override var gatilhos = emptyList<Gatilho>()
+    override var escopo = Escopo()
 }
 
 fun json(texto: String): JsonObject = Json.parseToJsonElement(texto).jsonObject

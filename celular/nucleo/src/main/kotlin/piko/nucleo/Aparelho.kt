@@ -159,6 +159,9 @@ interface Memoria {
     /** O que está marcado para depois. */
     var agendados: List<Agendado>
 
+    /** O que o atendente sabe e pode. Pelas ferramentas, só muda com o toque da pessoa num cartão que mostra tudo. */
+    var escopo: Escopo
+
     /** O que começa por notificação ou por lugar. */
     var gatilhos: List<Gatilho>
 }

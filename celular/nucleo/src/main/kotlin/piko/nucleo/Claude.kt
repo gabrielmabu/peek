@@ -151,7 +151,7 @@ class Claude(
         var tentativas = 0
         while (!rede.cortada) {
             try {
-                val resposta = rede.pedir(endereco, cabecalhos, corpo(), 120_000)
+                val resposta = rede.insistir(endereco, cabecalhos, corpo(), 120_000)
                 return if (rede.cortada) null else resposta
             } catch (erro: RuntimeException) {
                 if (rede.cortada) break
