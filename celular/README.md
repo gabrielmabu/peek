@@ -242,7 +242,7 @@ assim mesmo**. Colar o conteúdo dele no Prompt de Comando não funciona. Para c
 e o abre:
 
 ```
-cmd /c "cd /d %TEMP% && curl -fLo piko.cmd https://raw.githubusercontent.com/gabrielmabu/piko/celular-v0.4.0/celular/voltar-sozinho.cmd && piko.cmd"
+cmd /c "cd /d %TEMP% && curl -fLo piko.cmd https://raw.githubusercontent.com/gabrielmabu/piko/celular-v0.5.0/celular/voltar-sozinho.cmd && piko.cmd"
 ```
 
 No Mac e no Linux, com o

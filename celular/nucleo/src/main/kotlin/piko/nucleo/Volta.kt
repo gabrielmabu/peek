@@ -5,7 +5,7 @@ data class Passagem(val quando: Long, val pacote: String, val tela: String, val 
 
 /** O voltar-sozinho.cmd inteiro numa linha, para colar no computador. Ela baixa o arquivo e o abre. */
 const val LINHA_DO_CABO =
-    "cmd /c \"cd /d %TEMP% && curl -fLo piko.cmd https://raw.githubusercontent.com/gabrielmabu/piko/celular-v0.4.0/celular/voltar-sozinho.cmd && piko.cmd\""
+    "cmd /c \"cd /d %TEMP% && curl -fLo piko.cmd https://raw.githubusercontent.com/gabrielmabu/piko/celular-v0.5.0/celular/voltar-sozinho.cmd && piko.cmd\""
 
 private const val POUCO = 8_000L
 private const val MUITO = 60_000L

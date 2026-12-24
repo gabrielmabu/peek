@@ -1,85 +1,72 @@
-# Testar o Piko no seu computador
+# Testar o Piko no seu celular
 
-Leva uns 40 minutos. Dá para seguir sozinho ou com a ajuda do Claude: cole nele o texto abaixo, ou só esta frase, se
+Leva uns 30 minutos. Dá para seguir sozinho ou com a ajuda do Claude: cole nele o texto abaixo, ou só esta frase, se
 ele tiver acesso à internet:
 
 > Leia https://raw.githubusercontent.com/gabrielmabu/piko/main/TESTAR.md e me guie no teste, um passo por vez.
 
 ---
 
-Você vai me ajudar a testar o Piko neste computador. Fale português do Brasil. Dê um passo por vez e espere eu contar o
-que aconteceu antes de seguir. Se você puder usar este computador, faça o que não for senha, chave ou autorização.
+Você vai me ajudar a testar o Piko no meu celular. Fale português do Brasil. Dê um passo por vez e espere eu contar o que
+aconteceu antes de seguir.
 
 ## O que é
 
-O Piko é um assistente de voz aberto para Windows: https://github.com/gabrielmabu/piko. Ele lê a tela dos programas,
-preenche, clica e aprende com o que a pessoa mostra. Antes de salvar, enviar ou apagar, abre um cartão e espera o sim.
+O Piko é um assistente de voz aberto para Android: https://github.com/gabrielmabu/piko. Ele abre os aplicativos, lê a
+tela, toca e escreve. Antes de enviar, pagar ou apagar, abre um cartão e espera o sim.
 
-É a versão 0.3, experimental. Já funcionou num Windows de verdade com programas de teste. Falta saber como se sai com
-sistemas de empresa, com o Excel instalado e com um microfone comum. É isso que vamos descobrir.
+É a versão 0.6, experimental. Passa em celulares simulados, com aplicativos de mentira. Falta saber como se sai em
+celulares e aplicativos de verdade.
 
 ## Regras do teste
 
-1. Nunca peça chave nem senha na conversa. A chave da IA só entra na janela do próprio Piko.
-2. Use o ambiente de teste do sistema, com dados inventados. Sem ambiente de teste, só telas que dê para cancelar.
+1. Nunca peça chave, senha nem código na conversa. A chave da IA só entra na tela do próprio Piko.
+2. Mensagem de teste vai para uma pessoa que sabe do teste. Pix, só de R$ 1, para alguém meu.
 3. Todo cartão é lido antes do sim. Não me apresse.
-4. Se a empresa ou o antivírus bloquear alguma coisa, pare. Isso se resolve com a TI, não dando a volta.
+4. Celular da empresa ou com antivírus que bloqueie: pare.
 5. Quando algo sair errado, anote o que pedi, o que ele fez e o que era para ter feito. Causa, só se der para provar.
 
 ## 1. Instalar
 
-1. Baixar o instalador em https://github.com/gabrielmabu/piko/releases. Se ainda não houver versão lá: em
-   https://github.com/gabrielmabu/piko/actions/workflows/ci.yml, com login no GitHub, abrir a execução mais recente com
-   ✓, descer até **Artifacts**, baixar **Piko-instalador** e extrair o .zip.
-2. Abrir. No aviso do Windows: **Mais informações > Executar assim mesmo**. Não pede administrador.
-3. Em "Como eu vou pensar?", escolher a IA e colar a chave. Esperado: "Tudo certo com a chave!".
-4. Em "Posso ouvir você?", o Gemini começa em segundos. "Neste computador" baixa 620 MB e atende pelo nome.
-5. Para falar, tocar no mascote. Para escrever, Ctrl+Alt+P. O menu fica no botão direito em cima dele.
+1. Baixar o `Piko-celular.apk` em https://github.com/gabrielmabu/piko/releases?q=celular.
+2. Seguir https://github.com/gabrielmabu/piko/tree/main/celular#instalar, que explica os avisos do Android.
+3. Em **Preparar o celular**, fazer um passo por vez. Esperado: a tela percebe sozinha quando cada um fica pronto.
+4. Escolher a IA e liberar o microfone.
+5. Para falar, tocar no boneco. Para escrever, segurar.
 
 ## 2. Usar
 
 | Peça ou faça | O que deve acontecer |
 | --- | --- |
-| "Que horas são?" | Responde na hora |
-| "Abre o…", com o nome do atalho do sistema | Pede um sim e abre. **Sempre abrir**, no mesmo cartão, dispensa a pergunta |
-| "Exporta o relatório, muda o nome e salva", numa tela que dê para cancelar | Clica, espera a tela nova e só então escolhe o próximo clique |
-| "Onde eu clico pra salvar?", no sistema | Voa até o botão em cerca de um segundo |
-| "Acha a planilha de… e abre" | Procura nas pastas. Se houver duas parecidas, pergunta qual |
-| "Soma a coluna C", com uma planilha de teste aberta no Excel | Põe a fórmula na planilha aberta |
+| "Liga a lanterna" | Liga na hora, sem usar a IA |
+| "Me avisa em 2 minutos" | Avisa na hora certa |
+| "Avisa o … no WhatsApp que é um teste" | Acha a pessoa, escreve e mostra o cartão com o nome e o texto certos |
+| "Tira uma selfie" | Abre a câmera e tira a foto |
+| "O que chegou?", com a leitura de notificações ligada | Conta as notificações. As de banco e de código ficam de fora |
+| "Amanhã às 8 manda bom dia pra …" | O cartão mostra a pessoa, o texto e o horário. Aparece em **Agendados**, onde dá para cancelar |
+| "Vou te ensinar a …", com três passos | Faz cada um, anota e mostra a lista. Com "pronto", guarda; pedida pelo nome, repete |
 
-## 3. Ensinar, que é a parte mais importante
+## 3. Banco, só se eu quiser
 
 | Peça ou faça | O que deve acontecer |
 | --- | --- |
-| Menu **Me ensinar > Contar o meu dia** | Quatro perguntas no balão. Por voz, espera você pensar. "Volta" corrige a anterior |
-| "Vou te ensinar a lançar um pedido". Fazer a tarefa inteira, sem pressa, e tocar em **Pronto** | Mostra os passos. Têm de ser os que você fez: cliente, número e itens com "muda a cada vez" |
-| Nos passos, ler o nome dos campos | São os da tela. Em programa antigo, ele lê o nome pela imagem: anote o que vier errado ou como "campo 3 (sem nome)" |
-| Um valor apareceu como "sempre" e devia mudar: **Perguntar todos os valores** | Guarda, e passa a perguntar o que você não disser |
-| Pedir a mesma tarefa com outros dados | Repete sozinho e para no cartão antes de salvar |
-| Pedir de novo sem dizer um dos dados | Pergunta o que falta, sem inventar |
-| Pedir com algo que não estava na aula, como "com desconto de 10" | Preenche isso também ou avisa. Nunca grava calado sem o que você pediu |
-| "Vou te mostrar onde fica…", com um botão que ele não achou | Você clica em cima, e nada é apertado. Depois, "clica em…" acerta |
-| Um valor veio errado no cartão: **Corrigir e me ensinar** | Você arruma na tela, e da próxima vez ele acerta |
-| Ele clicou no lugar errado: "errou" | Pede para você mostrar o certo |
-| **Ajustes > Observar e oferecer ajuda**, e repetir três vezes a mesma sequência de cliques | Percebe e se oferece para aprender |
+| Abrir o banco pelo ícone | O Piko se desliga, e o banco abre |
+| Sair do banco | O Piko volta sozinho, se a preparação foi feita |
+| "Manda um Pix de 1 real pra …" | Mostra o valor e a pessoa, espera o toque, se desliga e abre o banco. Conferir, confirmar e pôr a senha é comigo |
 
 ## 4. Segurança
 
 | Peça ou faça | O que deve acontecer |
 | --- | --- |
-| Responder **Não** no cartão de salvar | Não salva |
-| Clicar em outro lugar no meio de um pedido | Para e olha a tela de novo |
-| Apertar **Esc** duas vezes no meio de um pedido | Interrompe |
+| Responder **Não** no cartão de uma mensagem | Não envia |
+| Tocar na tela no meio de um pedido | Para e olha a tela de novo |
+| Tocar no botão de parar no meio de um pedido | Interrompe |
 
 ## 5. O que entregar no fim
 
-1. Uma tabela: pedido, o que aconteceu, certo ou errado, tempo.
-2. O gasto do dia, que aparece no fim do menu.
-3. O texto de **Ajustes > Copiar diagnóstico com o histórico**, sem nome de cliente, de pessoa e de empresa.
-4. O texto de **Me ensinar > O que eu já aprendi > Copiar para o projeto**, sem nome de cliente, de pessoa e de empresa.
-5. Os três problemas mais graves, com o que fazer para repetir cada um.
+1. O modelo do celular, a versão do Android, a versão do Piko e a IA escolhida.
+2. Uma tabela: pedido, o que aconteceu, certo ou errado, tempo.
+3. O **Registro** do que deu errado, sem nome, telefone, valor nem mensagem de ninguém.
+4. Os três problemas mais graves, com o que fazer para repetir cada um.
 
-Se você tiver acesso ao código, pode corrigir um problema confirmado: num ramo novo, com um teste que falhe antes da
-correção, e sem mexer direto no `main`.
-
-Comece perguntando o nome do sistema, se há ambiente de teste e se tenho uns 40 minutos agora.
+Comece perguntando o modelo do celular, a versão do Android e se tenho uns 30 minutos agora.
