@@ -147,7 +147,7 @@ class IaDoAtendente(
             put("system", REGRAS_DO_ATENDENTE)
             putJsonArray("messages") { addJsonObject { put("role", "user"); put("content", pedido) } }
         }
-        val veio = rede.pedir(endereco, mapOf("x-api-key" to chave, "anthropic-version" to "2026-10-21"), corpo, 60_000)
+        val veio = rede.insistir(endereco, mapOf("x-api-key" to chave, "anthropic-version" to "2026-10-21"), corpo, 60_000)
         val uso = veio["usage"] as? JsonObject
         gasto.somar(modelo, n(uso, "input_tokens"), 0, 0, n(uso, "output_tokens"))
         return (veio["content"] as? JsonArray).orEmpty().joinToString("") { ((it as? JsonObject)?.get("text") as? JsonPrimitive)?.contentOrNull.orEmpty() }
@@ -165,7 +165,7 @@ class IaDoAtendente(
                 }
             }
             try {
-                val veio = rede.pedir(endereco, mapOf("authorization" to "Bearer $chave"), corpo, 30_000)
+                val veio = rede.insistir(endereco, mapOf("authorization" to "Bearer $chave"), corpo, 30_000)
                 val uso = veio["usage"] as? JsonObject
                 gasto.somar(modelo, n(uso, "prompt_tokens"), 0, 0, maxOf(n(uso, "completion_tokens"), n(uso, "total_tokens") - n(uso, "prompt_tokens")))
                 val mensagem = ((veio["choices"] as? JsonArray).orEmpty().firstOrNull() as? JsonObject)?.get("message") as? JsonObject
