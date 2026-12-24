@@ -18,11 +18,11 @@ fun oQueFalta(liberada: Boolean, ligado: Boolean, opcoes: Boolean, depuracao: Bo
 class Comando(val texto: String, val preciso: Boolean, val explica: String)
 
 /** O que o Piko pede ao Android depois de pareado. A tela mostra a lista antes, e o microfone nunca está nela. */
-fun liberacao(pacote: String, xiaomi: Boolean) = listOfNotNull(
+fun liberacao(pacote: String, xiaomi: Boolean, android: Int) = listOfNotNull(
     Comando("pm grant $pacote android.permission.WRITE_SECURE_SETTINGS", true, "me ligar de novo sozinho"),
     Comando("appops set $pacote GET_USAGE_STATS allow", true, "saber quando você saiu do banco"),
     Comando("cmd deviceidle whitelist +$pacote", false, "não ser desligado pela economia de bateria"),
-    Comando("appops set $pacote REQUEST_INSTALL_PACKAGES allow", false, "instalar as minhas próprias atualizações"),
+    Comando("appops set $pacote REQUEST_INSTALL_PACKAGES allow", false, "instalar as minhas próprias atualizações").takeIf { android >= 34 }, // nos antigos, ele encerra o Piko no meio da lista
     Comando("appops set $pacote 10008 allow", false, "continuar ligado quando você limpa os aplicativos").takeIf { xiaomi }, // o “início automático” dela
 )
 

@@ -197,7 +197,7 @@ adb shell appops set io.github.gabrielmabu.piko GET_USAGE_STATS allow
 ```
 
 No fim, desligue a depuração. A liberação deixa mudar ajustes do Android, e o Piko só a usa para se ligar e para desligar
-a depuração. A do Wi-Fi também permite que ele instale as próprias atualizações e não seja desligado pela economia de
+a depuração. A do Wi-Fi também permite que ele instale, do Android 14 em diante, as próprias atualizações e não seja desligado pela economia de
 bateria. Tudo acaba quando você o desinstala.
 
 ## O que ele não faz

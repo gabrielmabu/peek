@@ -92,7 +92,7 @@ class PareadorServico : Service() {
         val procura = Busca(DE_ENTRAR) { if (it != 0) achadas.offer(it) }
         try {
             val porta = achadas.poll(20, TimeUnit.SECONDS) ?: return "Pareou, mas não achei a depuração. Desligue e ligue a “Depuração por Wi-Fi” e tente de novo."
-            val recusa = adb.entrar(AQUI, porta).use { conexao -> liberar(liberacao(packageName, xiaomi()), conexao::rodar) } ?: return null
+            val recusa = adb.entrar(AQUI, porta).use { conexao -> liberar(liberacao(packageName, xiaomi(), Build.VERSION.SDK_INT), conexao::rodar) } ?: return null
             android.util.Log.w("Piko", "a liberação foi recusada: ${recusa.take(300)}")
             return if (xiaomi()) "O celular não deixou. Ligue “Depuração USB (Configurações de segurança)” e pareie de novo." else "O celular não deixou."
         } finally {

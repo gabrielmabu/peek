@@ -29,18 +29,20 @@ class PreparoTeste {
     fun `os comandos precisos sao os mesmos do cabo, e nenhum liga o microfone`() {
         val doCabo = File("../voltar-sozinho.cmd").readText()
         for (xiaomi in listOf(true, false)) {
-            val lista = liberacao("%PIKO%", xiaomi)
+            val lista = liberacao("%PIKO%", xiaomi, 36)
             lista.filter { it.preciso }.forEach { assertTrue("shell ${it.texto} >" in doCabo, it.texto) }
             assertEquals(2, lista.count { it.preciso })
             assertFalse(lista.any { "RECORD_AUDIO" in it.texto || it.explica.isBlank() })
         }
-        assertEquals(1, liberacao("a", true).size - liberacao("a", false).size)
+        assertEquals(1, liberacao("a", true, 36).size - liberacao("a", false, 36).size)
+        // No Android antigo, este comando encerra o aplicativo que está pareando, e a depuração ficaria ligada.
+        assertFalse(liberacao("a", false, 30).any { "REQUEST_INSTALL" in it.texto })
     }
 
     @Test
     fun `o comando preciso que falha para tudo, e o outro nao`() {
         val rodou = mutableListOf<String>()
-        val lista = liberacao("a", xiaomi = true)
+        val lista = liberacao("a", xiaomi = true, android = 36)
         assertNull(liberar(lista) { rodou += it; if ("deviceidle" in it) 1 to "Unknown" else 0 to "" })
         assertEquals(lista.map { it.texto }, rodou)
         rodou.clear()

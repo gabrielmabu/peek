@@ -1235,6 +1235,15 @@ def voltou(pessoa, inicio, segundos=30):
     return pessoa.diario.esperar("PikoTeste", lambda t: t["tipo"] == "ligado", inicio, segundos) and ligado()
 
 
+def tocar_no_icone(pessoa, icone, inicio):
+    for _ in range(3):  # num emulador lento, a gaveta pode não subir, e o toque cai no papel de parede
+        abrir_gaveta()
+        fotografar("gaveta")
+        toque(icone)
+        if pessoa.diario.esperar("BancoTeste", bool, inicio, 8) or not ligado():
+            return
+
+
 def banco_pelo_icone(pessoa):
     """A pessoa abre o banco com a mão. O Piko sai da frente antes, e volta pelos botões de volume."""
     celular("settings", "put", "secure", "accessibility_shortcut_target_service", SERVICO)
@@ -1244,9 +1253,7 @@ def banco_pelo_icone(pessoa):
     for como in ("pelo ícone", "por um link"):
         inicio = len(pessoa.diario.linhas)
         if como == "pelo ícone":
-            abrir_gaveta()
-            fotografar("gaveta")
-            toque(icone)
+            tocar_no_icone(pessoa, icone, inicio)
         else:
             celular("am", "start", "-n", f"{BANCO}/ficticio.BancoActivity")
         abriu_sem_o_piko(pessoa, inicio, como)
@@ -1274,8 +1281,7 @@ def volta_sozinho(pessoa):
     def abrir(como):
         inicio = len(pessoa.diario.linhas)
         if como == "pelo ícone":
-            abrir_gaveta()
-            toque(icone)
+            tocar_no_icone(pessoa, icone, inicio)
         else:
             celular("am", "start", "-n", f"{BANCO}/ficticio.BancoActivity")
         abriu_sem_o_piko(pessoa, inicio, como)
@@ -1471,9 +1477,11 @@ def preparar_celular(pessoa):
         if ligou:
             break
         celular("input", "keyevent", "KEYCODE_HOME")
+        time.sleep(2)
         celular("am", "start", "-W", "-a", "android.settings.DEVICE_INFO_SETTINGS")
     conferir("sete toques mostram as opções do desenvolvedor", ligou)
     celular("input", "keyevent", "KEYCODE_HOME")
+    time.sleep(3)
     celular("am", "start", "-W", "-n", f"{PIKO}/piko.celular.InicioActivity")
     time.sleep(3)
     tocar_na_tela("^Começar$")
@@ -1502,8 +1510,7 @@ def preparar_celular(pessoa):
     if not achar_na_tela("^digitar o código$", 2)[0]:  # com outros avisos, o do Piko vem recolhido: a pessoa o abre
         recolhido, _ = achar_na_tela("^achei. digite aqui")
         if recolhido:
-            x, y = recolhido
-            celular("input", "swipe", str(x), str(y), str(x), str(y + 500), "600")
+            toque((965, recolhido[1]))  # a setinha
             time.sleep(2)
         fotografar("preparar-aberto")
     conferir("a notificação do Piko pede o código", tocar_na_tela("^digitar o código$"))

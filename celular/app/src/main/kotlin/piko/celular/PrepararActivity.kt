@@ -68,7 +68,7 @@ class PrepararActivity : Pagina() {
                 false,
             )
         }
-        val lista = liberacao(packageName, PareadorServico.xiaomi()).joinToString("\n") { "• ${it.explica}" }
+        val lista = liberacao(packageName, PareadorServico.xiaomi(), Build.VERSION.SDK_INT).joinToString("\n") { "• ${it.explica}" }
         etapa(
             "O que isso libera",
             "$lista\n\nNo fim, eu mesmo desligo a “Depuração por Wi-Fi”. A liberação deixa mudar ajustes do Android, e eu só a uso para isso. " +
