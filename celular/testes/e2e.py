@@ -1499,6 +1499,13 @@ def preparar_celular(pessoa):
     celular("cmd", "statusbar", "expand-notifications")
     time.sleep(2)
     fotografar("preparar-aviso")
+    if not achar_na_tela("^digitar o código$", 2)[0]:  # com outros avisos, o do Piko vem recolhido: a pessoa o abre
+        recolhido, _ = achar_na_tela("^achei. digite aqui")
+        if recolhido:
+            x, y = recolhido
+            celular("input", "swipe", str(x), str(y), str(x), str(y + 500), "600")
+            time.sleep(2)
+        fotografar("preparar-aberto")
     conferir("a notificação do Piko pede o código", tocar_na_tela("^digitar o código$"))
     celular("input", "text", codigo)
     fotografar("preparar-codigo")
@@ -1515,7 +1522,9 @@ def preparar_celular(pessoa):
     fotografar("preparar-fim")
     print(adb("logcat", "-d", "-s", "Piko:W")[-600:], flush=True)
     conferir("pareou e fez a liberação, sem cabo", liberado())
-    time.sleep(4)
+    limite = time.monotonic() + 30
+    while celular("settings", "get", "global", "adb_wifi_enabled") != "0" and time.monotonic() < limite:
+        time.sleep(2)
     conferir("e desligou a depuração por Wi-Fi", celular("settings", "get", "global", "adb_wifi_enabled") == "0")
     conferir("a bateria não o desliga mais", PIKO in celular("cmd", "deviceidle", "whitelist"))
     celular("cmd", "statusbar", "collapse")

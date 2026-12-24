@@ -45,7 +45,8 @@ class PareadorServico : Service() {
     override fun onStartCommand(pedido: Intent?, marcas: Int, vez: Int): Int {
         val digitado = pedido?.let(RemoteInput::getResultsFromIntent)?.getCharSequence(CODIGO)
         try {
-            startForeground(AVISO, if (digitado == null) aviso(ESPERANDO) else aviso("Um instante…"))
+            if (digitado != null) contei = "Um instante…" to false
+            startForeground(AVISO, aviso(contei.first, contei.second)) // “Abrir” de novo não tira o campo que já estava lá
         } catch (_: IllegalStateException) {
             stopSelf()
             return START_NOT_STICKY
@@ -133,7 +134,13 @@ class PareadorServico : Service() {
 
     // --- o aviso ---
 
-    private fun contar(texto: String, campo: Boolean = false) = getSystemService(NotificationManager::class.java).notify(AVISO, aviso(texto, campo))
+    private fun contar(texto: String, campo: Boolean = false) {
+        if (contei == texto to campo) return // o mesmo aviso, de novo e de novo, faz o Android 16 o deixar para depois
+        contei = texto to campo
+        getSystemService(NotificationManager::class.java).notify(AVISO, aviso(texto, campo))
+    }
+
+    private var contei = ESPERANDO to false
 
     private fun aviso(texto: String, campo: Boolean = false, fica: Boolean = true): Notification {
         getSystemService(NotificationManager::class.java)

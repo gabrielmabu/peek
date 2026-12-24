@@ -58,7 +58,7 @@ class PrepararActivity : Pagina() {
         etapa(
             "Depuração por Wi-Fi",
             "1. Na tela que vai abrir, toque em “Depuração por Wi-Fi” (ou “sem fio”) e ligue.\n\n2. Nela, toque em “Parear dispositivo com código de pareamento” (não é o do código QR). Vai aparecer um " +
-                "código.\n\n3. Sem sair dali, puxe as notificações para baixo e digite o código na do Piko.",
+                "código.\n\n3. Sem sair dali, puxe as notificações para baixo e digite o código na do Piko. Se o campo não aparecer, toque na setinha do aviso.",
             true, "Abrir" to ::comecar,
         )
         if (PareadorServico.xiaomi()) {
