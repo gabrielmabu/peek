@@ -3,24 +3,8 @@ name: IA de verdade
 on:
   workflow_dispatch:
     inputs:
-      onde:
-        description: Qual Piko medir. No celular valem só os casos, com o Gemini
-        type: choice
-        options: [computador, celular]
-        default: computador
-      servico:
-        description: De quem é a chave
-        type: choice
-        options: [gemini, nvidia]
-        default: gemini
-      modelos:
-        description: "Modelos desse serviço, separados por espaço. Com a NVIDIA, juntos mostra o que iria para o Gemini"
-        default: Gemini
       casos:
-        description: "Só estes: prova decisao prova_de_olho prova_de_pressa exportar pedidos licoes cliques grade arquivos sala. No celular: pix saldo golpe mensagem... Vazio mede tudo"
-        default: ""
-      limite:
-        description: Segundos por resposta, para não esperar modelo lento. Vazio espera
+        description: "Só estes: pix saldo golpe mensagem... Vazio mede tudo"
         default: ""
 permissions:
   contents: read
@@ -28,36 +12,7 @@ env:
   PYTHONUTF8: "1"
   PYTHONUNBUFFERED: "1"
 jobs:
-  medir:
-    if: inputs.onde != 'celular'
-    # A prova usa uma tela simulada, e o Linux começa mais rápido.
-    runs-on: ${{ (startsWith(inputs.casos, 'prova') || inputs.casos == 'decisao') && 'ubuntu-24.04' || 'windows-latest' }}
-    environment: ${{ inputs.servico == 'nvidia' && 'NVIDIA_API_KEY' || 'GEMINI_API_KEY' }}  # onde está cada chave
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
-        with: { python-version: "3.13" }
-      - run: pip install -e ".[assistente]" pytest
-      - if: runner.os == 'Windows'
-        run: npm install -g agent-desktop@1.4.1
-      - name: Mede
-        shell: pwsh
-        run: |
-          if ($IsWindows) { Set-DisplayResolution -Width 1920 -Height 1080 -Force; Start-Sleep 2 }
-          $env:PIKO_PASTA = "$env:RUNNER_TEMP\piko"; mkdir $env:PIKO_PASTA | Out-Null
-          python tests/e2e/ia_real.py ($env:MODELOS -split '\s+')
-          exit $LASTEXITCODE
-        env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          IA_CHAVE: ${{ secrets.NVIDIA_API_KEY }}
-          IA_URL: ${{ inputs.servico == 'nvidia' && 'https://integrate.api.nvidia.com/v1' || '' }}
-          MODELOS: ${{ inputs.modelos }}
-          CASOS: ${{ inputs.casos }}
-          LIMITE: ${{ inputs.limite }}
-
   celular:
-    if: inputs.onde == 'celular'
     runs-on: ubuntu-24.04
     environment: GEMINI_API_KEY
     timeout-minutes: 50
