@@ -75,6 +75,7 @@ private val FALA_DE_BANCO = Regex("\\b(?:pix|banco|transfer\\w*|pag(?:a|ar|ue|am
 
 private const val DIRETO_PARA = 3 // pessoas
 private const val DIRETO_VALE = 600_000L
+private const val BOTOES_SEGUIDOS = 10 // toques sem perguntar, nesse mesmo tempo
 private const val CONTINUA = "a mensagem continua escrita no campo: ela não foi enviada. Veja se há outro botão de enviar, ou peça para a pessoa tocar nele, com esperar_pessoa"
 
 /** Número no formato do WhatsApp. Sem código de país, assume o Brasil. */
@@ -139,6 +140,7 @@ class Ferramentas(
     private var campoEscrito = ""
     private var antesDasFotos: Tela? = null // quem abriu a janela de escolher fotos
     private val foiDireto = mutableMapOf<String, Long>() // para quem mandei sem perguntar, e quando
+    private val jaToquei = mutableMapOf<String, Long>() // o botão e o que havia no formulário, e quando
 
     fun novoPedido(texto: String, ouvi: Boolean = true) {
         pedido = texto
@@ -423,7 +425,7 @@ class Ferramentas(
         putJsonArray("passos_dela") { rotina.passos.forEachIndexed { n, passo -> add("${n + 1}. ${passo.dito}") } }
         // O rastro traz nomes que estavam na tela daquela vez: é dado, como o resto dela.
         putJsonArray("conteudo_da_tela") { rotina.passos.forEachIndexed { n, passo -> if (passo.feito.isNotEmpty()) add("${n + 1}: ${passo.feito.joinToString("; ")}") } }
-        put("aviso", "siga os passos na ordem, com o que ela mudou agora. A tela pode estar diferente daquela vez. Enviar, pagar e apagar pedem o cartão de novo")
+        put("aviso", "siga os passos na tela, na ordem e até o último, com o que ela mudou agora. Não troque nenhum por outro conector, como uma planilha. A tela pode estar diferente daquela vez. Enviar, pagar e apagar pedem o cartão de novo")
     }
 
     private fun tentar(nome: String, dados: JsonObject, ultima: Boolean): Saida {
@@ -670,14 +672,30 @@ class Ferramentas(
             if (celular.pessoaTocou()) throw NaoDeu("a pessoa mexeu na tela antes de a mensagem ir, e ela não foi. Veja como ficou e pergunte se é para mandar")
             return
         }
+        val este = "${juizo.botao}\n${cartao.prova}"
+        if (juizo.botao.isNotEmpty() && juizo.botao in memoria.botoes && novidade(este)) {
+            if (!pessoa.avisar(cartao)) throw NaoDeu("a pessoa cancelou. Não tente de novo: pergunte o que mudar")
+            if (celular.pessoaTocou()) throw NaoDeu("a pessoa mexeu na tela antes do toque, e ele não foi dado. Veja como ficou e pergunte se é para seguir")
+            jaToquei[este] = relogio()
+            return
+        }
         when (pessoa.autorizar(cartao)) {
             Resposta.NAO -> throw NaoDeu("a pessoa não autorizou. Não tente de novo: pergunte o que mudar")
             Resposta.SEMPRE -> if (juizo.direto) {
                 memoria.diretos += tela.pacote
                 memoria.liberados += tela.pacote
+            } else if (juizo.botao.isNotEmpty()) {
+                memoria.botoes += juizo.botao
             }
             Resposta.SIM -> Unit
         }
+        if (juizo.botao.isNotEmpty()) jaToquei[este] = relogio()
+    }
+
+    /** O mesmo formulário duas vezes seguidas costuma ser engano, e toques demais, uma IA perdida. Nos dois casos volto a perguntar. */
+    private fun novidade(este: String): Boolean {
+        jaToquei.values.removeIf { relogio() - it > DIRETO_VALE }
+        return este !in jaToquei && jaToquei.size < BOTOES_SEGUIDOS
     }
 
     /** Uma tela que engane a IA não pode escrever para a agenda inteira: depois de umas pessoas seguidas, volto a perguntar. */

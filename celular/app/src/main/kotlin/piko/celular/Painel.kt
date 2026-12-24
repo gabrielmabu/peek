@@ -16,6 +16,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.text.InputType
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Display
 import android.view.Gravity
@@ -70,6 +71,7 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
         windowAnimations = android.R.style.Animation_Toast
     }
     private var aberto = false
+    private var largura = 480
     private var noAlto = false // o painel de agora pede: o teclado fica embaixo
     private val emCima get() = noAlto || naConversa
     private var fala: Pair<TextView, TextView>? = null // o texto e o botão, enquanto o painel é uma fala
@@ -169,7 +171,7 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
 
     private fun posicionar() = lugarDoQuadro.apply {
         val livre = livre()
-        width = minOf(livre.width() - servico.dp(24), servico.dp(480))
+        width = minOf(livre.width() - servico.dp(24), servico.dp(largura))
         gravity = (if (emCima) Gravity.TOP else Gravity.BOTTOM) or Gravity.CENTER_HORIZONTAL
         y = servico.dp(12) + if (emCima) livre.top - inteira().top else inteira().bottom - livre.bottom
     }
@@ -203,14 +205,27 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
         linha(botao("Parar", forte = false, parar), botao("Escrever", forte = true, escrever))
     }
 
-    /** O que a pessoa já ensinou nesta aula. `fala` é a pergunta de agora, ou como continuar. */
-    fun aula(nome: String, passos: List<String>, fala: String, apagar: () -> Unit, terminar: () -> Unit) = mostrar {
-        addView(texto("Aprendendo: $nome", 20f, forte = true))
-        val linhas = passos.mapIndexed { n, passo -> texto("${n + 1}. ${cortar(passo, 120)}", 17f).apply { setPadding(0, servico.dp(6), 0, 0) } }
+    /**
+     * O que a pessoa já ensinou nesta aula. `fala` é a pergunta de agora, ou como continuar. Pequeno, porque ela precisa ver o aplicativo por
+     * baixo: cabem o passo de agora e o de antes, e os outros se veem rolando.
+     */
+    fun aula(nome: String, passos: List<String>, fala: String, apagar: () -> Unit, terminar: () -> Unit) = mostrar(pequeno = true) {
+        addView(texto("Aprendendo: $nome", 15f, forte = true).apply { ateLinhas(1) })
+        val linhas = passos.mapIndexed { n, passo -> texto("${n + 1}. ${cortar(passo, 120)}", 15f, cor = if (n == passos.lastIndex) Color.WHITE else CLARO).apply {
+                ateLinhas(2)
+                setPadding(0, servico.dp(4), 0, 0)
+            }
+        }
         rolagem(*linhas.toTypedArray(), aoFim = true)
-        addView(texto(fala, 16f, cor = CLARO), margem(10))
+        if (fala.isNotEmpty()) addView(texto(fala, 15f, cor = CLARO), margem(4))
         val fim = botao("Terminar", forte = true, terminar)
-        if (passos.isEmpty()) linha(fim) else linha(botao("Apagar o último", forte = false, apagar), fim)
+        val botoes = if (passos.isEmpty()) listOf(fim) else listOf(botao("Apagar o último", forte = false, apagar), fim)
+        botoes.forEach {
+            it.minHeight = servico.dp(44)
+            it.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            it.setPadding(servico.dp(8), servico.dp(4), servico.dp(8), servico.dp(4))
+        }
+        linha(*botoes.toTypedArray(), cima = 8)
     }
 
     /** Em cima, para deixar livre o teclado do banco. */
@@ -264,7 +279,7 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
         if (BuildConfig.DEBUG) Espiao.cartao(cartao)
     }
 
-    /** Uma mensagem que vai sem perguntar. Devolve como contar os segundos: refazer o painel perderia um toque em “Cancelar”. */
+    /** Algo que vai sem perguntar. Devolve como contar os segundos: refazer o painel perderia um toque em “Cancelar”. */
     fun avisar(cartao: Cartao, cancelar: () -> Unit): (Long) -> Unit {
         val titulo = texto("", 21f, forte = true)
         mostrar {
@@ -272,12 +287,14 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
             rolagem(*cartao.detalhes.map { (rotulo, valor) -> detalhe(rotulo, valor, grande = false) }.toTypedArray())
             linha(botao("Cancelar", forte = false, cancelar))
         }
-        return { faltam -> titulo.text = "Envio em $faltam…" }
+        return { faltam -> titulo.text = cartao.contando(faltam) }
     }
 
-    private fun mostrar(emCima: Boolean = false, comTeclado: Boolean = false, montar: LinearLayout.() -> Unit) {
+    private fun mostrar(emCima: Boolean = false, comTeclado: Boolean = false, pequeno: Boolean = false, montar: LinearLayout.() -> Unit) {
         fala = null
         quadro.removeAllViews()
+        quadro.folga(if (pequeno) 12 else 20)
+        largura = if (pequeno) 320 else 480
         quadro.montar()
         noAlto = emCima
         posicionar()
@@ -459,11 +476,12 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
         init {
             orientation = VERTICAL
             background = fundo(CARTAO, servico.dp(24))
-            setPadding(servico.dp(20), servico.dp(18), servico.dp(20), servico.dp(18))
             // Outra janela por cima não pode fazer a pessoa tocar sem ver.
             filterTouchesWhenObscured = true
             accessibilityPaneTitle = "Piko"
         }
+
+        fun folga(n: Int) = setPadding(servico.dp(n), servico.dp(n - 2), servico.dp(n), servico.dp(n - 2))
 
         /** O dedo do Piko nunca responde ao próprio cartão. */
         override fun onInterceptTouchEvent(e: MotionEvent) = SystemClock.uptimeMillis() < dedoDoPikoAte
@@ -472,25 +490,30 @@ class Painel(private val servico: PikoServico, private val aoTocar: () -> Unit, 
             val dentro = LinearLayout(context).apply { orientation = VERTICAL }
             vistas.forEach { dentro.addView(it) }
             val rola = object : ScrollView(context) {
-                override fun onMeasure(largura: Int, altura: Int) = super.onMeasure(largura, MeasureSpec.makeMeasureSpec(livre().height() / if (aoFim) 4 else 2, MeasureSpec.AT_MOST))
+                override fun onMeasure(largura: Int, altura: Int) = super.onMeasure(largura, MeasureSpec.makeMeasureSpec(if (aoFim) servico.dp(84) else livre().height() / 2, MeasureSpec.AT_MOST))
             }
             if (aoFim) rola.post { rola.fullScroll(View.FOCUS_DOWN) } // o passo novo é o que interessa
             addView(rola.apply { addView(dentro) }, LayoutParams(-1, -2))
         }
 
-        fun linha(vararg botoes: View) {
+        fun linha(vararg botoes: View, cima: Int = 16) {
             val linha = LinearLayout(context)
             botoes.forEachIndexed { n, b ->
                 linha.addView(b, LayoutParams(0, -2, 1f).apply { if (n > 0) marginStart = servico.dp(10) })
             }
-            addView(linha, margem(16))
+            addView(linha, margem(cima))
         }
     }
 
     // `mostrar` monta dentro do quadro: estas duas só encaminham.
     private fun LinearLayout.rolagem(vararg vistas: View, aoFim: Boolean = false) = (this as Quadro).rolagem(*vistas, aoFim = aoFim)
 
-    private fun LinearLayout.linha(vararg botoes: View) = (this as Quadro).linha(*botoes)
+    private fun LinearLayout.linha(vararg botoes: View, cima: Int = 16) = (this as Quadro).linha(*botoes, cima = cima)
+
+    private fun TextView.ateLinhas(quantas: Int) {
+        maxLines = quantas
+        ellipsize = TextUtils.TruncateAt.END
+    }
 
     private fun margem(cima: Int) = LinearLayout.LayoutParams(-1, -2).apply { topMargin = servico.dp(cima) }
 

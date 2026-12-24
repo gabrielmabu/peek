@@ -176,6 +176,16 @@ e publicação nunca vão direto. Pagar e apagar continuam só com o seu dedo.
 O risco: se ele errar a pessoa e você não estiver olhando, a mensagem vai. Para desfazer, na tela do
 Piko, **Perguntar antes de enviar**.
 
+### Botão de rotina sem perguntar
+
+No cartão de **enviar, salvar, confirmar ou aprovar um formulário**, **Sempre, contando 3 segundos** vale para aquele botão,
+naquela página do site ou tela do aplicativo. Daí em diante, ele mostra o que foi preenchido, conta três segundos e toca.
+**Cancelar**, tocar no boneco ou mexer na tela impedem.
+
+Ele ainda pergunta quando há dinheiro na tela, quando o mesmo formulário vai de novo em seguida, depois de dez toques em dez
+minutos e quando não dá para saber em que página está. Apagar, publicar, aceitar termos e dar permissão nunca vão sozinhos.
+Para desfazer, na tela do Piko, **Voltar a perguntar isto**.
+
 ## Bancos
 
 Muitos bancos não abrem com um aplicativo destes ligado. O Piko não tenta enganar o banco nem se esconder: ele sai da

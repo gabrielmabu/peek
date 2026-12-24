@@ -1,5 +1,19 @@
 # Novidades
 
+## Piko para celular 0.5.4
+
+- **Botão de rotina sem perguntar toda vez.** Em enviar, salvar ou aprovar um formulário, o cartão ganhou **Sempre, contando
+  3 segundos**. Daí em diante, aquele botão, naquela página, só mostra o que foi preenchido, conta e toca. Dá para cancelar.
+  Dinheiro, apagar, publicar e aceitar termos continuam perguntando.
+- **O cartão de aprovar diz o que está sendo aprovado,** e não mais o que estava no alto da página.
+- **O Claude fica no celular.** Ele passa a saber que site e Chrome são os daqui, e que uma tarefa pedida pelo nome pode ser
+  uma rotina ensinada ao Piko, em vez de tentar o navegador do computador. As rotinas do computador são outra
+  coisa, e ele não deve misturar as duas.
+- **O Claude faz a rotina na tela, e até o fim.** Antes de uma tarefa do dia a dia, ele é orientado a procurar a rotina ensinada, a
+  perguntar se é no celular quando não há uma e não está claro, a
+  não gravar direto numa planilha por outro conector e a não parar antes do último passo.
+- **A lista de passos ficou pequena** e rola sozinha até o último, para você ver o aplicativo por baixo.
+
 ## Piko para celular 0.5.3
 
 - **Ensinar falando com o Claude.** Quando você dita a rotina na conversa dele, o Piko só anota e mostra a lista: não abre

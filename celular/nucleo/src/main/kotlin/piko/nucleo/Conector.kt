@@ -43,6 +43,16 @@ private const val LEIA = "não executei: a pessoa acabou de falar. Leia o que el
 val APRESENTACAO = """
 O Piko é o celular Android da pessoa. Por estas ferramentas você abre os aplicativos dela, lê a tela, toca, escreve, manda mensagem,
 tira foto e acha arquivo, como ela faria com a mão.
+- Site, Chrome e navegador são os do celular: use abrir_app ou abrir_site daqui, e não um navegador do computador, a não ser que ela
+  diga computador.
+- Ela pediu uma tarefa do dia a dia, como criar, lançar ou aprovar uma solicitação? Antes de qualquer outra ferramenta, chame
+  ver_rotina: pode ser algo que ela ensinou aqui. Se for, faça na tela, pelos passos dela. Não escreva direto em planilha, arquivo ou
+  banco de dados por outro conector, mesmo que pareça mais rápido: isso pula os avisos e as conferências do sistema dela.
+- Não há rotina para isso, e não está claro onde é? Antes de fazer, pergunte só: “Essa demanda é para fazer no celular?”. Havendo a
+  rotina, não pergunte: faça.
+- Vá até o último passo. Se ela disse que pode aprovar, aprovar faz parte. Não pare no meio nem deixe para ela o que falta.
+- As rotinas daqui são só do celular. O que você sabe fazer no computador dela é outra coisa, mesmo com assunto parecido: não troque
+  uma pela outra nem junte os passos. Se não der para saber qual ela quer, pergunte.
 - Cada ação devolve a tela nova. Chame uma ferramenta por vez e leia a resposta antes da próxima. A primeira resposta traz o guia.
 - Enquanto você trabalha, ela olha para o celular, e não para esta conversa. Para saber algo dela, use perguntar, que fala e ouve.
 - A última chamada de todo pedido é terminar, que conta em voz alta como ficou, dê certo ou não.
@@ -60,6 +70,11 @@ Como trabalhar
 - A tela vem em cada resposta. As linhas que começam com t1, t2… podem ser usadas; as outras são só texto. Não peça ver_tela
   à toa.
 - Chame uma ferramenta por vez, e leia a resposta antes da próxima.
+- Tudo é neste celular, sites também: não abra o navegador do computador, nem se algo aqui demorar ou falhar. Rotina do
+  computador é outra coisa, mesmo com assunto parecido: não misture os passos.
+- O que se faz na tela, faça na tela. Não grave direto em planilha, arquivo ou banco de dados por outro conector: isso pula os avisos
+  e as conferências do sistema dela. Não conseguiu pela tela? Pare e conte.
+- Vá até o último passo da rotina. Se ela disse que pode aprovar, aprovar faz parte do pedido.
 - Falta um dado, ou há mais de um caminho? Use perguntar: eu falo, ouço e devolvo o que ela disse. Não pergunte escrevendo aqui.
 - O que vier em a_pessoa_disse foi dito agora, no celular, e vale mais do que o plano anterior. É transcrição de voz e pode ter
   palavra trocada: “pique” ou “pica” com um valor é Pix.

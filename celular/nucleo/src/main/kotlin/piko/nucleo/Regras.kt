@@ -30,15 +30,28 @@ class Cartao(
     /** O mesmo cartão, com esta linha antes das outras, se ela já não estiver lá. */
     fun com(linha: Pair<String, String>) =
         if (linha in detalhes) this else Cartao(titulo, listOf(linha) + detalhes, avisos, soToque, sim, sempre, prova)
+
+    /** O título enquanto conto os segundos, quando não preciso perguntar. */
+    fun contando(faltam: Long) = if (titulo.startsWith(TOCAR)) "Toco em ${titulo.removePrefix(TOCAR).removeSuffix("?")} em $faltam…" else "Envio em $faltam…"
+
+    /** O que o registro diz depois da contagem. */
+    fun contado(foi: Boolean): String {
+        val botao = titulo.takeIf { it.startsWith(TOCAR) }?.removePrefix(TOCAR)?.removeSuffix("?") ?: return if (foi) "Mandei sem perguntar" else "Ia mandar sem perguntar, e não fui"
+        return if (foi) "Toquei em $botao sem perguntar" else "Ia tocar em $botao sem perguntar, e não fui"
+    }
+
+    private companion object {
+        const val TOCAR = "Tocar em "
+    }
 }
 
 /**
  * `conclui`: depois disto, algo ficou feito. `paga`: e foi dinheiro. `mensagem` é o texto que sai do campo quando dá certo. `direto`: a
- * pessoa pode deixar mensagens assim irem sem perguntar.
+ * pessoa pode deixar mensagens assim irem sem perguntar. `botao`: ela pode deixar este botão, neste lugar, e isto é o que o reconhece.
  */
 class Juizo(
     val peso: Peso, val motivo: String = "", val cartao: Cartao? = null, val operacao: Operacao? = null, val conclui: Boolean = false,
-    val paga: Boolean = false, val mensagem: String = "", val direto: Boolean = false,
+    val paga: Boolean = false, val mensagem: String = "", val direto: Boolean = false, val botao: String = "",
 )
 
 /** Um pagamento na tela: quanto e para quem. `fixo` é o valor escrito, e não o que ainda está num campo. */
@@ -186,6 +199,11 @@ private val DELICADA = Regex(
 )
 private val LEGENDA = Regex("\\b(?:legenda|caption)\\b")
 private val ENDERECO = Regex("(?i)https?:|\\bwww\\.|\\w\\.(?:com|net|org|br|app|link|ly|me|io|co|gl|shop|site|online|info|xyz)\\b")
+
+/** O que se repete no trabalho: mandar, guardar ou aprovar um formulário. Publicar, aceitar termos, ligar e o resto sempre perguntam. */
+private val DE_ROTINA = Regex("^(?:enviar|salvar|gravar|confirmar|concluir|finalizar|aprovar|solicitar|registrar|cadastrar)(?: \\w+){0,3}$")
+private val NUNCA_DE_ROTINA = Regex("\\b(?:exclu|cancel|remo[cv]|assin|contrat|compr|pag|senha|acesso|permiss|conta|termo|public|post|todos|todas|tudo)\\w*")
+private const val VIZINHOS = 5
 
 /** O banco fecha ou avisa quando há um assistente ligado. É direito dele. */
 private val RECUSA = Regex(
@@ -462,7 +480,7 @@ object Regras {
 
     private fun semDinheiro(tela: Tela, item: Item?, gesto: Gesto, dito: String, limpo: String, pista: String): Juizo {
         val nome = item?.nome.orEmpty()
-        if (gesto == Gesto.ENTER) return if (item != null && ehBusca(item)) Juizo(Peso.LIVRE) else envio(tela, "Enviar")
+        if (gesto == Gesto.ENTER) return if (item != null && ehBusca(item)) Juizo(Peso.LIVRE) else envio(tela, null, "Enviar")
         if (gesto == Gesto.ARRASTAR && !DESLIZE.containsMatchIn(tela.normal)) return Juizo(Peso.LIVRE)
         if (item?.tipo == Tipo.CAMPO) return Juizo(Peso.LIVRE)
         val classe = when {
@@ -479,11 +497,11 @@ object Regras {
             Classe.NADA -> {
                 // Um desenho sem nome, com texto escrito esperando: pode ser o botão de enviar.
                 val pendente = tela.itens.any { it.tipo == Tipo.CAMPO && it.valor.length > 1 && !ehBusca(it) }
-                if (limpo.isEmpty() && pendente) envio(tela, dito.ifEmpty { "Tocar no botão sem nome" }) else Juizo(Peso.LIVRE)
+                if (limpo.isEmpty() && pendente) envio(tela, null, dito.ifEmpty { "Tocar no botão sem nome" }) else Juizo(Peso.LIVRE)
             }
             Classe.APAGA, Classe.INSTALA -> Juizo(Peso.TOQUE, cartao = semVolta(tela, nome.ifEmpty { dito }, classe), conclui = true)
             Classe.PAGA -> compra(tela, nome.ifEmpty { dito })
-            Classe.GRAVA -> if (temValor) compra(tela, nome.ifEmpty { dito }) else envio(tela, nome.ifEmpty { dito.ifEmpty { pista } })
+            Classe.GRAVA -> if (temValor) compra(tela, nome.ifEmpty { dito }) else envio(tela, item.takeIf { gesto == Gesto.TOCAR }, nome.ifEmpty { dito.ifEmpty { pista } })
         }
     }
 
@@ -503,7 +521,7 @@ object Regras {
         return Juizo(Peso.TOQUE, cartao = cartao, operacao = operacao, conclui = true, paga = true)
     }
 
-    private fun envio(tela: Tela, nome: String): Juizo {
+    private fun envio(tela: Tela, item: Item?, nome: String): Juizo {
         val mensagem = conversa(tela) && inteiras("enviar", "send", "mandar").containsMatchIn(normalizar(nome))
         val escritos = tela.itens.filter { it.tipo == Tipo.CAMPO && it.valor.isNotEmpty() && !ehBusca(it) }
         val detalhes = mutableListOf<Pair<String, String>>()
@@ -513,8 +531,9 @@ object Regras {
             escritos.forEach { detalhes += (if (escritos.size == 1) "Mensagem" else it.nome.ifEmpty { "Texto" }) to cortar(it.valor, 400) }
         } else {
             detalhes += "Aplicativo" to tela.app
-            detalhes += naTela(tela)
+            detalhes += naTela(tela, item)
         }
+        val botao = if (mensagem || item == null) "" else deRotina(tela, item)
         val campo = if (mensagem) escritos.singleOrNull() else null
         // Há bancos que fazem Pix por mensagem: ali, uma frase enviada pode mover dinheiro.
         val banco = comBanco(tela)
@@ -525,10 +544,42 @@ object Regras {
             avisos = if (banco) listOf("A conversa é com um banco. Uma mensagem aqui pode mover dinheiro.") else emptyList(),
             soToque = banco,
             sim = if (mensagem) "Enviar" else cortar(nome, 24),
-            sempre = if (direto) "Enviar sempre no ${cortar(tela.app, 20)}" else "",
-            prova = (if (mensagem && !tela.topoIncerto) tela.topo else "") + escritos.joinToString { it.valor },
+            sempre = if (direto) "Enviar sempre no ${cortar(tela.app, 20)}" else if (botao.isNotEmpty()) "Sempre, contando 3 segundos" else "",
+            // Num formulário, vale tudo o que o cartão mostrou: na fila de aprovações, a linha pode andar enquanto ela decide.
+            prova = (if (mensagem && !tela.topoIncerto) tela.topo else "") + escritos.joinToString { it.valor } +
+                if (mensagem) "" else naTela(tela, item).joinToString { it.second },
         )
-        return Juizo(if (banco) Peso.TOQUE else Peso.VOZ, cartao = cartao, conclui = true, mensagem = campo?.valor.orEmpty(), direto = direto)
+        return Juizo(if (banco) Peso.TOQUE else Peso.VOZ, cartao = cartao, conclui = true, mensagem = campo?.valor.orEmpty(), direto = direto, botao = botao)
+    }
+
+    /**
+     * O que reconhece este botão neste lugar, se a pessoa puder deixar que eu o toque sozinho. Só o que manda, guarda ou aprova um
+     * formulário, num lugar que dá para reconhecer, e com o cartão mostrando do que se trata. Na dúvida, vazio: eu pergunto.
+     */
+    private fun deRotina(tela: Tela, item: Item): String {
+        val limpo = normalizar(item.nome)
+        if (item.tipo != Tipo.BOTAO || !DE_ROTINA.matches(limpo) || NUNCA_DE_ROTINA.containsMatchIn(limpo)) return ""
+        if (conversa(tela) || AJUSTES.containsMatchIn(tela.pacote) || pedeSenha(tela) || naTela(tela, item, soPerto = true).isEmpty()) return ""
+        if (perto(tela, item).any { classe(it) == Classe.APAGA || classe(it) == Classe.PAGA || classe(it) == Classe.INSTALA }) return ""
+        val lugar = lugar(tela)
+        return if (lugar.isEmpty()) "" else "${tela.pacote}\n$lugar\n$limpo"
+    }
+
+    /** Em que página do site, pela barra do navegador, ou em que tela do aplicativo. Vazio se não dá para saber. */
+    private fun lugar(tela: Tela): String {
+        if (!navegador(tela.pacote)) return if (tela.topoIncerto) "" else normalizar(tela.topo)
+        // O nome interno vem com o do navegador na frente. O que é da página não tem isso.
+        val barra = tela.itens.firstOrNull { it.no.recurso.startsWith("${tela.pacote}:id/") && ENDERECO.containsMatchIn(it.valor.ifEmpty { it.nome }) }
+        val site = barra?.let { it.valor.ifEmpty { it.nome } }.orEmpty().trim().removePrefix("https://").substringBefore('?').substringBefore('#').trimEnd('/')
+        return site.takeUnless { it.any(Char::isWhitespace) || it.startsWith("http:") || '…' in it }.orEmpty()
+    }
+
+    /** Os textos logo acima do botão, até o botão igual da linha de cima: numa fila, dizem de quem ele é. */
+    private fun perto(tela: Tela, item: Item): List<String> {
+        val onde = tela.itens.indexOfFirst { it === item }
+        if (onde < 0) return emptyList()
+        return tela.itens.take(onde).takeLastWhile { it.tipo != Tipo.BOTAO || normalizar(it.nome) != normalizar(item.nome) }
+            .filter { it.tipo == Tipo.TEXTO && it.nome.length > 1 }.map { it.nome }.takeLast(VIZINHOS)
     }
 
     /** Uma mensagem simples, numa conversa, para alguém que dá para ver quem é. Legenda leva uma foto junto, e o cartão não mostra a foto. */
@@ -540,11 +591,12 @@ object Regras {
     }
 
     /** O que está escrito em volta, para a pessoa saber do que se trata. */
-    private fun naTela(tela: Tela): List<Pair<String, String>> {
+    private fun naTela(tela: Tela, item: Item? = null, soPerto: Boolean = false): List<Pair<String, String>> {
         val campos = tela.itens.filter { it.preenche && it.valor.isNotEmpty() && !ehBusca(it) }
             .map { cortar(it.nome.ifEmpty { "Escrito" }, 30) to cortar(it.valor, 160) }.take(6)
         if (campos.isNotEmpty()) return (if (tela.topo.isEmpty()) emptyList() else listOf("Tela" to cortar(tela.topo, 80))) + campos
-        val textos = tela.itens.filter { it.tipo == Tipo.TEXTO }.map { it.nome }.filter { it.length > 1 }.take(4)
+        val vizinhos = item?.let { perto(tela, it) }.orEmpty()
+        val textos = vizinhos.ifEmpty { if (soPerto) emptyList() else tela.itens.filter { it.tipo == Tipo.TEXTO }.map { it.nome }.filter { it.length > 1 }.take(4) }
         return if (textos.isEmpty()) emptyList() else listOf("Na tela" to cortar(textos.joinToString(". "), 200))
     }
 

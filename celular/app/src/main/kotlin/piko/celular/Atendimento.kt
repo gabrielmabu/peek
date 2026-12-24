@@ -428,7 +428,7 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
     private fun descansar() {
         principal.removeCallbacks(fecha)
         painel.mascote.estado = Mascote.Estado.REPOUSO
-        if (aula != null && acordado) mostrarAula(if (conversa.conector.falaLa) "Fale com o Claude, e eu anoto aqui." else "Toque em mim para dizer o próximo passo.") else painel.fechar()
+        if (aula != null && acordado) mostrarAula(if (aula?.second?.isNotEmpty() == true) "" else if (conversa.conector.falaLa) "Fale com o Claude, e eu anoto aqui." else "Toque em mim para dizer o próximo passo.") else painel.fechar()
     }
 
     // --- o que ela agendou ---

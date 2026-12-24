@@ -217,6 +217,7 @@ PAGINAS = {
     "/meio": QUADRO.format(f"http://127.0.0.1:{PORTA}/dentro"),
     "/dentro": (Path(__file__).parent / "formulario.html").read_text(encoding="utf-8"),
 }
+PAGINAS["/demanda"] = PAGINAS["/dentro"].replace("Enviar pedido", "Enviar demanda")
 enviados = []
 chamados = []  # as vezes em que o Piko chamou o Claude do plano: a ficha, e o que foi junto
 
@@ -680,13 +681,15 @@ def ditado_ao_claude(pessoa, claude):
         toque(cartao["botoes"]["Pode"])
     conferir("a aula começa sem esperar a pessoa", "comecei a anotar" in volta.result(20))
     conferir("e perguntar é na conversa", "Pergunte aqui" in claude.usar("perguntar", pergunta="E agora?"))
+    comeco = pessoa.painel("Terminar", 20)
+    conferir("manda falar com o Claude", comeco and "Fale com o Claude" in " ".join(comeco["textos"]))
     claude.usar("anotar_passo", dito="abre o Mensageiro Fictício")
     claude.usar("abrir_app", nome="Mensageiro Fictício")
     lista = pessoa.painel("Apagar o último", 20)
     fotografar("ditado-lista")
     escrito = " ".join(lista["textos"]) if lista else ""
     conferir("a lista mostra o passo", "1. abre o Mensageiro Fictício" in escrito)
-    conferir("e manda falar com o Claude", "Fale com o Claude" in escrito)
+    conferir("e a lista deixa ver o aplicativo", lista and lista["altura"] < 230)
     pessoa.desde = len(pessoa.diario.linhas)
     toque(lista["botoes"]["Terminar"])
     conferir("o botão guarda a rotina", "com 1 passo" in (pessoa.terminar() or ""))
@@ -868,6 +871,7 @@ def navegador():
         "org.chromium.chrome" if "org.chromium.chrome" in celular("pm", "list", "packages") else "com.android.chrome"
     )
     opcoes = "_ --disable-fre --no-first-run --no-default-browser-check --site-per-process"
+    opcoes += f' --host-resolver-rules="MAP {SITE} 10.0.2.2"'
     adb(
         "shell", f"echo '{opcoes}' > /data/local/tmp/chrome-command-line; chmod 644 /data/local/tmp/chrome-command-line"
     )
@@ -875,6 +879,61 @@ def navegador():
     celular("pm", "grant", pacote, "android.permission.POST_NOTIFICATIONS")
     adb("reverse", f"tcp:{PORTA}", f"tcp:{PORTA}")
     return pacote
+
+
+SITE = "demandas.exemplo.com"
+
+
+def botao_de_rotina(pessoa):
+    """Depois do “sempre” dela, o botão deste formulário só conta os segundos. Repetido ou cancelado, não vai."""
+    onde = f"http://{SITE}:{PORTA}/demanda"
+    celular("am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", onde, "-p", navegador())
+    time.sleep(8)
+    enviados.clear()
+    respostas = []
+
+    def mandar(quantidade):
+        def passos():
+            yield escrever("Quantidade", quantidade)
+            respostas.append((yield tocar("Enviar demanda")))
+            yield "Pronto."
+
+        pessoa.pedir(f"Na página do Chrome, manda a demanda com {quantidade}", passos())
+
+    mandar("50")
+    cartao = pessoa.cartao()
+    fotografar("rotina-cartao")
+    sempre = cartao and cartao["botoes"].get("Sempre, contando 3 segundos")
+    conferir("o cartão do formulário oferece o sempre", sempre and not enviados)
+    toque(sempre)
+    pessoa.terminar()
+    conferir("com o toque dela, foi", len(enviados) == 1)
+
+    comeco = len(pessoa.diario.linhas)
+    mandar("60")
+    aviso = pessoa.painel("Cancelar", 60)
+    fotografar("rotina-aviso")
+    conferir("agora só conta, com o que foi preenchido", aviso and "60" in aviso["textos"])
+    pessoa.terminar()
+    conferir("e vai sozinho", len(enviados) == 2 and "|60|" in enviados[1])
+    conferir("sem cartão", not pessoa.diario.procurar("PikoTeste", lambda t: t["tipo"] == "cartao", comeco))
+
+    recado("--el", "aviso", "20")  # o emulador é lento para tocar em três segundos
+    mandar("70")
+    toque(pessoa.painel("Cancelar", 60)["botoes"]["Cancelar"])
+    pessoa.terminar()
+    conferir("cancelou, e não foi", len(enviados) == 2 and "cancelou" in respostas[-1])
+    recado("--el", "aviso", "3")
+
+    mandar("60")
+    cartao = pessoa.cartao()
+    conferir("o mesmo formulário de novo pergunta", cartao and len(enviados) == 2)
+    pessoa.recusar(cartao)
+    pessoa.terminar()
+    onde = botao_da_pagina(pessoa, "Voltar a perguntar isto")
+    fotografar("rotina-guardada")
+    toque(onde)
+    time.sleep(1)
 
 
 def pagina(pessoa):
@@ -2009,7 +2068,20 @@ def entregue(_):
 # Uma parte não depende da outra: no GitHub, cada uma roda num celular, ao mesmo tempo.
 PARTES = {
     "banco": [pix, pix_deslizando, pix_negado, golpe, correcao, escondido],
-    "apps": [mensagem, direto, conector, falado, deitado, imagem, pessoa_no_meio, fotos, pagina, foto, arquivo],
+    "apps": [
+        mensagem,
+        direto,
+        conector,
+        falado,
+        deitado,
+        imagem,
+        pessoa_no_meio,
+        fotos,
+        pagina,
+        botao_de_rotina,
+        foto,
+        arquivo,
+    ],
     "novidades": [preparar_celular, ensinar, agendar, lista_longa, notificacoes, atualiza],
     # os últimos no fim: eles desligam o Piko, e um troca o aplicativo de teste pelo que a pessoa instala
     "resto": [

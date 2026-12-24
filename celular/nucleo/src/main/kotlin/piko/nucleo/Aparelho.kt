@@ -147,6 +147,9 @@ interface Memoria {
     /** Em quais aplicativos a mensagem vai sem perguntar. Só o dedo da pessoa, no cartão, põe um aqui. */
     var diretos: Set<String>
 
+    /** Os botões que toco depois de contar três segundos: o lugar e o nome, como em `Juizo.botao`. Também só o dedo dela põe um aqui. */
+    var botoes: Set<String>
+
     /** O Piko se desliga quando este aplicativo abre? Vale a escolha da pessoa, ou a recusa que ele viu. O resto segue a regra. */
     var desligo: Map<String, Boolean>
 

@@ -79,7 +79,7 @@ class Relator(
 
     @Synchronized
     fun avisou(cartao: Cartao, foi: Boolean) {
-        linhas += "${if (foi) "Mandei sem perguntar" else "Ia mandar sem perguntar, e não fui"}. ${detalhes(cartao)}"
+        linhas += "${cartao.contado(foi)}. ${detalhes(cartao)}"
     }
 
     private fun detalhes(cartao: Cartao) = discreto(cartao.detalhes.joinToString(", ") { (nome, valor) -> "$nome: ${cortar(valor, 80)}" })
