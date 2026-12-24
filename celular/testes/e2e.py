@@ -1132,6 +1132,9 @@ def boneco(pessoa):
     fotografar("boneco-opcao")
     celular("input", "keyevent", "KEYCODE_HOME")
     time.sleep(1)
+    limite = time.monotonic() + 15
+    while boneco_a_vista() and time.monotonic() < limite:  # a última fala, que ainda estava aberta, fecha sozinha
+        time.sleep(1)
     fotografar("boneco-escondido")
     conferir("escondeu, e continua ligado", not boneco_a_vista() and ligado())
     pessoa.pedir("que horas são", iter(()))
@@ -1482,7 +1485,7 @@ def preparar_celular(pessoa):
     tocar_na_tela(r"^depuração (por|sem) (wi-?fi|fio)$", menos=PIKO)
     time.sleep(2)
     fotografar("preparar-wifi")
-    conferir("chegou ao pareamento do Android", tocar_na_tela("parear.*código", menos=PIKO))
+    conferir("chegou ao pareamento do Android", tocar_na_tela("parear.*código de pareamento", menos=PIKO))
     _, codigo = achar_na_tela(r"^\d{6}$")
     conferir("o Android mostra o código", codigo)
     time.sleep(6)
@@ -1785,7 +1788,7 @@ def entregue(_):
 PARTES = {
     "banco": [pix, pix_deslizando, pix_negado, golpe, correcao, escondido],
     "apps": [mensagem, direto, conector, falado, deitado, imagem, pessoa_no_meio, fotos, pagina, foto, arquivo],
-    "novidades": [ensinar, agendar, preparar_celular, atualiza],
+    "novidades": [preparar_celular, ensinar, agendar, atualiza],
     # os últimos no fim: eles desligam o Piko, e um troca o aplicativo de teste pelo que a pessoa instala
     "resto": [
         fechar,

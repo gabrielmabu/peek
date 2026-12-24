@@ -65,6 +65,14 @@ class CamposTeste {
     }
 
     @Test
+    fun `lista que demora a rolar tambem e lida ate o fim`() {
+        lista(listOf("Troca de peça", "Retirada"), listOf("Devolução", "Conserto"))
+        val rolou = celular.efeitos.getValue("rolar")
+        celular.efeitos["rolar"] = { celular.aoDormir = { rolou(); celular.aoDormir = {} } }
+        assertEquals("escolhi “Conserto”", escrever("Tipo", "Conserto").feito)
+    }
+
+    @Test
     fun `lista que nao abre pede a pessoa, sem repetir para sempre`() {
         val saida = escrever("Tipo", "Retirada")
         assertTrue("nada abriu" in saida.erroDito && "esperar_pessoa" in saida.erroDito, saida.erroDito)

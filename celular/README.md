@@ -44,8 +44,8 @@ o Piko não tem como tirá-los.
 
 Abra o Piko e toque em **Preparar o celular**. A tela mostra um passo por vez e pula o que já está feito:
 
-1. **Depuração por Wi-Fi.** O Piko abre o ajuste, você toca em **Parear dispositivo com código** e digita o código na
-   notificação dele. É o que o deixa voltar sozinho depois do banco e se atualizar. No fim, ele desliga a depuração.
+1. **Depuração por Wi-Fi.** O Piko abre o ajuste, você toca em **Parear dispositivo com código de pareamento**
+   (não no do código QR) e digita o código na notificação dele. É o que o deixa voltar sozinho depois do banco e se atualizar. No fim, ele desliga a depuração.
 2. **Ver e tocar na tela.** Com o passo anterior feito, é um toque.
 
 Se as **Opções do desenvolvedor** estiverem escondidas, há uma etapa antes: tocar sete vezes no número da versão do

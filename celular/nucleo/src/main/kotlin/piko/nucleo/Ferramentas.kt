@@ -812,8 +812,12 @@ class Ferramentas(
                 val lista = agora.itens.filter { it.tipo == Tipo.LISTA }.maxByOrNull { it.no.caixa.altura } ?: break
                 if (!celular.rolar(lista.no, direcao)) break
                 celular.esperarQuieta()
-                val depois = ler()
-                if (depois.forma == agora.forma) break
+                var depois = ler()
+                if (depois.forma == agora.forma) { // o fim, ou a lista ainda não contou que rolou
+                    celular.dormir(900)
+                    depois = ler()
+                    if (depois.forma == agora.forma) break
+                }
                 agora = depois
             }
         }

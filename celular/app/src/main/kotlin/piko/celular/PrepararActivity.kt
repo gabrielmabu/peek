@@ -57,7 +57,7 @@ class PrepararActivity : Pagina() {
         if (PareadorServico.ultimoErro.isNotEmpty()) etapa("Ainda não deu", PareadorServico.ultimoErro, false)
         etapa(
             "Depuração por Wi-Fi",
-            "1. Na tela que vai abrir, toque em “Depuração por Wi-Fi” (ou “sem fio”) e ligue.\n\n2. Nela, toque em “Parear dispositivo com código”. Vai aparecer um " +
+            "1. Na tela que vai abrir, toque em “Depuração por Wi-Fi” (ou “sem fio”) e ligue.\n\n2. Nela, toque em “Parear dispositivo com código de pareamento” (não é o do código QR). Vai aparecer um " +
                 "código.\n\n3. Sem sair dali, puxe as notificações para baixo e digite o código na do Piko.",
             true, "Abrir" to ::comecar,
         )

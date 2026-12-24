@@ -40,6 +40,9 @@ O [LEIA-ME](README.md) conta o que o aplicativo faz. As regras de código e de p
 - Item 4: `Ensino.kt`, com `EnsinoTeste` e o cenário `ensinar`. `ponte/ferramentas.json` já tem as duas novas (a ponte só publica no fim).
 - Item 5: `Agenda.kt` no núcleo e no aplicativo, com `AgendaTeste` e o cenário `agendar`. O sim dado ao agendar vale para aquele texto e aquela pessoa, uma
   vez; atrasou mais de 12 horas, não vai. Ferramentas novas: `agendar` e `agendados` (32 no total).
+- Item 7: LEIA-ME para quem nunca viu o Piko, CHANGELOG e SECURITY.
+- O boneco tapava o “Instalar” do Android: agora some enquanto o Android pergunta se instala ou permite algo.
+- **Ponte:** falta apontar o serviço do Render para este ramo (Settings > Branch), senão o Claude não vê as ferramentas novas.
 
 **A próxima versão é a 0.4.0 (`versionCode` 4), nesta ordem** (lista fechada com a pessoa em 24/12):
 
@@ -184,7 +187,7 @@ Ideia dela, **falta o sim**. O computador do trabalho ela já faz com o Claude. 
 
 ### 7. Tirar o que é temporário
 
-`voz.yml`, o passo "Fotos pequenas no registro" e o `python3-pil` do `celular.yml`, e este arquivo. `ia-real.yml` gasta a chave da
+Falta só este arquivo. As fotos no registro ficaram, mas só de cenário que falha, sem passo nem biblioteca a mais. `ia-real.yml` gasta a chave da
 pessoa: nunca rodar sem o sim dela.
 
 ## A assinatura
@@ -217,14 +220,14 @@ ruff format --line-length 120 celular/testes celular/ponte && ruff check --line-
 python3 -m unittest celular/ponte/teste_ponte.py
 ```
 
-São 250 testes no núcleo e 14 na ponte, todos passando; o lint dá dois avisos conhecidos. Precisa de Java 21 e do SDK 36. Os
-emuladores só rodam no GitHub. No registro de cada um, as fotos vêm em linhas `FOTO nome base64`:
+São 296 testes no núcleo e 14 na ponte, todos passando; o lint dá dois avisos conhecidos. Precisa de Java 21 e do SDK 36. Os
+emuladores só rodam no GitHub. Quando um cenário falha, as fotos dele vêm no registro, em linhas `FOTO nome base64`:
 
 ```
 gh api "repos/gabrielmabu/piko/actions/runs/NUMERO/jobs?per_page=20" --jq '.jobs[] | "\(.id) \(.name) \(.conclusion)"'
 gh api repos/gabrielmabu/piko/actions/jobs/ID/logs | sed 's/^[0-9T:.Z-]* //' > parte.log
 grep -E "^=== |certo:|ERRADO|^Falhou|^Tudo certo" parte.log
-grep '^FOTO ' parte.log | while read -r _ nome dados; do echo "$dados" | base64 -d > "$nome.jpg"; done
+grep '^FOTO ' parte.log | while read -r _ nome dados; do echo "$dados" | base64 -d > "$nome.png"; done
 ```
 
 ## O que dizer com franqueza na entrega

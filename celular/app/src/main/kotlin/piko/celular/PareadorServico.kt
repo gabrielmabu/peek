@@ -140,7 +140,7 @@ class PareadorServico : Service() {
             .createNotificationChannel(NotificationChannel("preparar", "Preparar o celular", NotificationManager.IMPORTANCE_HIGH))
         val abre = PendingIntent.getActivity(this, 1, Intent(this, PrepararActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
         val aviso = Notification.Builder(this, "preparar").setSmallIcon(R.drawable.mascote_liso).setContentTitle("Preparar o celular").setContentText(texto)
-            .setStyle(Notification.BigTextStyle().bigText(texto)).setContentIntent(abre).setOngoing(fica).setAutoCancel(!fica)
+            .setStyle(Notification.BigTextStyle().bigText(texto)).setContentIntent(abre).setGroup("preparar").setOngoing(fica).setAutoCancel(!fica)
         if (Build.VERSION.SDK_INT >= 31) aviso.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
         if (campo) {
             // O Android escreve o que a pessoa digitou dentro deste pedido, e por isso ele precisa poder mudar.
@@ -210,7 +210,7 @@ class PareadorServico : Service() {
         private const val DE_PAREAR = "_adb-tls-pairing._tcp"
         private const val DE_ENTRAR = "_adb-tls-connect._tcp"
         private const val DESISTE = 10 * 60_000L
-        private const val ESPERANDO = "Em “Depuração por Wi-Fi”, toque em “Parear dispositivo com código”. O campo para digitar aparece aqui."
+        private const val ESPERANDO = "Em “Depuração por Wi-Fi”, toque em “Parear dispositivo com código de pareamento”, e não no do código QR. O campo para digitar aparece aqui."
 
         /** O que não deu certo da última vez, para a tela contar. */
         var ultimoErro = ""
