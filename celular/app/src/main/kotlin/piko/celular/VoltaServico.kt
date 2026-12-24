@@ -123,7 +123,7 @@ class VoltaServico : Service() {
                 .createNotificationChannel(NotificationChannel("voltar", "Ligar o Piko de novo", NotificationManager.IMPORTANCE_LOW))
             val abre = PendingIntent.getActivity(contexto, 0, Intent(contexto, InicioActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
             val aviso = Notification.Builder(contexto, "voltar").setSmallIcon(R.drawable.mascote_liso).setContentTitle("Estou desligado").setContentText(volta)
-                .setContentIntent(abre)
+                .setContentIntent(abre).setGroup("voltar")
             if (!agora) return aviso.setAutoCancel(true).build()
             if (Build.VERSION.SDK_INT >= 31) aviso.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
             val liga = PendingIntent.getService(contexto, 0, Intent(contexto, VoltaServico::class.java).setAction(AGORA), PendingIntent.FLAG_IMMUTABLE)

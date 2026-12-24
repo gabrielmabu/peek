@@ -184,8 +184,9 @@ object Atualiza {
     fun avisar(contexto: Context, titulo: String, texto: String, abre: PendingIntent) {
         val avisos = contexto.getSystemService(NotificationManager::class.java)
         avisos.createNotificationChannel(NotificationChannel(CANAL, "Versão nova", NotificationManager.IMPORTANCE_LOW))
+        // Com grupo próprio, o Android não a esconde junto dos outros avisos do Piko.
         val aviso = Notification.Builder(contexto, CANAL).setSmallIcon(R.drawable.mascote_liso).setContentTitle(titulo).setContentText(texto)
-            .setContentIntent(abre).setAutoCancel(true).build()
+            .setContentIntent(abre).setGroup("atualiza").setAutoCancel(true).build()
         avisos.notify(AVISO, aviso)
     }
 }
