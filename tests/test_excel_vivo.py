@@ -306,16 +306,62 @@ def test_atualiza_o_que_vem_de_fora_uma_vez_cada(excel):
     assert x.atualizar() == 3 and (digitada.vezes, ligada.vezes, memoria.vezes) == (0, 1, 1)
 
 
+def test_atualiza_a_consulta_que_tambem_vai_para_o_modelo_de_dados(excel):
+    """É assim a aba ETL de uma rotina de verdade: para ela, o Excel responde que não há QueryTable."""
+    import excel_com
+
+    app, x = excel(*VENDAS)
+    do_modelo, de_xml = excel_com.Tabela(app.folha, (1, 1, 4, 2), 4), excel_com.Tabela(app.folha, (6, 1, 9, 2), 2)
+    app.folha.tabelas = [do_modelo, de_xml]
+    assert x.atualizar() == 1 and do_modelo.vezes == 1
+    app.folha.tabelas = [de_xml]
+    assert x.atualizar() == 0  # não finge que atualizou o que não sabe atualizar
+
+
+def test_dinamica_atualiza_sem_refazer_as_contas_no_caminho(excel, monkeypatch):
+    import excel_com
+
+    app, x = excel(*VENDAS)
+    memoria, viu = excel_com.Memoria(1), []
+    app.folha.dinamicas = [excel_com.Dinamica(memoria)]
+    memoria.chamar_Refresh = lambda: viu.append((app.calculo, app.faltam_contas))
+    app.faltam_contas = 2  # a pessoa clicou no meio da conta: sem terminar, a dinâmica guardaria números velhos
+    assert x.atualizar() == 1 and viu == [(-4135, 0)] and app.calculo == -4105
+
+    def falha():
+        raise excel_com.pythoncom.com_error(-2147352567, "", (0, "", "O arquivo  Script.xlsx sumiu.", "", 0, 0), None)
+
+    memoria.chamar_Refresh = falha
+    with pytest.raises(ExcelIndisponivel, match="o Excel recusou: O arquivo Script.xlsx sumiu."):
+        x.atualizar()
+    assert app.calculo == -4105  # volta mesmo se deu errado
+    app.calculo, app.faltam_contas, memoria.chamar_Refresh = -4135, 2, lambda: None
+    x.atualizar()
+    assert app.calculo == -4135 and app.faltam_contas == 2  # em manual, quem manda calcular é a pessoa
+
+
+def test_o_fim_de_uma_lista_nao_depende_da_que_esta_ao_lado(excel):
+    app, x = excel(("DATA", "FIM", "", "NOTA"), ("22/12", 9.0, None, 1.0), ("23/12", 19.0, None, 2.0))
+    app.folha.valores[5000, 4] = 3.0
+    assert x.nada_abaixo("B3", 1, 1) and x.nada_abaixo("A2", 2, 2) and x.nada_abaixo("A4", 1, 2)
+    assert not x.nada_abaixo("B2", 1, 1) and not x.nada_abaixo("D3", 1, 1)
+    assert x.nada_abaixo("D5000", 1, 1) and x.nada_abaixo("A1", 9000, 4)
+    assert x.titulos("A3", 2) == ["DATA", "FIM"] and x.titulos("D9", 1) == ["NOTA"]
+    assert x.letras("A3", 2) == "A:B" and x.letras("D9", 1) == "D"
+
+
 def test_calculo_e_salvar(excel):
     app, x = excel(*VENDAS)
     x.calculo("manual")
     assert app.calculo == -4135
     x.calculo("automatico")
     assert app.calculo == -4105
-    assert x.arquivo() == "R:\\Comercial\\Vendas.xlsx" and x.salvar() and app.salvo
+    assert x.mudou() and x.caminho() == "R:\\Comercial\\Vendas.xlsx"
+    assert x.arquivo() == "R:\\Comercial\\Vendas.xlsx" and x.salvar() and app.salvo and not x.mudou()
     app.so_leitura = True
     with pytest.raises(ExcelIndisponivel, match="leitura"):
         x.arquivo()
     app.so_leitura, app.pasta = False, ""
+    assert x.caminho() == ""
     with pytest.raises(ExcelIndisponivel, match="primeira vez"):
         x.arquivo()

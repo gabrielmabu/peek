@@ -3,6 +3,7 @@
 import json
 import os
 import sys
+import time
 
 import anyio
 from mcp import ClientSession, StdioServerParameters
@@ -25,7 +26,14 @@ async def principal():
         r = await s.call_tool("criar_planilha", pedido)
         assert not r.is_error, r.content[0].text
         assert os.path.getsize(json.loads(r.content[0].text)["arquivo"]) > 1000
-        print("CONECTOR OK")
+        # Ninguém clica no cartão. O aplicativo do Claude espera 60 segundos por resposta, e depois fecha o Piko.
+        inicio = time.monotonic()
+        r = await s.call_tool("abrir_site", {"endereco": "https://loja.exemplo.com.br/pedido"})
+        espera, passou = json.loads(r.content[0].text), time.monotonic() - inicio
+        assert espera["situacao"] == "espera a pessoa" and passou < 55, (espera, passou)
+        r = await s.call_tool("listar_janelas", {})
+        assert r.is_error and "chame andamento" in r.content[0].text, r.content[0].text
+        print(f"CONECTOR OK, com o cartão aberto há {passou:.0f} s")
 
 
 anyio.run(principal)

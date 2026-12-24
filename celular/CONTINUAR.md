@@ -7,7 +7,7 @@ O [LEIA-ME](README.md) conta o que o aplicativo faz. As regras de código e de p
 
 ## Como está
 
-- **Ramo:** `claude/pensive-curie-dbm6g9`. O `main` não tem a 0.2.0 nem a 0.3.0. Comece deste ramo, e não do `main`.
+- **Ramo:** a 0.4.0 e a 0.5.0 estão no `main`, com o sim da pessoa. Os itens 12 e 13 saíram da lista por decisão dela.
 - **Entregue:** 0.3.0 (`versionCode` 3), montada do envio `31d5723`. Passou inteira no Android 11, 14 e 16 (execução
   51455765580).
 - **Ponte:** `https://piko-ponte.onrender.com`, serviço `piko-ponte`, no plano grátis do Render, publicada **deste ramo**, da
@@ -54,7 +54,7 @@ O [LEIA-ME](README.md) conta o que o aplicativo faz. As regras de código e de p
 - **Item 13, não feito:** a prova, no emulador, abriu um aplicativo numa segunda tela nos três Androids, mas só por ordem do `adb`. No celular
   dela, isso pede o Shizuku instalado e refeito a cada reinício, com a depuração ligada, e há banco que não abre assim. O aplicativo que ela abre
   na principal também não ganha uma segunda cópia: ele é um só. Não vale o que custa a ela.
-- **Ponte:** falta apontar o serviço do Render para este ramo (Settings > Branch), senão o Claude não vê as ferramentas novas.
+- **Ponte:** falta apontar o serviço do Render para o `main` (Settings > Branch), senão o Claude não vê as ferramentas novas.
 
 **A próxima versão é a 0.4.0 (`versionCode` 4), nesta ordem** (lista fechada com a pessoa em 24/12):
 

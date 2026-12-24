@@ -168,6 +168,10 @@ usar o seu plano, feche o aplicativo do Claude por completo, escolha essa opçã
   uma tarefa ensinada, mesmo num desenho sem nome.
 - Em cada programa, ele pede licença para usar o mouse e o teclado. Responda "sempre" para não perguntar de novo. O sim
   para abrir um programa já vale como licença na janela que abriu, só naquele pedido.
+- Numa rotina do Excel, os cartões de salvar, colar uma aba na outra, escrever, excluir linhas e trocar o arquivo do dia
+  têm o botão "Sempre". Ele vale para aquele arquivo e aquele gesto: excluir, só as linhas com a data do dia; colar e
+  escrever, só no fim da aba; salvar, guardando antes uma cópia em Documentos > Piko. Fora disso, o cartão volta. Para
+  tirar: botão direito nele > Ajustes > Liberados com "sempre".
 - O que ele leu numa janela não vai para um site sem você ver: um cartão mostra o texto, de onde sai e para onde vai.
 - Arquivos: ele mostra o plano antes de mover ou renomear, nunca apaga nem grava por cima, e "desfaz a arrumação"
   devolve tudo ao lugar. Para ler o conteúdo de um arquivo, pede licença para a pasta.
@@ -244,8 +248,8 @@ salvo, repetida com outro nome e com a sessão vencida, a página do celular, o 
 As respostas da IA, a transcrição do Gemini e o Excel são simulados nesses testes. Com o Gemini e a NVIDIA de verdade, a
 medição é à parte, só quando alguém manda (`tests/e2e/ia_real.py`), e usa a chave de quem mandou.
 
-Ainda não foi testado com contas reais de WhatsApp, Instagram, Gmail e Outlook, com o Excel de verdade nem com ERPs do
-mercado. Quer ajudar? O [roteiro de teste](TESTAR.md) leva uns 40 minutos. Depois,
+As ferramentas de rotina do Excel já rodaram, acompanhadas, numa planilha de verdade com 264 mil linhas. Ainda não foi
+testado com contas reais de WhatsApp, Instagram, Gmail e Outlook nem com ERPs do mercado. Quer ajudar? O [roteiro de teste](TESTAR.md) leva uns 40 minutos. Depois,
 [conte como foi](https://github.com/gabrielmabu/piko/issues).
 
 ## Limites de hoje

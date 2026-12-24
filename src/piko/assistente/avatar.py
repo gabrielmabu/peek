@@ -24,6 +24,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from . import combinados
+
 COR, DETALHE, ESCURO = "#C9F24D", "#6A4DFF", "#17132B"
 ESTADOS = ("repouso", "ouvindo", "pensando", "falando", "dormindo")
 LADO = 132
@@ -383,7 +385,7 @@ class Balao(QWidget):
         self.sim.setText(botoes[1])
         proprios = {
             "abrir": "Sempre abrir", "site": "Sempre abrir este site", "ler": "Sempre nesta pasta",
-            "corrigir": "Corrigir e me ensinar", "perguntar": "Perguntar todos os valores",
+            "corrigir": "Corrigir e me ensinar", "perguntar": "Perguntar todos os valores", **combinados.BOTOES,
         }  # fmt: skip
         self.sempre.setText(proprios.get(sempre.split(" ")[0]) or f"Sempre no {sempre}")
         self.sempre.setVisible(bool(sempre))
