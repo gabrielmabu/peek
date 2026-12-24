@@ -13,7 +13,7 @@ class VersaoTeste {
     private fun lista(vararg versoes: String) = "[${versoes.joinToString(",")}]"
 
     @Test
-    fun `acha a mais nova do celular, em qualquer ordem, e ignora as do Windows`() {
+    fun `acha a mais nova do celular, em qualquer ordem, e ignora outra etiqueta`() {
         val resposta = lista(versao("v9.0.0"), versao("celular-v0.4.0"), versao("celular-v0.10.0"), versao("celular-v0.9.0"))
         val nova = versaoNova(resposta, "0.4.0")
         assertEquals("0.10.0", nova?.nome)

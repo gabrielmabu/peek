@@ -48,7 +48,7 @@ O [LEIA-ME](README.md) conta o que o aplicativo faz. As regras de código e de p
 - **0.5.0 pronta:** execução 51535984692, verde nos três Androids. Mesma situação: o APK foi para a pessoa, que publica com `celular-v0.5.0`.
 - **0.5.1 (`versionCode` 6), pedido dela em 24/12:** sem a tarefa, o pedido falado vai enviado numa conversa nova do Claude (`Envio.kt`, cenário
   `conector`). O nome do botão no aplicativo de verdade é suposição: falta ver no celular dela. O modo de voz do Claude não tem entrada documentada
-  para outro aplicativo. A NVIDIA saiu do celular, e continua no do computador.
+  para outro aplicativo. A NVIDIA saiu do celular.
 - **0.6.0 (`versionCode` 10), o atendente:** `Atendente.kt` no núcleo decide, `Atende.kt` ouve as notificações e avisa. A IA dele não recebe
   ferramenta nenhuma, e o `Escopo` só muda na tela ou no cartão de `preparar_atendente`. O Claude do plano entra por
   `Conector.consultar`: nesse estado, só `ver_tela` e `terminar` respondem. Falta ver no aparelho o Instagram e o nome do botão de transcrever.
@@ -98,8 +98,7 @@ e "configurações restritas" são do Android, vêm antes e não dá para tirar:
 
 Os itens 12 e 13 são os mais incertos: faça primeiro uma prova pequena. Se não servir, escreva o porquê e siga.
 
-Tudo que mexe em `celular/ponte/**` vai num envio só por versão, no fim, e ela é avisada antes. **Fica para depois:** a seção 5 (ela ainda usa
-o Piko do Windows no Excel do trabalho: não mexer nele).
+Tudo que mexe em `celular/ponte/**` vai num envio só por versão, no fim, e ela é avisada antes.
 
 ### 1. A volta depois do banco
 
@@ -117,8 +116,7 @@ Pedido dela. Publicar o APK na página pública do projeto (Releases) precisa do
 - **Quem publica é o GitHub,** com o sim dela em 24/12: `celular-publicar.yml` espera os testes do `main`, assina o APK testado e o
   publica com `celular/publicar.sh`. Para lançar, basta subir `versionCode`, `versionName` e o CHANGELOG no `main`. A chave fica no
   segredo `CHAVE_DO_PIKO`, que só ela pode criar. Uma versão antiga sai pelo botão "Run workflow", com o número da execução.
-- O Releases é também do Piko do Windows. Use a etiqueta `celular-v0.4.0` e `make_latest=false`, e no aplicativo procure só etiquetas
-  `celular-v`, para um não atrapalhar o outro.
+- A etiqueta é `celular-v` e a versão. No aplicativo, procure só por ela.
 - No aplicativo: procurar versão nova uma vez por dia, só no Wi-Fi, conferir `versionCode` e a assinatura, e instalar com
   `PackageInstaller` quando ninguém o está usando e nenhum banco está aberto. Permissões `REQUEST_INSTALL_PACKAGES` e
   `UPDATE_PACKAGES_WITHOUT_USER_ACTION`; do Android 12 em diante, `USER_ACTION_NOT_REQUIRED`. O Xiaomi e o Play Protect podem pedir um
@@ -166,17 +164,7 @@ escrito. O Claude pode criar o agendamento por uma ferramenta nova (muda a ponte
 - **Celular bloqueado:** ninguém toca na tela com senha. Um aviso, e a mensagem sai quando ela desbloquear. Dizer isso ao agendar.
 - Lista "Agendados" no aplicativo, com cancelar. Exemplo aberto: `routine/` do OpenPhoneUse (`NOTIFY_LOCKED`).
 
-### 5. Trocar o assunto do projeto para o celular (depois)
-
-Ideia dela, **falta o sim**. O computador do trabalho ela já faz com o Claude. O `main` ainda se apresenta como o Piko do Windows.
-
-- Proposta: guardar o Piko do Windows num ramo e numa etiqueta, com o instalador nos Releases, e pôr o celular no `main` e no LEIA-ME.
-  Nada se apaga antes.
-- **Antes, perguntar pela rotina do Excel:** o Piko 0.4.6, de 23/12, entrou no `main` por outra conversa e é o conector que o
-  Claude do trabalho usa no Excel. O instalado continua funcionando, mas a outra conversa precisa parar de mexer no `main`.
-- Este ramo e o `main` conflitam só no `CHANGELOG.md`. A ponte precisa apontar para o `main` depois.
-
-**Fora da lista, por decisão dela em 24/12:** o aviso geral de pedido com o celular bloqueado, e ligar o Piko do celular ao do computador.
+**Fora da lista, por decisão dela em 24/12:** o aviso geral de pedido com o celular bloqueado.
 
 ### Para virar um projeto aberto que outros usem (conversa de 24/12/2026, falta ela escolher)
 

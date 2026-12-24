@@ -65,6 +65,4 @@ Para montar e testar, veja [Desenvolver](celular/README.md#desenvolver).
 - [Testar no seu celular](TESTAR.md) é o que mais ajuda.
 - [Contribuir](CONTRIBUTING.md) · [Segurança](SECURITY.md) · [Novidades](CHANGELOG.md) · [O que o Piko usa](LICENCAS.md)
 
-O Piko do Windows mudou de casa: agora fica em [piko-windows](https://github.com/gabrielmabu/piko-windows).
-
 Projeto de Gabriel Burgo, sob [licença MIT](LICENSE).

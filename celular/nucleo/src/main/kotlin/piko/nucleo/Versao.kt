@@ -6,7 +6,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 
-/** A página pública do projeto. O Piko do Windows publica no mesmo lugar, e a etiqueta diz de quem é cada versão. */
+/** A página pública do projeto. */
 const val PAGINA_DAS_VERSOES = "https://api.github.com/repos/gabrielmabu/piko/releases?per_page=50"
 private const val ONDE_BAIXAR = "https://github.com/gabrielmabu/piko/releases/download/celular-v"
 private val ETIQUETA = Regex("celular-v(\\d{1,4})\\.(\\d{1,4})\\.(\\d{1,4})")
@@ -20,7 +20,7 @@ private fun maior(uma: String, outra: String) =
     partes(uma).zip(partes(outra)).firstOrNull { (a, b) -> a != b }?.let { (a, b) -> a > b } == true
 
 /**
- * A versão mais nova do que a que `tenho`, ou null. Rascunho, versão de teste e o que é do Windows ficam de fora, e o arquivo só
+ * A versão mais nova do que a que `tenho`, ou null. Rascunho, versão de teste e outra etiqueta ficam de fora, e o arquivo só
  * vale se estiver na página do projeto. Quem confere a assinatura é o aplicativo, com o arquivo na mão.
  */
 fun versaoNova(resposta: String, tenho: String, onde: String = ONDE_BAIXAR): Versao? {

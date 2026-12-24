@@ -90,7 +90,7 @@ dele. Da 0.3 para a 0.4, a primeira vez é na mão: instale por cima, sem desins
 | Gemini, com chave do [Google AI Studio](https://aistudio.google.com/apikey) | grátis com limite, ou por uso | no grátis, o Google pode usar e ler o que recebe |
 | Claude, com chave de [platform.claude.com](https://platform.claude.com) | por uso | |
 
-A IA recebe o texto das telas. Os modelos do Gemini são os mesmos do Piko econômico do computador.
+A IA recebe o texto das telas.
 
 ### Ligar o Claude do seu plano
 
@@ -324,5 +324,5 @@ A ponte do projeto é gratuita e pequena. Para ter a sua, rode `python3 ponte.py
 endereço `https` e ponha esse endereço em `PONTE`, no `Config.kt`. Quando uma ferramenta muda,
 `ATUALIZAR=1 ./gradlew :nucleo:test` reescreve a lista que a ponte mostra ao Claude.
 
-O que vale para o Piko do computador vale aqui: **as permissões não afrouxam**. Quem decide se algo abre o cartão é
+**As permissões não afrouxam.** Quem decide se algo abre o cartão é
 `Regras.kt`, e mudança ali precisa de teste mostrando o caso recusado.

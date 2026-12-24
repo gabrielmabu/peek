@@ -24,7 +24,7 @@ private fun pensar(quanto: String) = buildJsonObject { put("reasoning_effort", q
 
 const val GEMINI = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
 
-// A mesma escolha de modelos do Piko do computador. Os outros da fila entram quando o primeiro não existe na conta, emperrou ou está cheio,
+// Os outros da fila entram quando o primeiro não existe na conta, emperrou ou está cheio,
 // e cada um leva o seu ajuste no pedido. O Flash-Lite custa menos da metade dos outros.
 private val LIGEIROS = listOf("gemini-3.5-flash-lite" to pensar("low"), "gemini-3.6-flash" to pensar("minimal"), "gemini-3.8-flash" to pensar("low"))
 

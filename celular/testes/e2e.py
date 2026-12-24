@@ -1840,7 +1840,7 @@ def atualiza(pessoa):
     celular("pm", "grant", PIKO, "android.permission.WRITE_SECURE_SETTINGS")
     celular("appops", "set", PIKO, "REQUEST_INSTALL_PACKAGES", "allow")  # também vem com a liberação
     antes = codigo()
-    conferir("a versão do Windows não interessa", "mais nova" in procurar("versao-nova.apk", "v99.0.0"))
+    conferir("outra etiqueta não interessa", "mais nova" in procurar("versao-nova.apk", "v99.0.0"))
     conferir("a assinada por outra chave é recusada", "assinatura" in procurar("versao-de-outro.apk"))
     conferir("a certa é baixada", "Baixei a versão 99.0.0" in procurar("versao-nova.apk"))
     time.sleep(6)

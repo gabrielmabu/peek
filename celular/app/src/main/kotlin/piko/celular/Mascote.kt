@@ -11,7 +11,7 @@ import android.view.View
 import kotlin.math.sin
 
 /**
- * O mesmo mascote do computador. Desenho: canvas "Mascote do assistente virtual", do Burgo.
+ * Desenho: canvas "Mascote do assistente virtual", do Burgo.
  * O corpo é um balão de fala e as orelhas dizem o estado.
  */
 class Mascote(contexto: Context) : View(contexto) {

@@ -1,9 +1,5 @@
 __pycache__/
-*.egg-info/
-dist/
 build/
-ferramenta/
 .venv/
-*.jsonl
 .pytest_cache/
 .ruff_cache/
