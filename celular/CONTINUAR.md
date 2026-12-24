@@ -22,11 +22,11 @@ O [LEIA-ME](README.md) conta o que o aplicativo faz. As regras de código e de p
 
 - Conector, mensagem no WhatsApp e no Instagram, registro, e um Pix de verdade: o banco (Nubank) abriu com tudo pronto.
 - A 0.3.0 instalada. "Enviar sempre" ligado no WhatsApp.
+- Atende pelo nome com a voz dela.
 - A liberação pelo cabo pegou: "Voltar sozinho" aparece com ✓. Na primeira vez ela colou o conteúdo do `.cmd` no Prompt de
   Comando, e não funcionou. Uma linha só, colada, funcionou.
 
-**Falta ela contar:** se o Piko volta sozinho depois do banco, se a mensagem do Instagram não fica mais presa, se atende pelo
-nome com a voz dela.
+**Falta ela contar:** se o Piko volta sozinho depois do banco, se a mensagem do Instagram não fica mais presa.
 
 ## O que falta, na ordem
 
@@ -80,21 +80,30 @@ O que foi pedido: "eu ir falando e ele ir fazendo e anotando e mostrando o que j
   ferramenta não existe" às duas novas, então mande junto com o APK.
 - Testes: `Ensino` no núcleo e um cenário `ensinar` no `e2e.py`.
 
-### 4. Pedido com o celular bloqueado
+### 4. Agendar
 
-Ela perguntou se dá para desbloquear e fazer. Não dá, e o Piko não guarda a senha dela. Foi oferecido: o pedido espera, o celular
-avisa "O Claude quer usar o celular", ela põe o dedo e ele continua. Hoje a ponte responde que o celular não atendeu. Mexe na ponte.
-Um pedido do conector espera no máximo 240 segundos.
+Pedido dela em 24/12: "amanhã às 8 manda uma mensagem para fulano no WhatsApp, com o texto pronto". Vem depois do item 3, porque agenda
+também uma rotina ensinada. Fica no Piko, e não nas tarefas do Claude: não depende da ponte acordada, não gasta o plano e o texto já está
+escrito. O Claude pode criar o agendamento por uma ferramenta nova (muda a ponte: junto com o APK).
 
-### 5. O Piko do celular e o do computador
+- **O cartão vem na hora de agendar**, com a pessoa, o texto e o horário. Ele vale para aquela mensagem, uma vez, e isso precisa de teste.
+  Texto trocado, outro contato ou horário muito passado: não envia, avisa. Pagar e apagar não se agendam: na hora, só o aviso.
+- `AlarmManager.setExactAndAllowWhileIdle`, com `canScheduleExactAlarms`. Remarcar ao reiniciar, ao atualizar e ao mudar o relógio.
+- **Mensagem não usa IA** na hora: abre a conversa, confere, envia, confere se saiu. Rotina ensinada usa.
+- **Celular bloqueado:** ninguém toca na tela com senha. Um aviso, e a mensagem sai quando ela desbloquear. Dizer isso ao agendar.
+- Lista "Agendados" no aplicativo, com cancelar. Exemplo aberto: `routine/` do OpenPhoneUse (`NOTIFY_LOCKED`).
 
-Ideia dela. Não é usar o celular como controle do computador: isso ela já recusou. O celular continua independente.
+### 5. Trocar o assunto do projeto para o celular
 
-- Do computador para o celular talvez já funcione, porque o conector é da conta do Claude: no aplicativo do Claude do computador, a
-  mesma conversa pode ter os dois. Falta ela testar.
-- Do celular para o computador falta construir: o Piko do Windows se ligaria à ponte, como o celular faz. O computador precisa estar
-  ligado e desbloqueado. Dado de trabalho passaria pela ponte e pelo Claude: avisar.
-- Perguntar: são dois computadores, ou o celular e um computador? Ela falou em "Piko do trabalho" e "Piko do computador".
+Ideia dela, **falta o sim**. O computador do trabalho ela já faz com o Claude. O `main` ainda se apresenta como o Piko do Windows.
+
+- Proposta: guardar o Piko do Windows num ramo e numa etiqueta, com o instalador nos Releases, e pôr o celular no `main` e no LEIA-ME.
+  Nada se apaga antes.
+- **Antes, perguntar pela rotina do Excel:** o Piko 0.4.6, de 23/12, entrou no `main` por outra conversa e é o conector que o
+  Claude do trabalho usa no Excel. O instalado continua funcionando, mas a outra conversa precisa parar de mexer no `main`.
+- Este ramo e o `main` conflitam só no `CHANGELOG.md`. A ponte precisa apontar para o `main` depois.
+
+**Fora da lista, por decisão dela em 24/12:** o aviso geral de pedido com o celular bloqueado, e ligar o Piko do celular ao do computador.
 
 ### Para virar um projeto aberto que outros usem (conversa de 24/12/2026, falta ela escolher)
 
@@ -108,9 +117,14 @@ Ideia dela. Não é usar o celular como controle do computador: isso ela já rec
   se amplia. Quem não se registrou só instala, e só atualiza, pelo caminho avançado (24 horas de espera) ou por adb. A
   [conta de distribuição limitada](https://developer.android.com/developer-verification/guides/limited-distribution) é grátis, sem documento, e
   vai até 50 celulares. Pesa na atualização automática. Quem registra é ela.
-- **Parecidos:** [DroidPod](https://github.com/HyunSeob/droidpod), [OpenPhoneUse](https://github.com/joungminsung/OpenPhoneUse),
-  [DroidBridge](https://github.com/zephyr7030/DroidBridge). O que o Piko tem de próprio: português, Pix, sair da frente do banco e o cartão
-  decidido pelo código.
+- **Parecidos** (código lido em 24/12): [DroidPod](https://github.com/HyunSeob/droidpod), [OpenPhoneUse](https://github.com/joungminsung/OpenPhoneUse),
+  [DroidBridge](https://github.com/zephyr7030/DroidBridge). Nenhum tem Pix nem faz o banco:
+  o OpenPhoneUse manda a pessoa fazer essa parte, e o DroidPod tem uma lista de aplicativos em que não entra. Os dois declaram
+  `isAccessibilityTool`, que é para aplicativo feito para pessoa com deficiência: o Piko não declara.
+- **O que vale trazer deles:** gatilho por horário, lugar ou notificação (OpenPhoneUse); atualizador que confere versão e certificado,
+  responder pela notificação sem abrir o aplicativo, ler lista longa de uma vez e o celular falar direto com o Claude pelo Tailscale
+  (DroidPod); trabalhar numa segunda tela enquanto a pessoa usa o celular (DroidBridge, precisa do Shizuku). OpenPhoneUse e DroidPod são
+  MIT, e o DroidBridge é Apache 2.0: trecho copiado leva o aviso de licença.
 - A ponte é uma só, no plano grátis dela. Com mais gente, cada um precisa da sua, ou o celular fala direto com o Claude.
 
 ### 6. Coisas menores
