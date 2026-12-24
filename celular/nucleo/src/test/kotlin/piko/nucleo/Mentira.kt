@@ -245,6 +245,7 @@ class PresencaDeMentira : Presenca {
 
 class MemoriaDeMentira(override var notas: List<String> = emptyList(), override var liberados: Set<String> = emptySet()) : Memoria {
     override var diretos = emptySet<String>()
+    override var botoes = emptySet<String>()
     override var desligo = mapOf("br.teste.banco" to false)
     override var rotinas = emptyList<Rotina>()
     override var agendados = emptyList<Agendado>()

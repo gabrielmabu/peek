@@ -110,6 +110,10 @@ class Config(contexto: Context) : Memoria, Gasto {
         get() = guardado.getStringSet("diretos", emptySet())!!.toSet()
         set(valor) = guardado.edit().putStringSet("diretos", valor).apply()
 
+    override var botoes: Set<String>
+        get() = guardado.getStringSet("botoes", emptySet())!!.toSet()
+        set(valor) = guardado.edit().putStringSet("botoes", valor).apply()
+
     override var desligo: Map<String, Boolean>
         get() = JSONObject(guardado.getString("desligo", "{}")!!).let { lido -> lido.keys().asSequence().associateWith(lido::getBoolean) }
         set(valor) = guardado.edit().putString("desligo", JSONObject(valor).toString()).apply()

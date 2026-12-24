@@ -38,7 +38,7 @@ object Espiao {
             }
         }
         olhar(quadro)
-        contar("painel", JSONObject().put("textos", textos).put("botoes", botoes).com(mascote))
+        contar("painel", JSONObject().put("textos", textos).put("botoes", botoes).put("altura", quadro.height / quadro.resources.displayMetrics.density).com(mascote))
     }
 
     /** Rola a tela do Piko até o botão com este nome e conta onde ele ficou. Quem toca nele é o teste. */

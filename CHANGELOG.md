@@ -1,5 +1,13 @@
 # Novidades
 
+## Piko para celular 0.5.4
+
+- **Botão de rotina sem perguntar toda vez.** Em enviar, salvar ou aprovar um formulário, o cartão ganhou **Sempre, contando
+  3 segundos**. Daí em diante, aquele botão, naquela página, só mostra o que foi preenchido, conta e toca. Dá para cancelar.
+  Dinheiro, apagar, publicar e aceitar termos continuam perguntando.
+- **O cartão de aprovar diz o que está sendo aprovado,** e não mais o que estava no alto da página.
+- **A lista de passos ficou pequena** e rola sozinha até o último, para você ver o aplicativo por baixo.
+
 ## Piko para celular 0.5.3
 
 - **Ensinar falando com o Claude.** Quando você dita a rotina na conversa dele, o Piko só anota e mostra a lista: não abre

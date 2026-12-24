@@ -429,6 +429,111 @@ class FerramentasTeste {
         }
     }
 
+    // --- botão de rotina sem perguntar ---
+
+    private val endereco = "script.exemplo.com/macros/s/abc/exec"
+
+    private fun demanda(quantidade: String, botao: String = "Enviar demanda", site: String = endereco, vararg antes: No) = foto(
+        "Chrome", "com.android.chrome", campo("Pesquise ou digite o endereço", site, "com.android.chrome:id/url_bar"), texto("Este aplicativo foi criado por um usuário"),
+        *antes, campo("Cliente", "Loja de Exemplo"), campo("Quantidade", quantidade), botao(botao),
+    )
+
+    private val chaveDaDemanda = "com.android.chrome\n$endereco\nenviar demanda"
+
+    @Test
+    fun `depois do sempre dela, o botao de rotina so conta os segundos`() {
+        pessoa.resposta = Resposta.SEMPRE
+        assertFalse(ferramentas("", demanda("50")).tocar("Enviar demanda").erro)
+        assertEquals("Sempre, contando 3 segundos", pessoa.cartoes.single().sempre)
+        assertEquals(setOf(chaveDaDemanda), memoria.botoes)
+        assertEquals(emptySet(), memoria.liberados, "o sim é ao botão, e não ao navegador inteiro")
+        pessoa.resposta = Resposta.NAO
+        assertFalse(ferramentas("", demanda("60")).tocar("Enviar demanda").erro)
+        assertEquals("60", pessoa.avisos.single().detalhes.toMap()["Quantidade"])
+        assertEquals("Toco em “Enviar demanda” em 3…", pessoa.avisos.single().contando(3))
+        assertEquals(1, pessoa.cartoes.size)
+        // Outro site, outra página e outro botão ainda perguntam.
+        for (tela in listOf(demanda("60", site = "outro.exemplo.com/form"), demanda("60", site = "$endereco/outra"), demanda("60", "Aprovar"))) {
+            val f = ferramentas("", tela)
+            assertTrue("não autorizou" in f.tocar(if (tela.raizes.single().filhos.last().texto == "Aprovar") "Aprovar" else "Enviar demanda").erroDito)
+        }
+        assertEquals(1, pessoa.avisos.size)
+    }
+
+    @Test
+    fun `no botao de rotina, cancelar, mexer na tela ou ela mudar impedem o toque`() {
+        memoria.botoes = setOf(chaveDaDemanda)
+        pessoa.deixa = false
+        val f = ferramentas("", demanda("50"))
+        assertTrue("cancelou" in f.tocar("Enviar demanda").erroDito)
+        pessoa.deixa = true
+        pessoa.durante = { celular.tocou = true }
+        assertTrue("mexeu na tela" in ferramentas("", demanda("50")).tocar("Enviar demanda").erroDito)
+        assertEquals(emptyList(), celular.feitos)
+        pessoa.durante = { celular.tela = demanda("5000") }
+        assertTrue("a tela mudou" in ferramentas("", demanda("50")).tocar("Enviar demanda").erroDito)
+        assertEquals(emptyList(), celular.feitos)
+    }
+
+    @Test
+    fun `o mesmo formulario de novo, ou muitos seguidos, voltam a perguntar`() {
+        memoria.botoes = setOf(chaveDaDemanda)
+        val f = ferramentas("", demanda("1"))
+        fun enviar(quantidade: String) {
+            f.novoPedido("")
+            celular.tela = demanda(quantidade)
+            assertFalse(f.tocar("Enviar demanda").erro)
+        }
+        enviar("1")
+        enviar("1")
+        assertEquals(listOf(1, 1), listOf(pessoa.avisos.size, pessoa.cartoes.size), "repetido pergunta")
+        for (n in 2..10) enviar("$n")
+        assertEquals(listOf(10, 1), listOf(pessoa.avisos.size, pessoa.cartoes.size))
+        enviar("11")
+        assertEquals(listOf(10, 2), listOf(pessoa.avisos.size, pessoa.cartoes.size), "o décimo primeiro pergunta")
+    }
+
+    @Test
+    fun `dinheiro, apagar, publicar, termos e lugar desconhecido nunca vao sozinhos`() {
+        pessoa.resposta = Resposta.SEMPRE
+        fun nunca(tela: Foto, botao: String) {
+            pessoa.cartoes.clear()
+            ferramentas("", tela).tocar(botao)
+            assertEquals("", pessoa.cartoes.first().sempre, botao)
+        }
+        for (botao in listOf("Excluir demanda", "Enviar pedido", "Pagar", "Publicar", "Aceitar", "Permitir", "Confirmar assinatura", "Confirmar exclusão", "Aprovar todos", "Enviar pix")) {
+            nunca(demanda("50", botao), botao)
+        }
+        nunca(demanda("50", antes = arrayOf(texto("Total"), texto("R$ 89,90"))), "Enviar demanda")
+        nunca(demanda("50", site = ""), "Enviar demanda")
+        nunca(demanda("50", site = "script.exemplo.com/macros/s/…"), "Enviar demanda")
+        // Um campo da página com cara de barra de endereço não serve.
+        nunca(foto("Chrome", "com.android.chrome", campo("Site", endereco, "url_bar"), campo("Quantidade", "5"), botao("Enviar demanda")), "Enviar demanda")
+        nunca(foto("Correio", "com.google.android.gm", texto("Novo"), campo("Assunto", "Oi"), botao("Enviar")), "Enviar")
+        assertEquals(emptySet(), memoria.botoes)
+        // O “sempre” que chegasse por engano num cartão que não o oferece também não vale nada.
+        assertEquals(emptyList(), pessoa.avisos)
+    }
+
+    @Test
+    fun `numa fila de aprovacoes, o cartao diz o que esta sendo aprovado`() {
+        fun fila(primeira: String, segunda: String) = foto(
+            "Chrome", "com.android.chrome", campo("Endereço", endereco, "com.android.chrome:id/url_bar"), texto("Este aplicativo foi criado por um usuário"),
+            texto(primeira), texto("50 unidades"), botao("Aprovar", aoTocar = "primeira"), texto(segunda), texto("7 unidades"), botao("Aprovar", aoTocar = "segunda"),
+        )
+        val f = ferramentas("", fila("Demanda 1", "Demanda 2"))
+        f.situacao()
+        val segundo = ler(fila("Demanda 1", "Demanda 2")).itens.last { it.nome == "Aprovar" }.id
+        pessoa.resposta = Resposta.SEMPRE
+        assertFalse(f.tocar(segundo).erro)
+        assertEquals("Demanda 2. 7 unidades", pessoa.cartoes.single().detalhes.toMap()["Na tela"])
+        // A fila andou enquanto eu contava: o botão é outro.
+        pessoa.durante = { celular.tela = fila("Demanda 3", "Demanda 4") }
+        celular.tela = fila("Demanda 2", "Demanda 3")
+        assertTrue("a tela mudou" in f.tocar(segundo).erroDito)
+        assertEquals(listOf("tocar segunda"), celular.feitos)
+    }
+
     private fun direto() {
         memoria.diretos = setOf("com.whatsapp")
         memoria.liberados = setOf("com.whatsapp")

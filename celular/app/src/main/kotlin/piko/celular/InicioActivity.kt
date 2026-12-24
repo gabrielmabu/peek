@@ -445,13 +445,22 @@ class InicioActivity : Pagina() {
         val notas = config.notas
         val liberados = config.liberados
         val diretos = config.diretos intersect liberados
-        if (notas.isEmpty() && liberados.isEmpty()) return
+        val botoes = config.botoes
+        if (notas.isEmpty() && liberados.isEmpty() && botoes.isEmpty()) return
         titulo("O que ele guardou")
         notas.forEach { nota ->
             quadro {
                 addView(texto(nota, 17f))
                 addView(pilula("Esquecer", forte = false).apply { setOnClickListener { config.notas -= nota; refazer() } }, embaixo(12))
             }
+        }
+        botoes.sorted().forEach { botao ->
+            val (pacote, lugar, nome) = botao.split("\n")
+            etapa(
+                "Toca sem perguntar: ${nome.replaceFirstChar(Char::uppercase)}",
+                "${Nomes(this).de(pacote)}, em ${lugar.take(60)}. Conto três segundos com o que foi preenchido na tela, e o botão de cancelar.",
+                false, "Voltar a perguntar isto" to { config.botoes -= botao; refazer() },
+            )
         }
         if (liberados.isEmpty()) return
         quadro {
