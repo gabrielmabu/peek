@@ -18,6 +18,7 @@ import piko.nucleo.Notificacao
 import piko.nucleo.Parecer
 import piko.nucleo.atende
 import piko.nucleo.cartaoDaResposta
+import piko.nucleo.chamarPor
 import piko.nucleo.comecarRotina
 import piko.nucleo.confirmacao
 import piko.nucleo.consultaDoPlano
@@ -26,6 +27,7 @@ import piko.nucleo.eAudio
 import piko.nucleo.ecoa
 import piko.nucleo.lerParecer
 import piko.nucleo.podeComecar
+import piko.nucleo.recadoPara
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.Executors
@@ -85,14 +87,34 @@ object Atende {
             largar(contexto, marca)
             vistas[marca] = n.textos
             if (vistas.size > 200) vistas.remove(vistas.keys.first())
-            if (ecoa(n, mandadas[marca]) || !atende(Config(contexto).escopo, n)) return@post
+            if (ecoa(n, mandadas[marca])) return@post
+            val config = Config(contexto)
+            // Com o recado ligado, o atendente espera: ninguém recebe duas respostas à mesma mensagem.
+            val comRecado = config.recado.vale(LocalDateTime.now())
+            if (if (comRecado) !config.recado.serve(n, LocalDateTime.now()) else !atende(config.escopo, n)) return@post
             val depois = Runnable {
                 chegando.remove(marca)
+                if (comRecado) return@Runnable deixarRecado(contexto, marca, n)
                 fila.execute { pensar(contexto, marca, n) }
             }
             chegando[marca] = depois
             principal.postDelayed(depois, JUNTAR)
         }
+    }
+
+    /** O recado fixo que ela aprovou. Não passa por nenhuma IA, e vai uma vez para cada um. */
+    private fun deixarRecado(contexto: Context, marca: String, n: Notificacao) {
+        val config = Config(contexto)
+        val recado = config.recado
+        if (!recado.serve(n, LocalDateTime.now())) return // ela desligou, ou a hora acabou, enquanto eu esperava
+        val texto = recadoPara(recado.texto, chamarPor(n, config.escopo.palavra))
+        val foi = cartaoDaResposta(n, texto) != null && OuvinteServico.responder(contexto, marca, texto)
+        if (foi) {
+            config.recado = recado.avisado(n)
+            mandadas[marca] = texto
+        }
+        anotar(contexto, n, if (foi) "Deixei o seu recado: $texto" else "O recado não foi")
+        mostrar(contexto, marca, if (foi) "Deixei o seu recado para ${n.de}" else "O recado não foi para ${n.de}", "${falou(n)}\n\nRecado: $texto", feito = true)
     }
 
     /** A notificação saiu: a pessoa abriu a conversa, ou a dispensou. */

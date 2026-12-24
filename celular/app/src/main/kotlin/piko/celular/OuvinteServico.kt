@@ -37,9 +37,10 @@ class OuvinteServico : NotificationListenerService() {
     override fun onNotificationPosted(chegou: StatusBarNotification) {
         if (chegou.packageName == packageName || resumo(chegou)) return
         val config = Config(this)
-        if (config.escopo.pronto) {
+        val recado = config.recado.vale(LocalDateTime.now())
+        if (recado || config.escopo.pronto) {
             val n = ler(chegou, Nomes(this))
-            if (atende(config.escopo, n)) guardar(chegou)
+            if (recado || atende(config.escopo, n)) guardar(chegou)
             Atende.chegou(applicationContext, n)
         }
         if (config.gatilhos.isEmpty()) return
@@ -83,6 +84,7 @@ class OuvinteServico : NotificationListenerService() {
             piko.nucleo.App(nomes.de(n.packageName), n.packageName), titulo(n.notification), textos(n.notification), resposta(n.notification) != null, n.key,
             grupo = n.notification.extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION),
             minha = mensagens(n.notification).lastOrNull()?.let { it.senderPerson == null } == true, // sem dono é de quem usa o celular
+            quando = mensagens(n.notification).lastOrNull()?.timestamp ?: n.postTime,
         )
 
         @Suppress("DEPRECATION") // o jeito novo só existe do Android 13 em diante

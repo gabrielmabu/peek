@@ -21,6 +21,7 @@ class TesteReceiver : BroadcastReceiver() {
         recado.getStringExtra("ficoLigadoEm")?.let { config.desligo = mapOf(it to false) }
         if (recado.hasExtra("peloNome")) config.peloNome = recado.getBooleanExtra("peloNome", false)
         recado.getStringExtra("escopo")?.let { config.guardado.edit().putString("escopo", String(android.util.Base64.decode(it, 0))).commit() }
+        recado.getStringExtra("recado")?.let { config.guardado.edit().putString("recado", String(android.util.Base64.decode(it, 0))).commit() }
         recado.getStringExtra("rotinas")?.let { config.guardado.edit().putString("rotinas", String(android.util.Base64.decode(it, 0))).commit() }
         if (recado.hasExtra("limpar")) contexto.getSystemService(android.app.NotificationManager::class.java).cancelAll()
         if (recado.hasExtra("ligar")) config.ligar = recado.getBooleanExtra("ligar", true)

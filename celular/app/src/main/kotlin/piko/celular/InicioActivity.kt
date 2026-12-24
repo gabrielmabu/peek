@@ -135,7 +135,7 @@ class InicioActivity : Pagina() {
             pedir(if (tem(Manifest.permission.ACCESS_FINE_LOCATION)) Manifest.permission.ACCESS_BACKGROUND_LOCATION else Manifest.permission.ACCESS_FINE_LOCATION)
         }
         passo(
-            "Atendente", if (config.escopo.pronto) "Atendendo as mensagens que chegam." else "Quando chega mensagem no WhatsApp ou no Instagram, sugiro a resposta, só no que você deixar.",
+            "Atendente", if (config.recado.vale(java.time.LocalDateTime.now())) "O seu recado está ligado." else if (config.escopo.pronto) "Atendendo as mensagens que chegam." else "Quando chega mensagem no WhatsApp ou no Instagram, sugiro a resposta, só no que você deixar.",
             null, if (config.escopo.pronto) "Ver" else "Preparar",
         ) { abrir(Intent(this, AtendenteActivity::class.java)) }
         chamarPeloNome()

@@ -6,6 +6,8 @@ package piko.nucleo
  */
 class Notificacao(
     val app: App, val de: String, val textos: List<String>, val responde: Boolean, val origem: Any, val grupo: Boolean = false, val minha: Boolean = false,
+    /** Quando a última mensagem foi escrita, em milissegundos, ou 0. */
+    val quando: Long = 0,
 )
 
 private val CODIGO = Regex("\\b(?:codigos?|token|senhas?|pin|otp|verificacao|verification|code|autenticacao)\\b")

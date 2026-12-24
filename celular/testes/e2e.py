@@ -2076,9 +2076,25 @@ def atendente(pessoa):
     conferir("e vai sozinho", ate(lambda: enviadas()[1:] == ["João Teste|Até sábado."]))
     conferir("e conta o que respondeu", no_aviso("Respondi João Teste"))
 
+    # Com o recado ligado, quem não está na lista também recebe, sem IA e uma vez só. O atendente espera.
+    # Fora do WhatsApp, vai sem o nome.
+    antes, pensou = len(enviadas()), len(atendidos)
+    ate_quando = (datetime.now() + timedelta(days=2)).strftime("%Y-%m-%dT%H:%M")
+    dados = {"texto": "Oi, {nome}! Já te respondo.", "apps": [MENSAGEIRO], "ate": ate_quando, "desde": 0}
+    recado("--es", "recado", em_base64(dados))
+    chega("Bia Teste", "Está aí?")
+    conferir("o recado vai para qualquer um", ate(lambda: len(enviadas()) == antes + 1))
+    conferir("com o texto que ela aprovou", enviadas()[-1] == "Bia Teste|Oi! Já te respondo.")
+    chega("Bia Teste", "Alô?")
+    chega("João Teste", "E hoje?")
+    conferir("quem está na lista recebe o recado também", ate(lambda: enviadas()[-1].startswith("João Teste|Oi")))
+    time.sleep(8)
+    conferir("uma vez para cada um, e sem IA", len(enviadas()) == antes + 2 and len(atendidos) == pensou)
+
     toque(botao_da_pagina(pessoa, "Ver"))
     time.sleep(3)
     fotografar("atendente-tela")
+    recado("--es", "recado", em_base64({}))
     deixar(ligado=False)
     pessoa.desde = len(pessoa.diario.linhas)
     celular("cmd", "notification", "disallow_listener", f"{PIKO}/piko.celular.OuvinteServico")

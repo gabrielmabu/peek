@@ -1038,6 +1038,50 @@
             }
         },
         {
+            "name": "deixar_recado",
+            "title": "Deixar um recado de ausência",
+            "description": "Quando a pessoa vai dormir, dirigir ou ficar ocupada: responde a quem escrever com um recado fixo, uma vez para cada um, até a hora que ela disser. Serve para qualquer contato, menos grupos, com a tela apagada também. Abre um cartão, e só vale com o toque dela. Para conversar com clientes, é preparar_atendente.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "mensagem": {
+                        "type": "string",
+                        "description": "o recado curto, como ela falaria a um conhecido. Comece com Oi, {nome}! e o celular põe o nome de cada contato. Vazio desliga o que houver"
+                    },
+                    "aplicativos": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "description": "nomes, como WhatsApp"
+                    },
+                    "ate": {
+                        "type": "string",
+                        "description": "AAAA-MM-DDTHH:MM, a próxima vez que der a hora que ela disse, ou vazio para desligar"
+                    },
+                    "menos": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "description": "quem não deve receber, com o nome igual ao da notificação"
+                    }
+                },
+                "required": [
+                    "mensagem",
+                    "aplicativos",
+                    "ate",
+                    "menos"
+                ],
+                "additionalProperties": false
+            },
+            "annotations": {
+                "title": "Deixar um recado de ausência",
+                "readOnlyHint": false,
+                "destructiveHint": false
+            }
+        },
+        {
             "name": "sair_de_cena",
             "title": "Abrir o banco e se desligar",
             "description": "Para o banco que não abre com um assistente ligado. Desliga o Piko e só então abre o aplicativo, já com o Pix preenchido quando o banco aceita, ou copiado para colar. A pessoa confere e confirma sozinha. É a última coisa do pedido.",

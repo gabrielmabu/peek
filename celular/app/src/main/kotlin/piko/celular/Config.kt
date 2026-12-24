@@ -11,6 +11,7 @@ import piko.nucleo.Cerebro
 import piko.nucleo.Claude
 import piko.nucleo.DOLAR
 import piko.nucleo.Escopo
+import piko.nucleo.Recado
 import piko.nucleo.Gasto
 import piko.nucleo.GEMINI
 import piko.nucleo.Gatilho
@@ -23,11 +24,13 @@ import piko.nucleo.baixar
 import piko.nucleo.custo
 import piko.nucleo.escreverAgendados
 import piko.nucleo.escreverEscopo
+import piko.nucleo.escreverRecado
 import piko.nucleo.escreverGatilhos
 import piko.nucleo.escreverRotinas
 import piko.nucleo.lerAgendados
 import piko.nucleo.lerDolar
 import piko.nucleo.lerEscopo
+import piko.nucleo.lerRecado
 import piko.nucleo.lerGatilhos
 import piko.nucleo.lerRotinas
 import java.security.SecureRandom
@@ -120,6 +123,10 @@ class Config(contexto: Context) : Memoria, Gasto {
     override var escopo: Escopo
         get() = lerEscopo(guardado.getString("escopo", "{}")!!)
         set(valor) = guardado.edit().putString("escopo", escreverEscopo(valor)).apply()
+
+    override var recado: Recado
+        get() = lerRecado(guardado.getString("recado", "{}")!!)
+        set(valor) = guardado.edit().putString("recado", escreverRecado(valor)).apply()
 
     /** O atendente pensa com o Claude da conta dela, pela tarefa, ou com uma chave. Sem escolha, com o que houver. */
     var atendePeloPlano: Boolean
