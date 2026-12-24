@@ -55,8 +55,8 @@ O [LEIA-ME](README.md) conta o que o aplicativo faz. As regras de código e de p
 - **Item 13, não feito:** a prova, no emulador, abriu um aplicativo numa segunda tela nos três Androids, mas só por ordem do `adb`. No celular
   dela, isso pede o Shizuku instalado e refeito a cada reinício, com a depuração ligada, e há banco que não abre assim. O aplicativo que ela abre
   na principal também não ganha uma segunda cópia: ele é um só. Não vale o que custa a ela.
-- **Ponte:** desde 24/12 o serviço do Render publica o `main`, com as 36 ferramentas. O Blueprint lê o `render.yaml` do ramo
-  `claude/pensive-hypatia-vqdids`; quando o arquivo chegar ao `main`, aponte o Blueprint para lá.
+- **Ponte:** desde 24/12 o serviço do Render publica o `main`, com as 36 ferramentas. O Blueprint lê o
+  `render.yaml` do `main`.
 
 **A próxima versão é a 0.4.0 (`versionCode` 4), nesta ordem** (lista fechada com a pessoa em 24/12):
 
@@ -101,12 +101,11 @@ curta da tela inicial. Precisa de teste.
 
 Pedido dela. Publicar o APK na página pública do projeto (Releases) precisa do sim dela, na mensagem que abre a conversa.
 
-- **Sem guardar a chave no GitHub:** a conversa monta, assina com o arquivo dela e publica. A conversa também não consegue criar
-  segredo do GitHub (o acesso é negado). Se o envio do arquivo para o Releases for negado, dê a ela o APK e o passo para publicar.
+- **Quem publica é o GitHub,** com o sim dela em 24/12: `celular-publicar.yml` espera os testes do `main`, assina o APK testado e o
+  publica com `celular/publicar.sh`. Para lançar, basta subir `versionCode`, `versionName` e o CHANGELOG no `main`. A chave fica no
+  segredo `CHAVE_DO_PIKO`, que só ela pode criar. Uma versão antiga sai pelo botão "Run workflow", com o número da execução.
 - O Releases é também do Piko do Windows. Use a etiqueta `celular-v0.4.0` e `make_latest=false`, e no aplicativo procure só etiquetas
   `celular-v`, para um não atrapalhar o outro.
-- Se um dia o GitHub for montar: o `build.gradle.kts` já lê `PIKO_CHAVEIRO` e `PIKO_CHAVEIRO_SENHA`, com o apelido `piko`; a chave atual
-  é um `debug.keystore`, de apelido `androiddebugkey` e senha `android`. Ajuste um dos lados sem trocar a chave.
 - No aplicativo: procurar versão nova uma vez por dia, só no Wi-Fi, conferir `versionCode` e a assinatura, e instalar com
   `PackageInstaller` quando ninguém o está usando e nenhum banco está aberto. Permissões `REQUEST_INSTALL_PACKAGES` e
   `UPDATE_PACKAGES_WITHOUT_USER_ACTION`; do Android 12 em diante, `USER_ACTION_NOT_REQUIRED`. O Xiaomi e o Play Protect podem pedir um
