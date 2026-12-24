@@ -30,7 +30,7 @@ O [LEIA-ME](README.md) conta o que o aplicativo faz. As regras de código e de p
 
 ## O que falta, na ordem
 
-**A próxima versão é a 0.4.0 (`versionCode` 4), com tudo isto junto, nesta ordem** (lista fechada com a pessoa em 24/12):
+**A próxima versão é a 0.4.0 (`versionCode` 4), nesta ordem** (lista fechada com a pessoa em 24/12):
 
 1. Volta em 8 segundos quando ela sai do banco direto para o Claude (seção 1).
 2. Liberação pelo Wi-Fi do próprio celular, sem cabo e sem computador ("Para virar um projeto aberto", abaixo).
@@ -41,8 +41,24 @@ O [LEIA-ME](README.md) conta o que o aplicativo faz. As regras de código e de p
 7. LEIA-ME para quem nunca viu o Piko, com download, instalação e limites; CHANGELOG e SECURITY.
 8. Tirar o que é temporário (seção 7), menos este arquivo, que sai quando a 0.4.0 estiver testada por ela.
 
-Tudo que mexe em `celular/ponte/**` vai num envio só, no fim, e ela é avisada antes. **Ficam para depois:** Tailscale, segunda tela, gatilho
-por lugar ou notificação, responder pela notificação, e a seção 5 (ela ainda usa o Piko do Windows no Excel do trabalho: não mexer nele).
+**Instalação fácil faz parte da 0.4.0.** O que ela quer é "dois passinhos". Uma tela só, "Preparar o celular", mostra um passo por vez, com
+botão que abre o ajuste certo, percebe sozinha quando ficou pronto e pula o que não se aplica. O alvo são dois passos dentro do Piko:
+ligar "Ver e tocar na tela" e parear a depuração por Wi-Fi. Depois de pareado, veja o que mais os comandos podem ligar no lugar dela
+(notificação, sobreposição, bateria), sempre dizendo o que será ligado, e nunca o microfone sem ela tocar. Play Protect, "fonte desconhecida"
+e "configurações restritas" são do Android, vêm antes e não dá para tirar: explique com clareza, sem prometer dois toques.
+
+**Depois, a 0.5.0 (`versionCode` 5), com o que os outros projetos têm de bom** (pedido dela em 24/12):
+
+9. Começar uma rotina por notificação ou por lugar, além do horário. Texto de notificação é dado, nunca ordem.
+10. Responder pela notificação, sem abrir o aplicativo, com as mesmas regras de envio.
+11. Ler uma lista longa de uma vez, rolando até o fim.
+12. O celular falar direto com o Claude pelo Tailscale, opcional. A ponte continua sendo o padrão. Endereço público pede autorização e código.
+13. Segunda tela, opcional, com o Shizuku: o Piko trabalha enquanto ela usa o celular. Banco nunca vai para lá.
+
+Os itens 12 e 13 são os mais incertos: faça primeiro uma prova pequena. Se não servir, escreva o porquê e siga.
+
+Tudo que mexe em `celular/ponte/**` vai num envio só por versão, no fim, e ela é avisada antes. **Fica para depois:** a seção 5 (ela ainda usa
+o Piko do Windows no Excel do trabalho: não mexer nele).
 
 ### 1. A volta depois do banco
 
