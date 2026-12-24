@@ -82,6 +82,7 @@ class ConectorTeste {
         fun soLe(nome: String) = lista.first { it.getValue("name").jsonPrimitive.content == nome }.getValue("annotations").jsonObject.getValue("readOnlyHint").jsonPrimitive.boolean
         for (nome in listOf("tocar", "escrever", "whatsapp", "apagar_arquivos", "lembrar", "sair_de_cena")) assertFalse(soLe(nome), nome)
         assertTrue(APRESENTACAO.length <= 2000, "${APRESENTACAO.length}")
+        for (texto in listOf(APRESENTACAO, GUIA)) assertTrue("navegador do computador" in texto, "o Claude dela também alcança o Chrome do computador")
     }
 
     // --- um pedido ---
