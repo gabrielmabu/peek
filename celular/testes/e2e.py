@@ -678,10 +678,12 @@ def falado(pessoa):
         celular("am", "start", "-W", "-n", f"{PIKO}/piko.celular.ConectorActivity")
         time.sleep(2)
         for copiado in ("https://api.anthropic.com/v1/claude_code/routines/trig_01Teste/fire", ficha):
-            celular(
-                "input", "swipe", *map(str, (largura // 2, int(altura * 0.8), largura // 2, int(altura * 0.1))), "100"
-            )
-            time.sleep(2)
+            for _ in range(5):  # num emulador lento, o mesmo gesto rola menos
+                rolar = (largura // 2, int(altura * 0.8), largura // 2, int(altura * 0.1))
+                celular("input", "swipe", *map(str, rolar), "100")
+                time.sleep(2)
+                if na_tela("Colar"):
+                    break
             fotografar(f"falado-{'ficha' if copiado == ficha else 'endereco'}")
             recado("--es", "copiado", copiado)
             _, linha = na_tela("Colar")
@@ -1500,7 +1502,12 @@ def preparar_celular(pessoa):
     tocar_na_tela("^(sempre )?permitir$|^allow$", 3)
     if celular("settings", "get", "global", "adb_wifi_enabled") != "1":
         celular("settings", "put", "global", "adb_wifi_enabled", "1")
-    tocar_na_tela(r"^depuração (por|sem) (wi-?fi|fio)$", menos=PIKO)
+    wifi = r"^depuração (por|sem) (wi-?fi|fio)$"
+    for de, ate in ((900, 1500), (900, 1500), (1500, 600), (1500, 600), (1500, 600)):  # o item pode parar fora da vista
+        if achar_na_tela(wifi, 2, menos=PIKO)[0]:
+            break
+        celular("input", "swipe", "900", str(de), "900", str(ate), "800")
+    tocar_na_tela(wifi, menos=PIKO)
     time.sleep(2)
     fotografar("preparar-wifi")
     conferir("chegou ao pareamento do Android", tocar_na_tela("parear.*código de pareamento", menos=PIKO))
