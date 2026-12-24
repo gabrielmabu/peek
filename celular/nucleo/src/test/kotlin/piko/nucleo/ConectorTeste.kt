@@ -83,6 +83,7 @@ class ConectorTeste {
         for (nome in listOf("tocar", "escrever", "whatsapp", "apagar_arquivos", "lembrar", "sair_de_cena")) assertFalse(soLe(nome), nome)
         assertTrue(APRESENTACAO.length <= 2000, "${APRESENTACAO.length}")
         for (texto in listOf(APRESENTACAO, GUIA)) assertTrue("navegador do computador" in texto, "o Claude dela também alcança o Chrome do computador")
+        assertTrue("As rotinas daqui são só do celular" in APRESENTACAO && "Rotina do\n  computador é outra coisa" in GUIA)
     }
 
     // --- um pedido ---

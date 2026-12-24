@@ -7,7 +7,8 @@
   Dinheiro, apagar, publicar e aceitar termos continuam perguntando.
 - **O cartão de aprovar diz o que está sendo aprovado,** e não mais o que estava no alto da página.
 - **O Claude fica no celular.** Ele passa a saber que site e Chrome são os daqui, e que uma tarefa pedida pelo nome pode ser
-  uma rotina ensinada ao Piko, em vez de tentar o navegador do computador.
+  uma rotina ensinada ao Piko, em vez de tentar o navegador do computador. As rotinas do computador são outra
+  coisa, e ele não deve misturar as duas.
 - **A lista de passos ficou pequena** e rola sozinha até o último, para você ver o aplicativo por baixo.
 
 ## Piko para celular 0.5.3
