@@ -425,7 +425,7 @@ class Ferramentas(
         putJsonArray("passos_dela") { rotina.passos.forEachIndexed { n, passo -> add("${n + 1}. ${passo.dito}") } }
         // O rastro traz nomes que estavam na tela daquela vez: é dado, como o resto dela.
         putJsonArray("conteudo_da_tela") { rotina.passos.forEachIndexed { n, passo -> if (passo.feito.isNotEmpty()) add("${n + 1}: ${passo.feito.joinToString("; ")}") } }
-        put("aviso", "siga os passos na ordem, com o que ela mudou agora. A tela pode estar diferente daquela vez. Enviar, pagar e apagar pedem o cartão de novo")
+        put("aviso", "siga os passos na tela, na ordem e até o último, com o que ela mudou agora. Não troque nenhum por outro conector, como uma planilha. A tela pode estar diferente daquela vez. Enviar, pagar e apagar pedem o cartão de novo")
     }
 
     private fun tentar(nome: String, dados: JsonObject, ultima: Boolean): Saida {

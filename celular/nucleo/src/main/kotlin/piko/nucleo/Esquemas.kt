@@ -225,7 +225,8 @@ val FERRAMENTAS: Map<String, Ferramenta> = linkedMapOf(
             "Chame antes de fazer o primeiro passo.",
         "nome" to texto("um nome curto, com as palavras dela, como mandar o bom dia"),
     ),
-    f("ver_rotina", "Lê os passos de algo que a pessoa ensinou, para repetir aqui no celular, sites também. Os nomes estão em rotinas.", "nome" to texto("o nome da rotina")),
+    f("ver_rotina", "Lê os passos de algo que a pessoa ensinou, para repetir aqui no celular, sites também. Chame primeiro quando ela pedir uma tarefa " +
+            "do dia a dia, como criar ou aprovar uma solicitação. Se não houver uma com esse nome, vêm os nomes das que há.", "nome" to texto("o nome da rotina")),
     f(
         "sair_de_cena",
         "Para o banco que não abre com um assistente ligado. Desliga o Piko e só então abre o aplicativo, já com o Pix preenchido " +

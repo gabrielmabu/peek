@@ -9,6 +9,8 @@
 - **O Claude fica no celular.** Ele passa a saber que site e Chrome são os daqui, e que uma tarefa pedida pelo nome pode ser
   uma rotina ensinada ao Piko, em vez de tentar o navegador do computador. As rotinas do computador são outra
   coisa, e ele não deve misturar as duas.
+- **O Claude faz a rotina na tela, e até o fim.** Antes de uma tarefa do dia a dia, ele é orientado a procurar a rotina ensinada, a
+  não gravar direto numa planilha por outro conector e a não parar antes do último passo.
 - **A lista de passos ficou pequena** e rola sozinha até o último, para você ver o aplicativo por baixo.
 
 ## Piko para celular 0.5.3
