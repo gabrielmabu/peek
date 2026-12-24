@@ -1,5 +1,12 @@
 # Novidades
 
+## Piko para celular 0.5.0
+
+- **Responder pela notificação,** sem abrir o aplicativo, com o mesmo cartão de um envio.
+- **Começar sozinho** quando chega uma notificação, ou quando você chega a um lugar ou sai dele: um aviso ou algo que você
+  ensinou. Nada que mexa com dinheiro ou apague.
+- **Ler uma lista longa de uma vez,** rolando até o fim, como uma conversa antiga.
+
 ## Piko para celular 0.4.0
 
 - **Instalar sem cabo e sem computador.** "Preparar o celular" mostra um passo por vez: parear com o próprio celular e

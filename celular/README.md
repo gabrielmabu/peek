@@ -6,7 +6,7 @@ e de código aberto.
 **[Baixar o Piko-celular.apk](https://github.com/gabrielmabu/piko/releases?q=celular)** · Android 11 ou mais novo ·
 [Instalar](#instalar) · [O que ele não faz](#o-que-ele-não-faz) · [O que sai do celular](#o-que-sai-do-celular)
 
-> **Versão experimental (0.4).** Testada em celulares simulados, com Android 11, 14 e 16. O banco, o mensageiro e a IA
+> **Versão experimental (0.5).** Testada em celulares simulados, com Android 11, 14 e 16. O banco, o mensageiro e a IA
 > desses testes são de mentira. Comece pelo simples, e faça o primeiro Pix de R$ 1, para uma pessoa sua.
 
 Quem pensa por ele é uma IA que você escolhe: o Claude, com o plano que você já tem, ou o Gemini, com uma chave grátis.
@@ -20,6 +20,8 @@ Quem pensa por ele é uma IA que você escolhe: o Claude, com o plano que você 
 | "Anuncia meu carro com as últimas 7 fotos" | Preenche o anúncio e escolhe as fotos da câmera | Você toca no cartão antes de publicar |
 | "Apaga o boleto de maio dos downloads" | Acha o arquivo e mostra qual é | Você toca. Vai para a lixeira, e dá para recuperar |
 | "Amanhã às 8 manda bom dia pra Maria" | Agenda a mensagem e a envia na hora | Você aprova ao agendar |
+| "Responde a Maria que já vou" | Responde pela notificação, sem abrir o aplicativo | Você diz "pode enviar" ou toca |
+| "Quando eu chegar em casa, me avisa de tirar o lixo" | Avisa, ou começa o que você ensinou, na hora certa | Você aprova ao combinar |
 | "Vou te ensinar a mandar o bom dia" | Faz cada passo que você fala, anota e depois repete | Você, a cada envio |
 | "Me avisa em 10 minutos", "Liga a lanterna" | Faz na hora, sem usar a IA | |
 | Qualquer outra coisa | Abre o aplicativo e vai tocando até chegar lá | Você, se for enviar, pagar, salvar ou apagar |
@@ -143,6 +145,20 @@ hora, o Piko abre a conversa, confere se é a mesma pessoa e o mesmo texto, most
 Diga "vou te ensinar a mandar o bom dia" e vá falando um passo por vez. Ele faz, anota e mostra a lista. Diga "apaga o
 último" para corrigir e "pronto" para guardar. Depois, é só pedir pelo nome. Repetir não dispensa o cartão.
 
+### Começar sozinho
+
+"Quando chegar mensagem da Maria, me avisa." "Quando eu sair de casa, faz o bom dia." Vale para um aviso ou para algo que
+você ensinou, e você aprova ao combinar. O que a notificação diz não vira ordem: ele só vê de quem é. O que for enviar
+pergunta de novo, e **o que mexe com dinheiro ou apaga não começa sozinho.**
+
+O lugar é onde você está quando pede, e fica guardado só no celular. O Android olha a localização de tempos em tempos,
+então pode demorar uns minutos. A lista fica em **Agendados**, com **Cancelar**.
+
+### Notificações
+
+Com **Ler e responder notificações** ligado na tela do Piko, dá para pedir "o que chegou?" e "responde que já vou". O cartão
+é o mesmo de um envio. Notificação de banco e com código de acesso, ele não lê.
+
 ### Mensagem sem perguntar
 
 No cartão de uma mensagem, **Enviar sempre** vale para aquele aplicativo, e também o deixa usar o aplicativo sem
@@ -218,6 +234,7 @@ bateria. Tudo acaba quando você o desinstala.
 | O telefone dos contatos. A IA recebe o nome e um código | O texto das telas que ele lê para atender, **inclusive as do banco** |
 | As fotos e o conteúdo dos arquivos | Nome, pasta e data dos arquivos que você mandar procurar |
 | A chave da IA, cifrada pelo chip do celular | A imagem da tela, quando o texto não basta. Nunca de banco nem de senha |
+| O lugar que você marcou, e onde você está | As notificações, quando você pede. Banco e código ficam de fora |
 | O registro do que ele fez, até você mandar para alguém | |
 
 Com o Claude do seu plano, tudo isso passa antes pela **ponte**, um serviço na internet que só repassa: não guarda nem

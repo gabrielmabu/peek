@@ -22,6 +22,8 @@ Interessa saber, principalmente:
   guardado;
 - no Piko para Android, uma atualização que entre com outra assinatura, ou com versão mais velha;
 - no Piko para Android, mensagem agendada que saia com outro texto, para outra pessoa ou duas vezes, ou pagamento agendado;
+- no Piko para Android, notificação que dê ordem ao Piko, ou resposta por ela que saia sem as regras de um envio;
+- no Piko para Android, a localização indo para fora do celular;
 - a liberação, pelo Wi-Fi ou pelo cabo, usada para algo além de o Piko se ligar, continuar ligado, desligar a depuração e se
   atualizar.
 

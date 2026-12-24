@@ -14,8 +14,8 @@ android {
         minSdk = 30
         targetSdk = 36
         // O teste da atualização precisa de uma versão mais nova do que esta.
-        versionCode = (findProperty("versaoDeTeste") as String?)?.toInt() ?: 4
-        versionName = if (hasProperty("versaoDeTeste")) "99.0.0" else "0.4.0"
+        versionCode = (findProperty("versaoDeTeste") as String?)?.toInt() ?: 5
+        versionName = if (hasProperty("versaoDeTeste")) "99.0.0" else "0.5.0"
         ndk.abiFilters += setOf("arm64-v8a", "armeabi-v7a", "x86_64")
     }
     buildFeatures.buildConfig = true
