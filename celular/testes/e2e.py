@@ -214,7 +214,8 @@ class Servidor(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def do_GET(self):
-        corpo = PAGINAS.get(self.path, "").encode()
+        corpo = PAGINAS.get(self.path, "")
+        corpo = corpo if isinstance(corpo, bytes) else corpo.encode()
         self.send_response(200 if corpo else 404)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(corpo)))
@@ -1497,6 +1498,61 @@ def preparar_celular(pessoa):
     celular("pm", "revoke", PIKO, "android.permission.WRITE_SECURE_SETTINGS")
 
 
+def atualiza(pessoa):
+    """Versão nova pelo Wi-Fi: a de outra chave é recusada, e a certa entra com a tela apagada, sem perder nada."""
+    onde, apks = f"http://10.0.2.2:{PORTA}/versoes", Path(sys.argv[1])
+
+    def codigo():
+        return re.search(r"versionCode=(\d+)", celular("dumpsys", "package", PIKO))[1]
+
+    def procurar(arquivo, etiqueta="celular-v99.0.0"):
+        PAGINAS["/versoes/Piko.apk"] = next(apks.rglob(arquivo)).read_bytes()
+        PAGINAS["/versoes"] = json.dumps(
+            [{"tag_name": etiqueta, "assets": [{"browser_download_url": f"{onde}/Piko.apk"}]}]
+        )
+        inicio = len(pessoa.diario.linhas)
+        recado("--es", "versoes", onde)
+        disse = pessoa.diario.esperar("PikoTeste", lambda t: t["tipo"] == "fala", inicio, 60)
+        print("   PIKO:", disse, flush=True)
+        return (disse or {}).get("texto", "")
+
+    celular("pm", "grant", PIKO, "android.permission.WRITE_SECURE_SETTINGS")
+    antes = codigo()
+    conferir("a versão do Windows não interessa", "mais nova" in procurar("versao-nova.apk", "v99.0.0"))
+    conferir("a assinada por outra chave é recusada", "assinatura" in procurar("versao-de-outro.apk"))
+    conferir("a certa é baixada", "Baixei a versão 99.0.0" in procurar("versao-nova.apk"))
+    time.sleep(6)
+    conferir("com a tela acesa, não instala", codigo() == antes)
+    inicio = len(pessoa.diario.linhas)
+    celular("input", "keyevent", "KEYCODE_SLEEP")
+    if int(celular("getprop", "ro.build.version.sdk")) < 31:  # neste Android, a última palavra é da pessoa
+        time.sleep(15)
+        celular("input", "keyevent", "KEYCODE_WAKEUP")
+        celular("wm", "dismiss-keyguard")
+        celular("cmd", "statusbar", "expand-notifications")
+        time.sleep(2)
+        fotografar("atualiza-aviso")
+        conferir("o aviso pede um toque", tocar_na_tela("toque para instalar|há uma versão nova"))
+        if achar_na_tela("^configura|^settings$", 2)[0]:  # a primeira vez pede para confiar no Piko
+            celular("appops", "set", PIKO, "REQUEST_INSTALL_PACKAGES", "allow")
+            celular("input", "keyevent", "KEYCODE_BACK")
+        fotografar("atualiza-pergunta")
+        tocar_na_tela("^(instalar|atualizar|install|update)$")
+    limite = time.monotonic() + 90
+    while codigo() == antes and time.monotonic() < limite:
+        time.sleep(2)
+    print(adb("logcat", "-d", "-s", "Piko:W")[-900:], flush=True)
+    conferir("a versão nova entrou", codigo() == "99")
+    celular("input", "keyevent", "KEYCODE_WAKEUP")
+    celular("wm", "dismiss-keyguard")
+    conferir("e o Piko voltou a ficar ligado", voltou(pessoa, inicio, 40))
+    conferir("com a liberação", "WRITE_SECURE_SETTINGS: granted=true" in celular("dumpsys", "package", PIKO))
+    celular("cmd", "statusbar", "expand-notifications")
+    conferir("e avisou", achar_na_tela("o piko foi atualizado")[0])
+    fotografar("atualiza-pronto")
+    celular("cmd", "statusbar", "collapse")
+
+
 def botao_da_pagina(pessoa, nome):
     """Abre a tela do Piko, rola até este botão e diz onde ele está."""
     celular("am", "start", "-W", "-n", f"{PIKO}/piko.celular.InicioActivity")
@@ -1555,7 +1611,7 @@ def entregue(_):
 PARTES = {
     "banco": [pix, pix_deslizando, pix_negado, golpe, correcao, escondido],
     "apps": [mensagem, direto, conector, falado, deitado, imagem, pessoa_no_meio, fotos, pagina, foto, arquivo],
-    "novidades": [preparar_celular],
+    "novidades": [preparar_celular, atualiza],
     # os últimos no fim: eles desligam o Piko, e um troca o aplicativo de teste pelo que a pessoa instala
     "resto": [
         fechar,

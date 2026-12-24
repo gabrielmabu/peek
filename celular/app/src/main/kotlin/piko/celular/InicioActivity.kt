@@ -32,11 +32,13 @@ import kotlin.concurrent.thread
 class InicioActivity : Pagina() {
     private lateinit var config: Config
     private var instalados = emptyList<App>()
+    private var procurando = "" // o que dizer da procura de versão nova
 
     override fun onCreate(guardado: Bundle?) {
         super.onCreate(guardado)
         config = Config(this)
         config.atualizarDolar()
+        Atualiza.marcar(this)
         thread(name = "aplicativos") {
             val lidos = Nomes(this).todos().distinctBy { it.pacote }.sortedBy { normalizar(it.nome) }
             runOnUiThread {
@@ -130,8 +132,38 @@ class InicioActivity : Pagina() {
             "Registro", "O que ele fez em cada pedido, quanto demorou e quanto custou." + if (gasto > 0) " Hoje foi ${gastoEmReais(gasto, config.dolar)}, pelo preço cheio da IA e sem impostos." else "",
             null, "Ver",
         ) { abrir(Intent(this, RegistroActivity::class.java)) }
+        versao()
         guardadas()
         comoUsar()
+    }
+
+    private fun versao() {
+        val pronta = Atualiza.baixada(this)
+        val trocar = {
+            config.atualizar = !config.atualizar
+            Atualiza.marcar(this)
+            refazer()
+        }
+        val procurar = {
+            procurando = "Procurando…"
+            refazer()
+            thread(name = "versao") {
+                val achado = Atualiza.procurar(applicationContext)
+                runOnUiThread { procurando = achado; if (!isDestroyed) refazer() }
+            }
+            Unit
+        }
+        val explica = when {
+            pronta.isNotEmpty() -> "A versão $pronta está baixada e conferida."
+            procurando.isNotEmpty() -> procurando
+            config.atualizar -> "Uma vez por dia, no Wi-Fi, vejo se há versão nova, confiro a assinatura e instalo quando você não está usando. Alguns celulares pedem um toque."
+            else -> "Não procuro versão nova sozinho."
+        }
+        etapa(
+            "Atualizar sozinho", "Esta é a versão ${BuildConfig.VERSION_NAME}. $explica", false,
+            if (pronta.isNotEmpty()) "Instalar agora" to { thread(name = "instalar") { Atualiza.instalar(applicationContext) }; Unit } else "Procurar agora" to procurar,
+            (if (config.atualizar) "Desligar" else "Ligar") to trocar,
+        )
     }
 
     private fun chamarPeloNome() {

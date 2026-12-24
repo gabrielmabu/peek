@@ -35,6 +35,7 @@ class VoltaServico : Service() {
     override fun onBind(quem: Intent?): IBinder? = null
 
     override fun onStartCommand(pedido: Intent?, marcas: Int, vez: Int): Int {
+        esperando = true
         try {
             startForeground(AVISO, aviso(this, "Volto sozinho quando você sair do banco.", agora = true))
         } catch (_: IllegalStateException) {
@@ -86,6 +87,7 @@ class VoltaServico : Service() {
     }
 
     override fun onDestroy() {
+        esperando = false
         principal.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
@@ -93,6 +95,11 @@ class VoltaServico : Service() {
     companion object {
         private const val AVISO = 1
         private const val AGORA = "agora"
+
+        /** Um banco está aberto, e eu espero a pessoa sair dele. */
+        @Volatile
+        var esperando = false
+            private set
 
         /** Avisa que o Piko está desligado e, se a pessoa liberou, fica esperando a hora de ligar. */
         fun esperar(contexto: Context, pacote: String) {

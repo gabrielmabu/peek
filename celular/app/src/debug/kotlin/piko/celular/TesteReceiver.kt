@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import java.io.File
+import kotlin.concurrent.thread
 
 /**
  * Só na versão de teste: o computador manda um pedido como se a pessoa tivesse falado, e aponta para uma IA de mentira.
@@ -27,6 +28,10 @@ class TesteReceiver : BroadcastReceiver() {
         recado.getStringExtra("tarefa")?.let { Cofre(config.guardado).guardar("tarefa", it) }
         recado.getStringExtra("copiado")?.let { contexto.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("", it)) }
         if (recado.hasExtra("aviso")) config.guardado.edit().putLong("aviso", recado.getLongExtra("aviso", 3)).apply()
+        recado.getStringExtra("versoes")?.let { de ->
+            config.guardado.edit().putString("versoes", de).apply()
+            thread { Espiao.disse(Atualiza.procurar(contexto)) }
+        }
         val atendimento = PikoServico.vivo?.atendimento
         if (recado.hasExtra("segredo")) atendimento?.trocarSegredo()
         if (recado.hasExtra("endereco") || recado.hasExtra("ia")) atendimento?.trocarCerebro()

@@ -72,6 +72,13 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
     private var duvida = "" // o que o Claude quer saber, até a pessoa responder
     private val fecha = Runnable { descansar() }
 
+    /** A tela está apagada há uns minutos: ninguém percebe a troca de versão. */
+    private val atualiza = Runnable {
+        val naFrente = servico.frente()
+        Atualiza.quandoDer(servico, trabalhando, App(celular.nomes.de(naFrente), naFrente))
+    }
+    val trabalhando get() = conversa.trabalhando
+
     @Volatile
     private var ligado = false
 
@@ -79,6 +86,7 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
         override fun onReceive(contexto: Context, aviso: Intent) {
             val bloqueado = aviso.action == Intent.ACTION_SCREEN_OFF || (aviso.action == Intent.ACTION_SCREEN_ON && celular.bloqueado())
             if (bloqueado) calarEFechar()
+            if (aviso.action == Intent.ACTION_SCREEN_OFF) principal.postDelayed(atualiza, if (BuildConfig.DEBUG) 3_000 else 120_000) else principal.removeCallbacks(atualiza)
             painel.bloqueado = bloqueado
             acordado = !bloqueado
             esperarOClaude()
@@ -113,6 +121,7 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
         parar()
         principal.removeCallbacks(fecha)
         principal.removeCallbacks(vejaQuem)
+        principal.removeCallbacks(atualiza)
         cuidarDaEscuta()
         voz.encerrar()
         painel.encerrar()

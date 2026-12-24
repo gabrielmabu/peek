@@ -109,6 +109,21 @@ class Config(contexto: Context) : Memoria, Gasto {
         get() = guardado.getBoolean("semLiberacao", false)
         set(valor) = guardado.edit().putBoolean("semLiberacao", valor).apply()
 
+    /** Procurar versão nova pelo Wi-Fi e instalar quando ninguém está usando? */
+    var atualizar: Boolean
+        get() = guardado.getBoolean("atualizar", true)
+        set(valor) = guardado.edit().putBoolean("atualizar", valor).apply()
+
+    /** O nome da versão que já está baixada. */
+    var versaoPronta: String
+        get() = guardado.getString("versaoPronta", "")!!
+        set(valor) = guardado.edit().putString("versaoPronta", valor).apply()
+
+    /** O Android quer o toque da pessoa para instalar a que está baixada: não insisto. */
+    var pediToque: Boolean
+        get() = guardado.getBoolean("pediToque", false)
+        set(valor) = guardado.edit().putBoolean("pediToque", valor).apply()
+
     /** Quem pensa aqui no celular. Com o plano, ninguém: o Claude pensa lá. */
     fun cerebro(gasto: Gasto = this): Cerebro? {
         if (ia == PLANO) return null

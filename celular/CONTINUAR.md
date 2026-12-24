@@ -35,6 +35,8 @@ O [LEIA-ME](README.md) conta o que o aplicativo faz. As regras de código e de p
 - Feito: 1 (volta em 8 segundos no Claude, com um Claude de mentira no cenário `volta_sozinho`), 6 e 8 (execução 51497377355, verde).
 - Item 2: escrito sem a libadb-android, que vive num site bloqueado aqui. O pareamento é próprio (`Spake2.kt`, `Adb.kt`), conferido contra o
   `adb` do Google no `AdbTeste`; o TLS é o Conscrypt. Cenário `preparar_celular`, na parte nova `novidades`.
+- Item 3: `Versao.kt` (núcleo) e `Atualiza.kt`. No CI, `-PversaoDeTeste=99` monta a versão nova, e uma cópia assinada por outra chave tem de
+  ser recusada. Cenário `atualiza`.
 
 **A próxima versão é a 0.4.0 (`versionCode` 4), nesta ordem** (lista fechada com a pessoa em 24/12):
 
