@@ -251,7 +251,7 @@ class Atendimento(private val servico: PikoServico) : Presenca, Pessoa {
             config.ia != Config.PLANO -> null
             !config.claudeVeio -> "Falta ligar o Claude a mim. Abra o Piko, toque em Conector do Claude e siga os passos."
             tarefa.pronta -> tarefa.comecar()
-            else -> celular.levarAoClaude(pedido) { conversa.conector.aberto }
+            else -> celular.levarAoClaude(pedido, relator::naoEnviei) { conversa.conector.aberto }
         }
     }
 

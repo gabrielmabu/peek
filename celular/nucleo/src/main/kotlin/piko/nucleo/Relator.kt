@@ -68,6 +68,11 @@ class Relator(
     }
 
     @Synchronized
+    fun naoEnviei(porque: String) {
+        linhas += "   No Claude: $porque"
+    }
+
+    @Synchronized
     fun perguntou(cartao: Cartao, resposta: Resposta) {
         linhas += "Cartão “${cartao.titulo}” ${detalhes(cartao)}. Resposta: ${resposta.name.lowercase()}"
     }

@@ -46,6 +46,7 @@ import piko.nucleo.Notificacao
 import piko.nucleo.Tecla
 import piko.nucleo.botaoDeEnviar
 import piko.nucleo.foiEnviado
+import piko.nucleo.porQueNaoEnviei
 import java.io.ByteArrayOutputStream
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -526,18 +527,18 @@ class Celular(private val servico: PikoServico, private val painel: Painel) : Ap
      * Abre uma conversa nova no Claude com o pedido, que também fica copiado, e o envia. É só isso que eu toco ali: o resto daquela tela é da
      * pessoa, porque é lá que ela permite o que ele pode usar. `quer` diz se ela ainda não mandou parar.
      */
-    fun levarAoClaude(pedido: String, quer: () -> Boolean): String {
+    fun levarAoClaude(pedido: String, anotar: (String) -> Unit, quer: () -> Boolean): String {
         servico.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Piko", pedido))
         val texto = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, pedido).setPackage(CLAUDE_DO_CELULAR)
         if (comecar(texto).isEmpty()) {
-            return if (enviarNoClaude(pedido, quer)) "Mandei para o Claude." else "Abri o Claude com o seu pedido. Se ele não aparecer escrito, é só colar. Depois, envie."
+            return if (enviarNoClaude(pedido, anotar, quer)) "Mandei para o Claude." else "Abri o Claude com o seu pedido. Se ele não aparecer escrito, é só colar. Depois, envie."
         }
         val abre = servico.packageManager.getLaunchIntentForPackage(CLAUDE_DO_CELULAR) ?: return "Não achei o aplicativo do Claude neste celular."
         return if (comecar(abre).isEmpty()) "Copiei o seu pedido e abri o Claude. Cole na conversa e envie." else "Copiei o seu pedido, mas não consegui abrir o Claude."
     }
 
     /** Um toque só: se o texto não sair do campo, tocar de novo poderia enviar duas vezes. */
-    private fun enviarNoClaude(pedido: String, quer: () -> Boolean): Boolean {
+    private fun enviarNoClaude(pedido: String, anotar: (String) -> Unit, quer: () -> Boolean): Boolean {
         val limite = SystemClock.uptimeMillis() + ABRIR_O_CLAUDE
         while (quer() && SystemClock.uptimeMillis() < limite) {
             Thread.sleep(300)
@@ -546,8 +547,9 @@ class Celular(private val servico: PikoServico, private val painel: Painel) : Ap
             return (1..15).any {
                 Thread.sleep(200)
                 foiEnviado(olhar(), pedido)
-            }
+            }.also { if (!it) anotar("toquei em enviar, e o texto não saiu do campo") }
         }
+        if (quer()) anotar(porQueNaoEnviei(olhar(), pedido))
         return false
     }
 

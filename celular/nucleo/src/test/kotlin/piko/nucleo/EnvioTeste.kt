@@ -44,4 +44,11 @@ class EnvioTeste {
         assertTrue(foiEnviado(claude("", icone("Enviar")), pedido))
         assertFalse(foiEnviado(claude("", pacote = "com.whatsapp"), pedido))
     }
+
+    @Test
+    fun `o registro diz os botoes, e nunca a conversa`() {
+        val tela = foto("Claude", CLAUDE_DO_CELULAR, texto("Um segredo da conversa"), botao("Outro segredo"), campo("Fale", pedido), icone("Mandar já"), icone(""))
+        assertEquals("não reconheci o botão de enviar. Botões: mandar ja, sem nome", porQueNaoEnviei(tela, pedido))
+        assertEquals("o pedido não estava sozinho no campo", porQueNaoEnviei(claude("um segredo $pedido", icone("Enviar")), pedido))
+    }
 }

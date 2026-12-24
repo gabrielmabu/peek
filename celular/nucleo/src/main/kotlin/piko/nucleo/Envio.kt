@@ -20,9 +20,18 @@ private fun Foto.campoCom(pedido: String) =
  */
 fun botaoDeEnviar(foto: Foto, pedido: String): No? {
     val campo = foto.campoCom(pedido) ?: return null
-    return foto.raizes.asSequence().flatMap { it.todos() }
-        .filter { it.clicavel && it.ligado && it.visivel && !it.editavel && it.caixa.base > campo.caixa.topo && ENVIA.matches(it.rotulo()) }
-        .singleOrNull()
+    return foto.botoesPertoDe(campo).filter { it.ligado && ENVIA.matches(it.rotulo()) }.singleOrNull()
+}
+
+private fun Foto.botoesPertoDe(campo: No) =
+    raizes.asSequence().flatMap { it.todos() }.filter { it.clicavel && it.visivel && !it.editavel && it.caixa.base > campo.caixa.topo }
+
+/** Para o registro, quando não enviei: só o nome dos botões do campo para baixo. A conversa e o que está escrito ficam de fora. */
+fun porQueNaoEnviei(foto: Foto, pedido: String): String {
+    if (foto.pacote != CLAUDE_DO_CELULAR) return "o Claude não ficou na frente"
+    val campo = foto.campoCom(pedido) ?: return "o pedido não estava sozinho no campo"
+    val nomes = foto.botoesPertoDe(campo).map { cortar(it.rotulo(), 30).ifEmpty { "sem nome" } + if (it.ligado) "" else " (apagado)" }
+    return "não reconheci o botão de enviar. Botões: ${nomes.take(15).joinToString(", ").ifEmpty { "nenhum" }}"
 }
 
 /** O pedido saiu do campo, e a pessoa continua no Claude. */

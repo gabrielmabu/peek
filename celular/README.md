@@ -113,7 +113,8 @@ O Claude só alcança o celular com o Piko ligado e a tela acesa. Quando ningué
 primeira vez pode levar um minuto. No plano grátis do Claude cabe um conector só.
 
 **Falar com o Piko.** Toque no boneco, ou diga "Piko" e o pedido: ele abre uma conversa nova no Claude e envia. Só envia se o que
-está escrito lá for exatamente o que você falou. Se não achar o botão ou se houver um rascunho seu, quem envia é você.
+está escrito lá for exatamente o que você falou. Se não achar o botão ou se houver um rascunho seu, quem envia é você, e o
+**Registro** diz por quê.
 
 **Falar sem abrir o Claude.** Nos planos Pro ou maiores, dá para criar no Claude uma
 [tarefa](https://code.claude.com/docs/en/routines) que o Piko chama quando você fala com ele. Os passos estão na mesma
