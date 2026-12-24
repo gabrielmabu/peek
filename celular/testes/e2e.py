@@ -1713,6 +1713,7 @@ def preparar_celular(pessoa):
     conferir("a bateria não o desliga mais", PIKO in celular("cmd", "deviceidle", "whitelist"))
     celular("cmd", "statusbar", "collapse")
     celular("input", "keyevent", "KEYCODE_HOME")
+    time.sleep(3)  # senão a tela inicial pode chegar depois, por cima do Piko
     celular("am", "start", "-W", "-n", f"{PIKO}/piko.celular.InicioActivity")
     time.sleep(3)
     tocar_na_tela("^Começar$")
