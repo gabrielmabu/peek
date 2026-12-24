@@ -8,6 +8,8 @@
 - **Datas:** no navegador em que o toque só seleciona o campo, ele abre o calendário pelo desenho da ponta e marca o dia sozinho.
 - **O Claude é lembrado do que falta.** Depois de enviar, ele recebe o último passo da rotina, para não parar antes de aprovar. Se parar no
   meio, o Piko avisa, e com “continua” ele segue de onde estava, sem refazer o que já foi.
+- **Permissão do Claude parada na conversa:** quando ele some no meio, o Piko diz para ver se ele pede permissão e escolher **Sempre permitir**.
+- **Botão mais abaixo na página:** o Piko rola sozinho até achar. Se for um de aprovar ou enviar, o Claude confere qual é antes de tocar.
 - **Campo escondido pelo teclado:** ele rola a página e preenche.
 
 ## Piko para celular 0.6.0

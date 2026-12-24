@@ -809,9 +809,37 @@ class Ferramentas(
 
     // --- mexer na tela ---
 
+    /** O que ela pediu pelo nome pode estar mais abaixo ou mais acima. Rolo até aparecer, ou devolvo null. */
+    private fun rolarAte(alvo: String): Pair<Tela, Item>? {
+        for ((direcao, vezes) in listOf(Direcao.BAIXO to 5, Direcao.CIMA to 10)) {
+            for (vez in 1..vezes) {
+                val tela = ler()
+                if (Regras.proibido(tela, celular.meuPacote) != null || celular.pessoaTocou()) return null
+                val lista = tela.itens.filter { it.tipo == Tipo.LISTA }.maxByOrNull { it.no.caixa.largura.toLong() * it.no.caixa.altura } ?: return null
+                if (!celular.rolar(lista.no, direcao)) break
+                celular.esperarQuieta()
+                if (ler().forma == tela.forma) break
+                try {
+                    return procurar(alvo)
+                } catch (_: NaoEsta) {
+                    continue
+                }
+            }
+        }
+        return null
+    }
+
     private fun tocar(alvo: String, segurar: Boolean): String {
-        val (tela, achado) = achar(alvo)
         val gesto = if (segurar) Gesto.SEGURAR else Gesto.TOCAR
+        val (tela, achado) = try {
+            achar(alvo)
+        } catch (erro: NaoEsta) {
+            if (Regex("t\\d+").matches(alvo)) throw erro
+            val (tela, item) = rolarAte(alvo) ?: throw erro
+            // Numa fila há vários “Aprovar”, e quem pediu ainda não viu qual é este.
+            if (julgar(tela, item, gesto, "").peso != Peso.LIVRE) throw NaoDeu("rolei e achei “${cortar(item.nome, 60)}”, sem tocar. Confira na tela se é o certo e toque pelo id")
+            tela to item
+        }
         licenca(tela, achado, gesto)
         exigirLigado(achado)
         if (achado.nome.length > 2) semInsistir("tocar ${achado.id}${achado.nome}", tela) // num teclado, repetir é normal

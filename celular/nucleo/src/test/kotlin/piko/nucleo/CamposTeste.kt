@@ -154,6 +154,20 @@ class CamposTeste {
     }
 
     @Test
+    fun `o que esta mais abaixo aparece ao rolar, e o que aprova so e tocado depois de visto`() {
+        fun com(vararg mais: No) = foto("Chrome", "com.android.chrome", No(caixa = Caixa(0, 0, 1080, 2000), rolavel = true, lista = true, filhos = listOf(texto("Início"), *mais)))
+        for ((nome, toca) in listOf("Ver detalhes" to true, "Aprovar" to false)) {
+            celular.feitos.clear()
+            celular.tela = com()
+            celular.efeitos["rolar"] = { celular.tela = com(texto("Pedido 12"), botao(nome)) }
+            val saida = tocar(nome)
+            assertEquals(!toca, saida.erro, saida.texto)
+            assertEquals(toca, celular.feitos.any { it.startsWith("tocar") })
+            if (!toca) assertTrue("sem tocar" in saida.erroDito && "Pedido 12" in saida.texto)
+        }
+    }
+
+    @Test
     fun `campo atras do teclado aparece ao rolar`() {
         fun com(vararg mais: No) = foto("Chrome", "com.android.chrome", No(caixa = Caixa(0, 0, 1080, 2000), rolavel = true, lista = true, filhos = listOf(texto("Quantidade"), *mais)))
         celular.tela = com()

@@ -29,8 +29,9 @@ private const val OCUPADO = "estou terminando outra coisa que a pessoa pediu dir
 private const val SEM_TEMPO = "não deu tempo: o celular estava ocupado ou foi bloqueado. Chame de novo"
 private const val SO_RESPONDE = "agora só dá para responder à mensagem de um cliente: chame ver_tela, leia e use terminar. Se você veio por outro pedido, tente em um minuto"
 private const val BLOQUEADO = "o celular está bloqueado. Peça para a pessoa desbloquear"
-private const val CALOU = "O Claude não pediu mais nada. Veja a resposta na conversa com ele."
-private fun parou(rotina: String) = "O Claude parou sem dizer que terminou “$rotina”. Se faltou algo, diga “continua”, e ele segue de onde parou."
+private const val CALOU = "O Claude não pediu mais nada. Veja a conversa com ele: pode ser a resposta, ou uma permissão. Se for, escolha “Sempre permitir”."
+private fun parou(rotina: String) = "O Claude parou sem dizer que terminou “$rotina”. Veja se ele pede permissão na conversa, e escolha “Sempre permitir”. Se " +
+    "ainda falta algo, diga “continua”, e ele segue de onde parou."
 private const val NAO_VEIO = "O Claude não começou. Veja na página de tarefas dele o que houve."
 private const val NA_AULA = "a pessoa ainda está ensinando. Use perguntar com “E agora?” e faça o que ela disser. Quem acaba a aula é ela, dizendo “pronto”"
 private const val ANOTANDO = "Ela dita os passos aqui, nesta conversa com você, e o celular só anota: ele não ouve nem pergunta. Para cada frase dela, use " +
@@ -467,6 +468,7 @@ class Conector(
         if (rodando || !aberto) return
         if (!ferramentas.noClaude && !ditando()) {
             val fala = ferramentas.naRotina.let { if (it.isEmpty()) CALOU else parou(it) }
+            falaLa = falaLa || daqui.isEmpty() && presenca.outroOuve() // a minha voz entraria na conversa como se fosse a dela
             relator.disse(fala)
             presenca.dizer(fala)
         }
